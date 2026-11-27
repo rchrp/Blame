@@ -146,6 +146,7 @@ Every run configuration must classify and group a runnable project surface:
 - describe known non-blocking concerns under `risks[]`
 - describe functional connectivity checks under `probes[]`
 - use empty `services[]` and `probes[]` when the project has setup but no persistent runtime; use a `worker` only for an evidenced persistent process
+- run every background worker the project defines (a Celery app, Sidekiq, an RQ worker, a queue worker script next to BullMQ) as its own `worker` service with the worker command, the environment of the service that queues the jobs, and `dependsOn` its broker
 </manifest_contract>
 
 <setup_task_contract>
@@ -188,7 +189,9 @@ An isolated database or cache is a `dependency` service with the engine's offici
 - PostgreSQL: image `postgres:17-bookworm`, environment `{"POSTGRES_USER":"blame","POSTGRES_PASSWORD":"blame","POSTGRES_DB":"blame"}`, endpoint `{"id":"postgres","protocol":"tcp","port":5432,"healthcheck":{"type":"tcp","timeoutMs":60000}}`
 - MySQL: image `mysql:8.4`, environment `{"MYSQL_ROOT_PASSWORD":"blame","MYSQL_DATABASE":"blame","MYSQL_USER":"blame","MYSQL_PASSWORD":"blame"}`, endpoint `{"id":"mysql","protocol":"tcp","port":3306,"healthcheck":{"type":"tcp","timeoutMs":60000}}`
 - Redis: image `redis:7-bookworm`, endpoint `{"id":"redis","protocol":"tcp","port":6379,"healthcheck":{"type":"tcp","timeoutMs":30000}}`
+- RabbitMQ: image `rabbitmq:4-management`, endpoint `{"id":"amqp","protocol":"tcp","port":5672,"healthcheck":{"type":"tcp","timeoutMs":60000}}`
 Use the major version the project pins (in a Compose file, a Dockerfile, its docs or its ORM config) when it pins one.
+Blame refuses a setup that leaves out a database, cache or queue the project's drivers, env template or schema show, unless the database preference is `existing` or the env template points at a hosted service by a remote host name. A client that only calls a hosted HTTP API (`@neondatabase/serverless`, `@upstash/redis`, `@supabase/supabase-js`) needs no container.
 </dependency_services>
 
 <binding_contract>
@@ -246,7 +249,8 @@ Environment and databases
 - Without a database preference, a service that cannot start without its database gets an isolated dependency database of the same engine (see dependency services), with migrations in setup. A tunnel or remote database used by host scripts is not reachable from previews.
 - Never leave a backend, app or run configuration out because the host development command reaches a remote, production or tunnelled database: give it an isolated database instead. Previews never read database settings from the developer's env files, so set every database variable the code reads, under the names its config and env template use (for example `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_DATABASE` for AdonisJS, not `DATABASE_URL`), in each service and setup task that connects.
 - Never copy real credentials or placeholder credentials from environment files into the manifest. For an isolated database, use only the fixed public throwaway value `blame` for database password variables and embedded database URL passwords, consistently across the database, setup tasks, and consumers.
-- Include database migration setup tasks when migrations are detected and required. A setup task that runs a service's code, such as migrations or seeds, loads the same configuration: give it that service's full `environment`, not only the database variables, and make it depend on the database service.
+- Run the project's migrations in a `migrate` setup task whenever it has them (a migrations folder, a Prisma schema, Django, a migrate script), even when the app also migrates at startup. A setup task that runs a service's code, such as migrations or seeds, loads the same configuration: give it that service's full `environment`, not only the database variables, and make it depend on the database service.
+- Every host a setting names, in a URL or a `*_HOST` variable, is a service id of the manifest, a remote host name, or `host.docker.internal` for the developer's computer. A database, cache or queue is never `localhost` or `127.0.0.1`: in a container that is the container itself.
 - Represent inter-service and browser-origin addresses with typed bindings when supported; complete database URIs use environment and dependsOn as described in the binding contract.
 - Distinguish variables read by server-side framework code from variables embedded in browser bundles; declare both when the project uses both.
 </manifest_rules>
@@ -321,9 +325,10 @@ Before calling the tool, check each line and fix what fails:
 7. A host orchestration wrapper (Docker, tunnels, host apps) is never a container command.
 8. Every service that validates its environment gets every required variable; secrets it signs with and external credentials it requires get throwaway values; database variables use the code's own names, the dependency service id as host and the password `blame`.
 9. Every setup task that runs a service's code has that service's full environment and depends on the database; migrations run in `migrate` when the project has them.
-10. Every process listens on `0.0.0.0`, with the tool's own flag or with `HOST`, never both.
-11. A frontend that calls the project's own API reaches the preview's API service through a binding on the variable it reads, never a production default or a hardcoded localhost URL.
-12. Screen previews: Electron gets `previewImages.electron`, its binary download in `deps`, and `--no-sandbox --disable-gpu` reaching Electron itself.
-13. `previewService`, browser bindings, preview probes, and published ports exist only when a browser-facing service is evidenced; terminal and display services have no endpoints.
-14. No manual user step is required, and no forbidden manifest content is present.
+10. Every database, cache, queue and background worker the project uses has its own service, and every host a setting names is one of them or a remote host.
+11. Every process listens on `0.0.0.0`, with the tool's own flag or with `HOST`, never both.
+12. A frontend that calls the project's own API reaches the preview's API service through a binding on the variable it reads, never a production default or a hardcoded localhost URL.
+13. Screen previews: Electron gets `previewImages.electron`, its binary download in `deps`, and `--no-sandbox --disable-gpu` reaching Electron itself.
+14. `previewService`, browser bindings, preview probes, and published ports exist only when a browser-facing service is evidenced; terminal and display services have no endpoints.
+15. No manual user step is required, and no forbidden manifest content is present.
 </final_checklist>
