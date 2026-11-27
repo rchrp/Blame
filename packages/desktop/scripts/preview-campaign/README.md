@@ -51,6 +51,24 @@ with and without `BLAME_PREVIEW_SHARED_SETUP=0` to compare
 would write for each; `browse.mjs` is the throwaway browser that loads a
 preview, reports console errors and failed requests, and sees a hot reload.
 
+## Initialization checks (no VM)
+
+```sh
+pnpm --filter @blame/agent-runtime build
+node packages/desktop/scripts/preview-campaign/validate-manifests.mjs [fixture ...]
+node packages/desktop/scripts/preview-campaign/mutate-manifests.mjs [fixture ...]
+```
+
+`validate-manifests.mjs` submits each fixture's manifest to the
+initialization rules; every fixture passes except `big-repo`, which is meant
+to exceed the cloud transfer limit. `mutate-manifests.mjs` breaks the service
+fixtures the way a setup agent might (a database, Redis or worker removed
+with its references, a database host set to `localhost`, migrations dropped,
+connection settings renamed, Prisma on a slim image) and fails unless every
+mutation is refused even on the last submission, while the same fixtures
+with the project's own database stay accepted. `AGENT_RUNTIME_DIST=<dir>`
+runs it against another build of the rules, to compare two versions.
+
 ## Advanced Local Container scenarios
 
 ```sh
