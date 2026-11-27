@@ -77,17 +77,54 @@ test("recognizes migration commands across ecosystems and package scripts", () =
 });
 
 test("keeps heuristic rules as warnings that the last attempt may accept", () => {
-  const setup = manifest("npm install");
+  const setup = manifest("node ace migration:run");
   assert.throws(
     () => validatePreviewSetup(setup, scan),
-    /must run detected database migrations/,
+    /must install detected Node dependencies/,
   );
   const warnings = validatePreviewSetup(setup, scan, { acceptWarnings: true });
   assert.deepEqual(
     warnings.map(({ severity }) => severity),
     ["warning"],
   );
-  assert.match(warnings[0]!.warning, /database migrations/);
+  assert.match(warnings[0]!.warning, /Node dependencies/);
+});
+
+test("a container preview without its migrations is refused even on the last attempt", () => {
+  assert.throws(
+    () =>
+      validatePreviewSetup(manifest("npm install"), scan, {
+        acceptWarnings: true,
+      }),
+    /must run detected database migrations/,
+  );
+  // An app that migrates itself at startup needs no setup task.
+  const selfMigrating = {
+    ...scan,
+    files: {
+      ...scan.files,
+      "src/data-source.ts": "export default { migrationsRun: true }",
+    },
+  } as unknown as ProjectInitializationScan;
+  assert.deepEqual(
+    validatePreviewSetup(manifest("npm install"), selfMigrating),
+    [],
+  );
+});
+
+test("recognizes the migration commands agents write for Django, Prisma and plain scripts", () => {
+  for (const command of [
+    "npm install && /opt/venv/bin/python -m django migrate --noinput",
+    "npm install && node migrate.js",
+    "npm install && node scripts/migrate.mjs",
+    "npm install && bin/rails db:prepare",
+    "npm install && yarn db:push",
+  ])
+    assert.deepEqual(
+      validatePreviewSetup(manifest(command), scan),
+      [],
+      command,
+    );
 });
 
 test("blocking rules still fail even when warnings are accepted", () => {
@@ -103,7 +140,7 @@ test("blocking rules still fail even when warnings are accepted", () => {
 test("a setup accepted with warnings lists them as risks", () => {
   const result = parseProjectInitializationPayload(
     {
-      previewManifest: manifest("npm install"),
+      previewManifest: manifest("node ace migration:run"),
       runConfigurations: [
         {
           id: "api",
@@ -126,5 +163,5 @@ test("a setup accepted with warnings lists them as risks", () => {
     result.previewManifest.risks.map(({ level }) => level),
     ["medium"],
   );
-  assert.match(result.previewManifest.risks[0]!.message, /migrations/);
+  assert.match(result.previewManifest.risks[0]!.message, /Node dependencies/);
 });

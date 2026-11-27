@@ -232,7 +232,10 @@ function usesPackage(json: string, ...names: string[]) {
   return names.some((name) => new RegExp(`"${escape(name)}"\\s*:`).test(json));
 }
 
-function packageName(scan: ProjectInitializationScan, directory: string) {
+export function packageName(
+  scan: ProjectInitializationScan,
+  directory: string,
+) {
   const path = directory === "." ? "package.json" : `${directory}/package.json`;
   return /"name"\s*:\s*"([^"]+)"/.exec(scan.files[path] ?? "")?.[1];
 }

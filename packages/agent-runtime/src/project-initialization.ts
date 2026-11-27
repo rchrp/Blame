@@ -417,6 +417,7 @@ export function parseProjectInitializationPayload(
     manifest,
     {
       ...options,
+      preferences,
       extraIssues: cloudTransferIssues(
         scan?.cloudTransfer?.transfer,
         scan?.cloudTransfer?.existingBlameignore,
@@ -530,6 +531,7 @@ export function validateProjectInitializationOutput(
   manifest: PreviewManifest,
   options: ProjectInitializationParseOptions & {
     extraIssues?: PreviewSetupIssue[];
+    preferences?: ProjectInitializationPreferences;
   } = {},
 ) {
   validateRunConfigurationTopology(configurations, manifest);

@@ -1,5 +1,9 @@
 import type { ProjectInitializationScan } from "./project-initialization-scan.js";
-import type { PreviewManifest, ProjectRunConfiguration } from "./types.js";
+import type {
+  PreviewManifest,
+  ProjectInitializationPreferences,
+  ProjectRunConfiguration,
+} from "./types.js";
 
 export function validateRunConfigurationPreview(
   configuration: ProjectRunConfiguration,
@@ -40,6 +44,10 @@ import {
   prismaImageIssues,
 } from "./project-preview-coverage.js";
 import { workspaceBuildIssues } from "./project-preview-workspace-builds.js";
+import {
+  runsProjectCode,
+  serviceCoverageIssues,
+} from "./project-preview-services.js";
 
 // Checks that an initialized manifest can run its project, from what the
 // scan found in the repository. Blame renders and runs the Compose project
@@ -82,6 +90,7 @@ export function validatePreviewSetup(
   options: {
     acceptWarnings?: boolean;
     extraIssues?: PreviewSetupIssue[];
+    preferences?: ProjectInitializationPreferences;
   } = {},
 ) {
   const hostOrchestration =
@@ -90,7 +99,7 @@ export function validatePreviewSetup(
     throw new Error(hostOrchestrationError(hostOrchestration));
   }
   const issues = [
-    ...previewSetupIssues(manifest, scan),
+    ...previewSetupIssues(manifest, scan, options.preferences),
     ...(options.extraIssues ?? []),
   ];
   const blocking = issues.filter(({ severity }) => severity === "blocking");
@@ -104,6 +113,7 @@ export function validatePreviewSetup(
 export function previewSetupIssues(
   manifest: PreviewManifest,
   scan?: ProjectInitializationScan,
+  preferences?: ProjectInitializationPreferences,
 ): PreviewSetupIssue[] {
   const commands = manifestCommands(manifest);
   const issues: PreviewSetupIssue[] = [];
@@ -169,14 +179,17 @@ export function previewSetupIssues(
       "A service may call another one at a localhost address.",
     );
   }
+  // A container preview starts on an empty database: without its
+  // migrations the first page that reads a table fails.
   if (
+    runsProjectCode(manifest) &&
     requiresDatabaseMigration(manifest, scan) &&
     !runsDatabaseMigration(commands)
   ) {
     add(
-      "warning",
-      "must run detected database migrations before starting backend services",
-      "No setup task seems to run the database migrations: the backend may start on an empty database.",
+      "blocking",
+      "must run detected database migrations before starting backend services, in a setup task that depends on the database (for example `npx prisma migrate deploy` or `npx prisma db push`, `python manage.py migrate`, `node ace migration:run --force`, `php artisan migrate --force`, `bin/rails db:prepare`, or the project's own migrate script), even when the app also migrates at startup",
+      "No setup task runs the database migrations: the backend starts on an empty database.",
     );
   }
   issues.push(
@@ -187,6 +200,14 @@ export function previewSetupIssues(
     ...electronBinaryIssues(manifest, scan),
     ...electronSandboxIssues(manifest, scan),
     ...workspaceBuildIssues(manifest, scan),
+    ...(scan
+      ? serviceCoverageIssues({
+          manifest,
+          scan,
+          files: relevantInitializationFiles(scan, manifest),
+          preferences,
+        })
+      : []),
   );
   for (const service of manifest.services) {
     if (
@@ -310,16 +331,33 @@ function requiresDatabaseMigration(
 ) {
   if (!scan || !usesRelationalDatabase(manifest)) return false;
   const scopes = initializationEvidenceScopes(manifest);
+  const files = relevantInitializationFiles(scan, manifest);
+  // An app that runs its migrations itself at startup needs no setup task.
+  if (files.some(([, content]) => migratesAtStartup.test(content)))
+    return false;
   if (
     scan.discovery?.migrationPaths.some((path) => pathInScopes(path, scopes))
   ) {
     return true;
   }
-  return relevantInitializationFiles(scan, manifest).some(
+  return files.some(
     ([path, content]) =>
-      path.endsWith("/migrations/") && content.trim().length > 0,
+      (path.endsWith("/migrations/") && content.trim().length > 0) ||
+      // Prisma and Django create their tables from the schema or their
+      // built-in migrations; a package script names the project's own.
+      /(?:^|\/)schema\.prisma$/.test(path) ||
+      /(?:^|\/)manage\.py$/.test(path) ||
+      (/(?:^|\/)(?:requirements[\w.-]*\.txt|pyproject\.toml|Pipfile)$/.test(
+        path,
+      ) &&
+        /^\s*["']?django\b/im.test(content)) ||
+      (/(?:^|\/)package\.json$/.test(path) &&
+        /"(?:db:)?(?:migrate|migrations?)(?::[\w-]+)?"\s*:/.test(content)),
   );
 }
+
+const migratesAtStartup =
+  /\bmigrationsRun\s*:\s*true|\.migrate\.latest\(|\bEcto\.Migrator\b|\bgoose\.Up\(|\bmigrate\.NewWithDatabaseInstance\(|\bflyway-core\b|\bliquibase-core\b|\bspring-boot-starter-flyway\b|call_command\(\s*["']migrate["']/;
 
 function usesRelationalDatabase(manifest: PreviewManifest) {
   return images(manifest).some((image) =>
@@ -346,6 +384,12 @@ const migrationCommandPatterns = [
   /\bliquibase\s+update\b/,
   /\bdiesel\s+migration\s+run\b/,
   /\b(?:npm|pnpm|yarn|bun)\b[^\n;&|]*\bmigrat/,
+  // `python -m django migrate`, `node migrate.js`, `./bin/migrate`,
+  // `rails db:prepare` and other spellings agents use.
+  /\bdjango\s+migrate\b/,
+  /\bmigrat\w*(?:\.[cm]?[jt]s|\.py|\.sh)?\b/,
+  /\bdb:(?:prepare|setup|schema:load|push|reset)\b/,
+  /\b(?:atlas\s+(?:migrate|schema)\s+apply|sqlx\s+database\s+setup)\b/,
 ];
 
 function runsDatabaseMigration(commands: string) {
