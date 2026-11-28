@@ -53,6 +53,10 @@ export class ServerGateway {
     return this.clients.size;
   }
 
+  /** The ids of the clients attached now. */
+  attachedIds(): ReadonlySet<string> {
+    return new Set([...this.clients].map((client) => client.id));
+  }
 
   /** Takes a new connection; it may ask nothing before its hello. */
   accept(stream: Duplex) {

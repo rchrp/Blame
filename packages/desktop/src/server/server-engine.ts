@@ -12,6 +12,7 @@ import {
   desktopServices,
   harnessEnvironment,
   harnessServeArgs,
+  type EngineApprovalChange,
   type EngineHostEvent,
   type EngineHostMethod,
 } from "@blame/agent-runtime/engine";
@@ -32,6 +33,7 @@ export type ServerEngineOptions = {
   version: string;
   ask: AskApp;
   emit(event: EngineHostEvent): void;
+  onApproval?(change: EngineApprovalChange): void;
   log(line: string): void;
 };
 
@@ -100,6 +102,7 @@ export function startServerEngine(options: ServerEngineOptions) {
       options.emit(event);
     },
     desktop: services,
+    onApproval: options.onApproval,
     ...(process.platform === "darwin"
       ? {
           vm: {

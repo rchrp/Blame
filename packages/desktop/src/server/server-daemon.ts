@@ -31,6 +31,8 @@ import {
 } from "../main/agent-workspaces.ts";
 import { startServerEngine, type ServerEngine } from "./server-engine.ts";
 import { fileSecretStorage } from "./file-secret-storage.ts";
+import { ApprovalInbox } from "./approval-inbox.ts";
+import { ClientState } from "./client-state.ts";
 import { configurePreviewVariables } from "../main/preview-environment/variables-store.ts";
 import { ServerCallError } from "./server-protocol.ts";
 
@@ -69,16 +71,35 @@ export async function serve(paths: ServerPaths = serverPaths()) {
       follows.delete(client.id);
     },
   });
+  // A call waiting for Allow or Deny: listed for the apps that attach later.
+  const approvals = new ApprovalInbox(
+    join(paths.dataDirectory, "approvals.json"),
+    (entry) => {
+      log.info(
+        `approval ${entry.state}: ${entry.tool ?? "a call"} in ${entry.session}`,
+      );
+      gateway.broadcast("server:approval", entry);
+    },
+  );
   engine = startServerEngine({
     applicationPath,
     dataDirectory: paths.dataDirectory,
     version: serverVersion,
     ask: (method, input, signal) => gateway.ask(method, input, signal),
     emit: (event) => gateway.broadcast("engine", event),
+    onApproval: (change) => approvals.change(change),
     log: (line) => log.info(line),
   });
   const host = engine;
   watchAgentWorkspaces(host.activeWorkspaces);
+  gateway.serve("server.approvals", () => approvals.list());
+  // Started again with no app attached, the host is told what the apps last
+  // told it: the account, and the projects whose stories it runs.
+  let appSpoke = false;
+  const clientState = new ClientState(
+    join(paths.dataDirectory, "client-state.json"),
+    fileSecretStorage(paths.dataDirectory),
+  );
   gateway.serve("engine.call", (value, { client }) => {
     const { method, input } = (value ?? {}) as {
       method?: EngineHostMethod;
@@ -96,6 +117,16 @@ export async function serve(paths: ServerPaths = serverPaths()) {
       follows.set(client.id, held);
     }
     if (method === "unfollow") follows.get(client.id)?.delete(subscription);
+    if (method === "connect" || method === "storySync") appSpoke = true;
+    // What a restarted server tells its host again; windows of apps that
+    // left, which a newer window replaces, are let go.
+    for (const window of clientState.remember(
+      client.id,
+      method,
+      input,
+      gateway.attachedIds(),
+    ))
+      void host.call("storyWindowClosed", { window }).catch(() => undefined);
     // A git flow: its preview synced by the app, if attached, and its
     // worktree counted as written while it runs.
     return engineGitFlowCall(
@@ -131,6 +162,22 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     server.listen(paths.socket, () => resolve());
   });
   chmodSync(paths.socket, 0o600);
+  // Told in the background: an API that does not answer never holds the
+  // socket back. An app that already spoke knows better.
+  void (async () => {
+    const told = await clientState.load();
+    if (told.connect && !appSpoke)
+      await host
+        .call("connect", told.connect)
+        .catch((error: unknown) => log.warn("could not connect again", error));
+    for (const sync of told.syncs)
+      if (!appSpoke)
+        await host
+          .call("storySync", sync)
+          .catch((error: unknown) =>
+            log.warn("could not sync a window again", error),
+          );
+  })();
   log.info(
     `Blame server ${serverVersion} listens on ${paths.socket} (pid ${process.pid})`,
   );
