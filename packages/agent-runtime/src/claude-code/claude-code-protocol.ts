@@ -222,7 +222,21 @@ export function initialUserContent(messages: AnthropicMessage[]) {
 
 /** User content Claude Code accepts on stdin: text and images only. */
 export function userContent(message: AnthropicMessage): AnthropicBlock[] {
-  const blocks = messageBlocks(message).flatMap((block): AnthropicBlock[] => {
+  const blocks = userBlocks(message);
+  return blocks.length ? blocks : [{ type: "text", text: "Continue." }];
+}
+
+/**
+ * What sits next to tool results in a user turn, in the format Claude Code
+ * accepts on stdin: user content (a steer, a correction, or the next turn's
+ * message after a turn that ended on a tool call), never tool output.
+ */
+export function userContentBesideToolResults(message: AnthropicMessage): AnthropicBlock[] {
+  return userBlocks(message);
+}
+
+function userBlocks(message: AnthropicMessage): AnthropicBlock[] {
+  return messageBlocks(message).flatMap((block): AnthropicBlock[] => {
     if (block.type === "text" && typeof block.text === "string")
       return block.text ? [{ type: "text", text: block.text }] : [];
     if (block.type === "image" && isRecord(block.source))
@@ -231,35 +245,9 @@ export function userContent(message: AnthropicMessage): AnthropicBlock[] {
       return [{ type: "text", text: "[Attached file omitted]" }];
     return [];
   });
-  return blocks.length ? blocks : [{ type: "text", text: "Continue." }];
 }
 
-/**
- * What sits next to tool results in a user turn, kept with the results: its
- * text, then its images.
- */
-export function contentBesideToolResults(
-  message: AnthropicMessage,
-): McpContent[] {
-  const blocks = messageBlocks(message);
-  const text = blocks
-    .flatMap((block) =>
-      block.type === "text" && typeof block.text === "string" && block.text
-        ? [block.text]
-        : [],
-    )
-    .join("\n\n");
-  const images = blocks.flatMap((block) => {
-    const image = mcpImage(block);
-    return image ? [image] : [];
-  });
-  return [...(text ? [{ type: "text" as const, text }] : []), ...images];
-}
-
-export function mcpToolResult(
-  block: AnthropicBlock,
-  beside: McpContent[] = [],
-): McpToolResult {
+export function mcpToolResult(block: AnthropicBlock): McpToolResult {
   const content: McpContent[] = [];
   const raw = block.content;
   if (typeof raw === "string") content.push({ type: "text", text: raw });
@@ -278,7 +266,6 @@ export function mcpToolResult(
       }
     }
   }
-  content.push(...beside);
   if (!content.length) content.push({ type: "text", text: "(no output)" });
   return { content, ...(block.is_error === true ? { isError: true } : {}) };
 }

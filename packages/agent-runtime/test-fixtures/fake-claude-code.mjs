@@ -43,16 +43,53 @@ if (mcpUrl) {
   }, delay);
 }
 
+// Real Claude Code reads stdin while a turn runs. A user message that
+// arrives while a tool call is pending is queued and handed to the model with
+// the call's result, as a user message (a `queued_command`); one that arrives
+// after the turn is a turn of its own.
+const inbox = [];
+let wake;
+let stdinClosed = false;
 const lines = createInterface({ input: process.stdin });
-for await (const line of lines) {
-  if (!line.trim()) continue;
+lines.on("line", (line) => {
+  if (!line.trim()) return;
   const input = JSON.parse(line);
   if (input.type === "control_request") {
     write({ type: "control_response", response: { subtype: "success", request_id: input.request_id } });
     if (input.request.subtype === "interrupt") onInterrupt?.();
     onInterrupt = undefined;
-    continue;
+    return;
   }
+  inbox.push(input);
+  wake?.();
+});
+lines.on("close", () => {
+  stdinClosed = true;
+  wake?.();
+});
+
+async function nextInput() {
+  while (!inbox.length) {
+    if (stdinClosed) return undefined;
+    await new Promise((resolve) => (wake = resolve));
+    wake = undefined;
+  }
+  return inbox.shift();
+}
+
+/** The user messages queued during the tool call that just returned, as the model reads them. */
+function queuedUserText() {
+  return inbox
+    .splice(0)
+    .map((input) =>
+      input.message.content
+        .map((block) => (block.type === "image" ? `[image ${block.source.media_type}]` : block.text))
+        .join(" "),
+    )
+    .join(" / ");
+}
+
+for (let input = await nextInput(); input; input = await nextInput()) {
   const content = input.message.content;
   const text = content
     .filter((block) => block.type === "text")
@@ -70,13 +107,17 @@ for await (const line of lines) {
       [],
       "tool_use",
     );
+    const queued = () => {
+      const said = queuedUserText();
+      return said ? [`user said: ${said}`] : [];
+    };
     const first = await Promise.all([
       callNamed("preview", "toolu_01A0", { path: "/" }),
       callNamed("preview", "toolu_01A1", { path: "/about" }),
     ]);
-    seen.push(...first.map(result));
+    seen.push(...first.map(result), ...queued());
     streamMessage([{ type: "tool_use", id: "toolu_01B0", name: "mcp__blame__preview", input: {} }], [], "tool_use");
-    seen.push(result(await callNamed("preview", "toolu_01B0", { path: "/contact" })));
+    seen.push(result(await callNamed("preview", "toolu_01B0", { path: "/contact" })), ...queued());
     streamText(`All three pages render. seen: ${seen.join(" / ")}`);
   } else if (text.includes("use tool")) {
     const id = `toolu_${++messageCount}`;
@@ -86,7 +127,10 @@ for await (const line of lines) {
       { type: "tool_use", id, name: "mcp__blame__echo", input: {} },
     ], [{ type: "input_json_delta", partial_json: '{"value":"ping"}' }], "tool_use", text.includes("late") ? 300 : 0);
     const result = await callTool(id, { value: "ping" });
-    streamText(`tool said: ${result.content.map((item) => (item.type === "image" ? `[image ${item.mimeType}]` : item.text)).join(" ")}`);
+    const said = queuedUserText();
+    streamText(
+      `tool said: ${result.content.map((item) => (item.type === "image" ? `[image ${item.mimeType}]` : item.text)).join(" ")}${said ? ` | user said: ${said}` : ""}`,
+    );
   } else if (text.includes("please cut")) {
     // A dropped connection: Claude Code closes the partial answer, then
     // retries the same request on its own.

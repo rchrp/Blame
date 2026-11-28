@@ -12,7 +12,6 @@ import {
   classifyClaudeCodeError,
   clientStreamEvent,
   collectMessage,
-  contentBesideToolResults,
   initialUserContent,
   laneSignature,
   laneSignatureParts,
@@ -21,6 +20,7 @@ import {
   parseMessagesRequest,
   requestEffort,
   systemPromptForClaudeCode,
+  userContentBesideToolResults,
 } from "./claude-code-protocol.js";
 
 test("parses the Messages request the client sends and keeps custom tools only", () => {
@@ -166,9 +166,8 @@ test("a replayed history keeps the images of the last turn and shows older ones 
   assert.deepEqual(content.slice(1), [image("FROM_TOOL"), image("NEW")]);
 });
 
-test("the text and images beside tool results travel with the results", () => {
+test("the text and images beside tool results are user content, not part of the results", () => {
   const image = { type: "image", source: { type: "base64", media_type: "image/jpeg", data: "BBB" } };
-  const besideImage = { type: "image" as const, data: "BBB", mimeType: "image/jpeg" };
   const message = {
     role: "user" as const,
     content: [
@@ -178,24 +177,20 @@ test("the text and images beside tool results travel with the results", () => {
       { type: "text", text: "Second" },
     ],
   };
-  const beside = contentBesideToolResults(message);
-  assert.deepEqual(beside, [{ type: "text", text: "First\n\nSecond" }, besideImage]);
-  assert.deepEqual(mcpToolResult(message.content[0]!, beside).content, [
-    { type: "text", text: "done" },
-    ...beside,
+  assert.deepEqual(userContentBesideToolResults(message), [
+    { type: "text", text: "First" },
+    image,
+    { type: "text", text: "Second" },
   ]);
   assert.deepEqual(
-    contentBesideToolResults({ role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "done" }] }),
-    [],
-    "Nothing beside the results adds nothing.",
+    mcpToolResult(message.content[0]!).content,
+    [{ type: "text", text: "done" }],
+    "The result holds the tool's output only.",
   );
   assert.deepEqual(
-    contentBesideToolResults({
-      role: "user",
-      content: [{ type: "image", source: { type: "url", url: "https://example.com/a.png" } }],
-    }),
+    userContentBesideToolResults({ role: "user", content: [{ type: "tool_result", tool_use_id: "t1", content: "done" }] }),
     [],
-    "An image Blame cannot read inline is skipped.",
+    "Nothing beside the results adds nothing.",
   );
 });
 
@@ -211,13 +206,11 @@ test("converts tool results and stream events between both sides", () => {
           { type: "image", source: { type: "base64", media_type: "image/png", data: "AAA" } },
         ],
       },
-      [{ type: "text", text: "User note" }],
     ),
     {
       content: [
         { type: "text", text: "failed" },
         { type: "image", data: "AAA", mimeType: "image/png" },
-        { type: "text", text: "User note" },
       ],
       isError: true,
     },

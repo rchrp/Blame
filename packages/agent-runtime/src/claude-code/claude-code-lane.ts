@@ -13,7 +13,6 @@ import {
   changedSignatureParts,
   classifyClaudeCodeError,
   clientStreamEvent,
-  contentBesideToolResults,
   conversationRoot,
   initialUserContent,
   isRecord,
@@ -26,6 +25,7 @@ import {
   toolResults,
   toolUseIds,
   userContent,
+  userContentBesideToolResults,
   type AnthropicBlock,
   type AnthropicMessage,
   type AnthropicTool,
@@ -57,6 +57,8 @@ export type LaneOptions = {
   wakeStallMs: number;
   /** The longest the first message waits for Claude Code to list Blame's tools. */
   toolsWaitMs?: number;
+  /** How long a user message written beside pending tool calls gets to be read before their results. */
+  besideResultsMs?: number;
   onClose(lane: ClaudeCodeLane): void;
 };
 
@@ -69,6 +71,7 @@ type LaneState = "streaming" | "awaiting-tools" | "idle" | "cut" | "closed";
 
 const interruptGraceMs = 15_000;
 const toolsWaitMs = 20_000;
+const besideResultsMs = 250;
 const maxRecoveries = 2;
 const recoveryPrompt =
   "The connection to the model dropped. Continue from where you left off.";
@@ -258,14 +261,24 @@ export class ClaudeCodeLane {
       this.writeUser(userContent(last));
       return;
     }
-    const blocks = toolResults(last);
-    const beside = contentBesideToolResults(last);
-    blocks.forEach((block, index) =>
-      this.deliver(
-        String(block.tool_use_id),
-        mcpToolResult(block, index === blocks.length - 1 ? beside : []),
-      ),
-    );
+    const deliverResults = () => {
+      for (const block of toolResults(last))
+        this.deliver(String(block.tool_use_id), mcpToolResult(block));
+    };
+    const beside = userContentBesideToolResults(last);
+    if (!beside.length) return deliverResults();
+    // What the client sends beside tool results is user content: a steer, a
+    // correction, or the next turn's message after one that ended on a tool
+    // call (finish_task). Inside a tool result the model reads it as tool
+    // output and, distrusting it, ignores it. Written to stdin while the
+    // calls are pending, Claude Code queues it and hands it to the model with
+    // the results, as a user message. The results wait for it to be read:
+    // arriving first, Claude Code answers them and runs the message as a turn
+    // of its own, which the client never asked for.
+    this.writeStdinUser(beside);
+    setTimeout(() => {
+      if (!this.closed) deliverResults();
+    }, this.options.besideResultsMs ?? besideResultsMs);
   }
 
   /** An MCP tools/call from Claude Code; resolves once Blame sends the result. */
@@ -438,6 +451,10 @@ export class ClaudeCodeLane {
   private writeUser(content: AnthropicBlock[]) {
     this.claudeTurnOpen = true;
     this.lastOutputAt = performance.now();
+    this.writeStdinUser(content);
+  }
+
+  private writeStdinUser(content: AnthropicBlock[]) {
     this.child.stdin.write(
       `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`,
     );

@@ -122,10 +122,11 @@ test("a conversation the engine sends keeps one Claude Code process", async () =
       turns.map(stopReason),
       ["tool_use", "tool_use", "end_turn", "end_turn"],
     );
-    // The results, and the message beside them, reached the same process.
+    // The results reached the same process, and the message the person added
+    // beside them reached the model as their own words, not tool output.
     assert.match(
       text(turns[2]!),
-      /seen: preview ran with \{"path":"\/"\} \/ preview ran with \{"path":"\/about"\} also the contact page \/ preview ran with \{"path":"\/contact"\}/,
+      /seen: preview ran with \{"path":"\/"\} \/ preview ran with \{"path":"\/about"\} \/ user said: also the contact page \/ preview ran with \{"path":"\/contact"\}/,
     );
     assert.match(text(turns[3]!), /echo\(claude-sonnet-4-6\): thanks/);
     const started = (await laneEvents(stateDirectory)).filter(
@@ -199,8 +200,38 @@ test("sends the images of a follow-up to a Claude Code process that is still run
     ]);
     assert.match(
       text(answer),
-      /tool said: pong What's on this image\? \[image image\/png\]/,
+      /tool said: pong \| user said: What's on this image\? \[image image\/png\]$/,
     );
+    assert.equal(openLanes(bridge), 1);
+  });
+});
+
+/**
+ * US-003 of the Watercooling-Custom epic: the first turn ended on finish_task,
+ * whose result the engine sends only with the next turn's message. Folded into
+ * the finish_task result, the orchestrator's follow-up read as tool output and
+ * Claude Code's model ignored it as a possible prompt injection.
+ */
+test("a message after a turn that ended on a tool call reaches the model as the user's", async () => {
+  await withBridge(async (bridge, stateDirectory) => {
+    const key = bridge.token("session-after-finish");
+    const first = { role: "user", content: "please use tool" };
+    await stream(bridge, key, [first]);
+    const answer = await stream(bridge, key, [
+      first,
+      toolUse,
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", tool_use_id: "toolu_1", content: "pong" },
+          { type: "text", text: "pnpm is provisioned now. Please restart from step 0." },
+        ],
+      },
+    ]);
+    assert.match(text(answer), /^tool said: pong \| user said: pnpm is provisioned now\. Please restart from step 0\.$/);
+    assert.equal(stopReason(answer), "end_turn");
+    const started = (await laneEvents(stateDirectory)).filter((entry) => entry.event === "lane_started");
+    assert.equal(started.length, 1, "The message joins the running process instead of a replay.");
     assert.equal(openLanes(bridge), 1);
   });
 });
