@@ -103,9 +103,16 @@ export function sshDial(target: SshTarget): ServerDial {
     });
     child.once("close", () => stream.destroy());
     // The link closed: ssh goes too, with the forwards it carries (a browser
-    // may hold one of them open, and ssh would wait for it).
+    // may hold one of them open, and ssh would wait for it). When ssh closed
+    // it, ssh is on its way out and may still be telling why: it gets a
+    // moment to.
+    const running = () => child.exitCode === null && child.signalCode === null;
     stream.once("close", () => {
-      if (child.exitCode === null) child.kill("SIGTERM");
+      if (!running()) return;
+      if (!child.stdout!.readableEnded) return void child.kill("SIGTERM");
+      setTimeout(() => {
+        if (running()) child.kill("SIGTERM");
+      }, 5_000).unref();
     });
     return {
       stream,

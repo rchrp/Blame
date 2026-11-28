@@ -293,7 +293,7 @@ exec sh -c "$*"`);
 test("an ssh that cannot connect says why", async () => {
   // Its output closes before its reason comes, as it may on Linux.
   const ssh = fakeSsh(
-    `exec 1>&- 0<&-; sleep 0.3; echo "Host key verification failed." >&2; exit 255`,
+    `exec 1>&-; sleep 0.3; echo "Host key verification failed." >&2; exit 255`,
   );
   const client = new BlameServerClient({
     dial: sshDial({
