@@ -35,7 +35,7 @@ import {
   type WorkspaceExecution,
   type WorkspaceMode,
 } from "./workspace-mode.ts";
-import log from "electron-log";
+import { serverLog as log } from "./server-log.ts";
 
 const execFileAsync = promisify(execFile);
 const vmRuntimeWorktreeRoot =

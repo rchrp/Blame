@@ -100,8 +100,8 @@ export class DeviceRuntime {
               configuration.id,
             );
           }
-          const { controlProjectPreview } = await import("../workspace-ipc.ts");
-          await controlProjectPreview({
+          const { callWorkspace } = await import("../workspace-client.ts");
+          await callWorkspace("workspace.controlProjectPreview", {
             action: "start",
             worktree: story.worktree,
           });

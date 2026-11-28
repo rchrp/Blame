@@ -22,6 +22,16 @@ import { vmWorkspaceRoots } from "./vm-engine.ts";
 import type { BinaryLookup } from "./engine-binary.ts";
 import type { EngineDesktopHandlers } from "./engine-desktop-services.ts";
 import { EngineHostRouter } from "./engine-host-router.ts";
+import {
+  blameServerLink,
+  blameServerRemote,
+  listenToServerEngine,
+  serveBlameServer,
+  serverMayConnect,
+} from "../blame-server-link.ts";
+import { ServerCallError } from "../../server/server-protocol.ts";
+import log from "electron-log";
+import type { BlameServerClient } from "../../server/server-client.ts";
 
 export type EngineHostRegistration = {
   modulePath: string;
@@ -224,13 +234,86 @@ class EngineHostProcess {
   }
 }
 
-let host: EngineHostProcess | undefined;
+/**
+ * The engine host of the Blame server the app is connected to: the same
+ * calls and events, over the server's connection. The server runs the
+ * agents, so a quit leaves them running; when the connection comes back,
+ * the windows' connection, story settings and follows are told again, as
+ * to a restarted host (the server let the old follows go).
+ */
+class ServerEngineHost {
+  readonly router = new EngineHostRouter();
+  private readonly server: BlameServerClient;
+
+  constructor(registration: EngineHostRegistration, server: BlameServerClient) {
+    this.server = server;
+    listenToServerEngine({
+      event: (value) => {
+        const event = value as EngineHostEvent;
+        if (event.type === "activity") registration.onActivity?.(event);
+        this.router.route(event);
+      },
+      reconnected: () => {
+        for (const { method, input } of this.router.replay())
+          void this.call(method, input).catch(() => undefined);
+      },
+    });
+    for (const [method, service] of Object.entries(registration.desktop))
+      serveBlameServer(`desktop.${method}`, (input, signal) => {
+        // The project's files are on the server's computer, not here: what
+        // works on them (a component preview, a Direct story's app) is not
+        // served from this one.
+        if (blameServerRemote() && !remoteAppServices.has(method))
+          throw new ServerCallError({
+            message: `${method} needs the server's own computer.`,
+            code: "client_away",
+          });
+        return (
+          service as (input: unknown, signal: AbortSignal) => Promise<unknown>
+        )(input, signal);
+      });
+  }
+
+  call(method: EngineHostMethod, input: unknown): Promise<unknown> {
+    // A server on another computer is never told an account's token.
+    if (method === "connect" && !serverMayConnect(input)) {
+      log.warn(
+        "A Blame server on another computer uses its own API: the app's account stays here.",
+      );
+      return Promise.resolve(null);
+    }
+    return this.server.request("engine.call", { method, input });
+  }
+
+  /** The agents run on the server: they go on when the app quits. */
+  async shutdown() {}
+}
+
+/** What an app on another computer than its server still does for it: its screen, keychain and GitHub token. */
+const remoteAppServices = new Set<string>([
+  "openExternal",
+  "renderWebPage",
+  "githubMcpTools",
+  "githubMcpCall",
+  "commandCredentials",
+  "deviceCredentialStatus",
+  "deviceCredentialList",
+  "deviceCredentialResolve",
+  "deviceCredentialSave",
+  "deviceCredentialRemove",
+  "blameApp",
+]);
+
+let host: EngineHostProcess | ServerEngineHost | undefined;
 
 export function registerEngineIpcHandlers(
   registration: EngineHostRegistration,
 ) {
   if (host) return;
-  const engine = new EngineHostProcess(registration);
+  const server = blameServerLink();
+  const engine = server
+    ? new ServerEngineHost(registration, server)
+    : new EngineHostProcess(registration);
   host = engine;
   const known = new Set<number>();
   ipcMain.handle("engine:call", async (event, method: unknown, input: unknown) => {
@@ -267,7 +350,8 @@ export function registerEngineIpcHandlers(
     }
     const call = (prepared: unknown) =>
       engine.call(method as EngineHostMethod, prepared);
-    return registration.prepareCall
+    // A Blame server adds what it knows of its own git flows.
+    return registration.prepareCall && !server
       ? registration.prepareCall(method as EngineHostMethod, input, call)
       : call(input);
   });

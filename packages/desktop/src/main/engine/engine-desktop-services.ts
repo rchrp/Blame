@@ -26,15 +26,19 @@ import { hostGitCommand } from "../host-git.ts";
 import {
   agentPreviewPageState,
   holdAgentPreviewBrowser,
+  inspectPreviewDevtoolsTarget,
   openPreviewDevtoolsEndpoint,
 } from "../preview-browser-ipc.ts";
 import {
   previewDevtoolsService,
   type PreviewDevtoolsService,
 } from "../preview-runtime/preview-devtools-service.ts";
-import { PreviewHarnessService } from "../preview-runtime/preview-harness-service.ts";
+import {
+  PreviewHarnessService,
+  workspaceHarnessDependencies,
+} from "../preview-runtime/preview-harness-service.ts";
 import { previewLogService } from "../preview-runtime/preview-log-service.ts";
-import { ensureLocalPreviewAwake } from "../preview-runtime/local/local-preview-hibernation.ts";
+import { callWorkspace } from "../workspace-client.ts";
 import type { PreviewService } from "../preview-runtime/preview-service.ts";
 import {
   agentSurfaceCall,
@@ -59,7 +63,10 @@ export type EngineDesktopHandlers = {
 
 export function engineDesktopServices(
   previews: PreviewService,
-  harness = new PreviewHarnessService(previews),
+  harness = new PreviewHarnessService(previews, {
+    ...workspaceHarnessDependencies,
+    browserTarget: inspectPreviewDevtoolsTarget,
+  }),
   devtools: PreviewDevtoolsService = previewDevtoolsService,
 ): EngineDesktopHandlers {
   return {
@@ -88,11 +95,8 @@ export function engineDesktopServices(
       previewDevtoolsCall(input, signal, harness, devtools),
     previewContainerLogs: (input, signal) =>
       previewContainerLogs(input, signal, harness),
-    previewEnvironment: async (input) => {
-      const { agentPreviewEnvironment } =
-        await import("../preview-environment/agent-environment.ts");
-      return agentPreviewEnvironment(input) as never;
-    },
+    previewEnvironment: async (input) =>
+      callWorkspace("preview-environment.agent", input) as never,
     previewSurfaceInfo: async (input) =>
       agentSurfaceInfo(input as never, previews) as never,
     previewSurfaceCall: async (input, signal) => {
@@ -154,9 +158,10 @@ async function refreshPreviewDependencies(
     if (request.workspaceMode === "cloud-mirror") {
       await previews.syncBarrier(worktree);
     } else {
-      const { refreshProjectPreviewDependencies } =
-        await import("../workspace-ipc.ts");
-      const local = await refreshProjectPreviewDependencies(worktree);
+      const local = await callWorkspace(
+        "workspace.refreshProjectPreviewDependencies",
+        { worktree },
+      );
       if (local.status === "not_running") return local;
     }
     const { reloadPreviewBrowserForScope } =
@@ -232,9 +237,7 @@ async function applyPreviewInitialization(input: unknown) {
   const request = record(input);
   if (request.workspaceMode === "cloud-mirror")
     return { status: "unavailable" as const };
-  const { applyProjectPreviewInitialization } =
-    await import("../workspace-ipc.ts");
-  await applyProjectPreviewInitialization({
+  await callWorkspace("workspace:apply-project-preview-initialization", {
     databaseMode: request.databaseMode,
     previewManifest: request.previewManifest,
     reason: request.reason,
@@ -258,7 +261,10 @@ async function wakeAgentPreview(input: unknown) {
     request.workspaceMode === "direct"
   )
     return;
-  await ensureLocalPreviewAwake(worktree, "the agent's preview tool");
+  await callWorkspace("workspace.ensureLocalPreviewAwake", {
+    worktree,
+    reason: "the agent's preview tool",
+  });
 }
 
 // A story working in the project folder checks or starts the project's

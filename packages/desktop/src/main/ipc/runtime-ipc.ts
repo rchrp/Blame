@@ -1,24 +1,14 @@
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from "electron";
-import { runtimeToolEnvironment } from "../host-tool-path";
+import type { RuntimeProgress } from "../runtime-manager";
+import type { RuntimePowerEvent } from "../runtime-power";
 import {
-  ensureRuntimeReady,
-  getRuntimeStatus,
-  repairRuntime,
-  resetRuntime,
-  stopRuntime,
-  uninstallRuntime,
-  type RuntimeProgress,
-  type RuntimeStatusReport,
-} from "../runtime-manager";
-import {
-  configureRuntimePower,
-  onRuntimeRunning,
-  runtimeLifecycleOperation,
-  type RuntimeAvailability,
-  type RuntimePowerEvent,
-} from "../runtime-power";
-import { schedulePreviewCleanup } from "../workspace-ipc";
-import { resetRuntimeGitIdentityConfigured } from "../workspace-runtime";
+  runRuntimeOperation,
+  runtimeStatus,
+  startRuntimePower,
+  uninstallRuntimeNow,
+  type RuntimeOperationName,
+} from "../runtime-power-setup.ts";
+import { callWorkspace, workspaceOnServer } from "../workspace-client.ts";
 
 type RuntimeOperationInput = {
   operationId?: string;
@@ -27,60 +17,39 @@ type RuntimeOperationInput = {
 /**
  * The Blame Runtime for the app windows: its state, the operations they
  * ask for, and when it starts and stops (see runtime-power.ts), which every
- * window hears on `workspace:runtime-power`.
+ * window hears on `workspace:runtime-power`. On a Blame server the app is
+ * connected to, it is the server's runtime, which the server runs.
  */
 export function registerRuntimeIpcHandlers() {
-  if (process.platform === "darwin" || process.platform === "win32") {
-    configureRuntimePower({
-      availability: async () =>
-        runtimeAvailability(
-          await getRuntimeStatus({ env: runtimeToolEnvironment() }),
-        ),
-      async start(onProgress) {
-        resetRuntimeGitIdentityConfigured();
-        const report = await ensureRuntimeReady({
-          env: runtimeToolEnvironment(),
-          onProgress,
-        });
-        if (runtimeAvailability(report) !== "running")
-          throw new Error(runtimeStartFailure(report));
-      },
-      stop: () => stopRuntime({ env: runtimeToolEnvironment() }),
-      notify: broadcastRuntimePower,
-    });
-    onRuntimeRunning(schedulePreviewCleanup);
-  }
+  const server = workspaceOnServer();
+  if (!server) startRuntimePower(broadcastRuntimePower);
   ipcMain.handle("workspace:get-runtime-status", () =>
-    getRuntimeStatus({ env: runtimeToolEnvironment() }),
+    server ? callWorkspace("runtime.status", undefined) : runtimeStatus(),
   );
-  registerRuntimeOperationHandler(
-    "workspace:ensure-runtime-ready",
-    ensureRuntimeReady,
-  );
-  registerRuntimeOperationHandler("workspace:repair-runtime", repairRuntime);
-  registerRuntimeOperationHandler("workspace:reset-runtime", resetRuntime);
+  registerRuntimeOperationHandler("workspace:ensure-runtime-ready", "ensure");
+  registerRuntimeOperationHandler("workspace:repair-runtime", "repair");
+  registerRuntimeOperationHandler("workspace:reset-runtime", "reset");
   ipcMain.handle("workspace:uninstall-runtime", () =>
-    runtimeLifecycleOperation(() => {
-      resetRuntimeGitIdentityConfigured();
-      return uninstallRuntime({ env: runtimeToolEnvironment() });
-    }),
+    server
+      ? callWorkspace("runtime.uninstall", undefined)
+      : uninstallRuntimeNow(),
   );
 }
 
 function registerRuntimeOperationHandler(
   channel: string,
-  operation: typeof ensureRuntimeReady,
+  name: RuntimeOperationName,
 ) {
   ipcMain.handle(channel, (event, input: RuntimeOperationInput = {}) =>
-    runtimeLifecycleOperation(async () => {
-      resetRuntimeGitIdentityConfigured();
-      const report = await operation({
-        env: runtimeToolEnvironment(),
-        onProgress: runtimeProgressReporter(event, input.operationId),
-      });
-      if (report.status === "ready") schedulePreviewCleanup();
-      return report;
-    }),
+    workspaceOnServer()
+      ? callWorkspace("runtime.operation", {
+          name,
+          operationId: input.operationId,
+        })
+      : runRuntimeOperation(
+          name,
+          runtimeProgressReporter(event, input.operationId),
+        ),
   );
 }
 
@@ -105,20 +74,4 @@ function broadcastRuntimePower(event: RuntimePowerEvent) {
     if (window.isDestroyed() || window.webContents.isDestroyed()) continue;
     window.webContents.send("workspace:runtime-power", event);
   }
-}
-
-// An installed runtime whose provisioning lags behind still runs: the app
-// updates it once no local story needs it.
-export function runtimeAvailability(
-  report: RuntimeStatusReport,
-): RuntimeAvailability {
-  if (report.status === "ready" || report.updateRequired) return "running";
-  if (report.status === "missing" || report.status === "unsupported")
-    return "unavailable";
-  return "stopped";
-}
-
-function runtimeStartFailure(report: RuntimeStatusReport) {
-  const issue = report.issues[0];
-  return issue?.action ?? `Blame Runtime could not start (${report.status}).`;
 }

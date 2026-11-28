@@ -1,10 +1,7 @@
 import { currentWorkspaceRevisionState } from "@blame/agent-runtime/workspace-revisions";
 import type { PreviewLifecycleState } from "@blame/preview-contract";
 import { previewSessionLifecycle } from "@blame/preview-runtime";
-import {
-  inspectPreviewDevtoolsTarget,
-  type PreviewDevtoolsTarget,
-} from "../preview-browser-ipc.ts";
+import type { PreviewDevtoolsTarget } from "../preview-browser/preview-browser-manager.ts";
 import {
   previewHarnessState,
   resolvePreviewHarnessState,
@@ -16,12 +13,9 @@ export type {
   PreviewHarnessState,
   PreviewHarnessStatus,
 } from "./preview-harness-state.ts";
-import {
-  controlProjectPreview,
-  projectPreviewLifecycleState,
-} from "../workspace-ipc.ts";
+import { callWorkspace } from "../workspace-client.ts";
+import type { projectPreviewLifecycleState } from "../workspace-server.ts";
 import type { PreviewService } from "./preview-service.ts";
-import { ensureLocalPreviewAwake } from "./local/local-preview-hibernation.ts";
 import { resolveWorkspacePath as resolveRuntimePath } from "../workspace-runtime.ts";
 
 export type PreviewHarnessInput = {
@@ -33,31 +27,43 @@ export type PreviewHarnessInput = {
   worktree?: string;
 };
 
-type PreviewHarnessDependencies = {
+export type PreviewHarnessDependencies = {
   browserTarget: (input: {
     probeApplication?: boolean;
     scope?: string;
   }) => Promise<PreviewDevtoolsTarget> | PreviewDevtoolsTarget;
   applicationReadinessTimeoutMs: number;
-  localLifecycle: typeof projectPreviewLifecycleState;
+  localLifecycle: (
+    worktree: string,
+  ) => ReturnType<typeof projectPreviewLifecycleState>;
   refreshIntervalMs: number;
   startLocal: (worktree: string) => Promise<unknown>;
 };
 
-const defaultDependencies: PreviewHarnessDependencies = {
+/** All but the browser: the app's own preview browser, or a server's headless one. */
+export const workspaceHarnessDependencies: Omit<
+  PreviewHarnessDependencies,
+  "browserTarget"
+> = {
   applicationReadinessTimeoutMs: 2_000,
-  browserTarget: inspectPreviewDevtoolsTarget,
-  localLifecycle: projectPreviewLifecycleState,
+  localLifecycle: (worktree) =>
+    callWorkspace("workspace.projectPreviewLifecycleState", { worktree }),
   refreshIntervalMs: 500,
   startLocal: (worktree) =>
-    controlProjectPreview({ action: "start", worktree }),
+    callWorkspace("workspace.controlProjectPreview", {
+      action: "start",
+      worktree,
+    }),
 };
 
 export class PreviewHarnessService {
   private readonly previews: PreviewService;
   private readonly dependencies: PreviewHarnessDependencies;
 
-  constructor(previews: PreviewService, dependencies = defaultDependencies) {
+  constructor(
+    previews: PreviewService,
+    dependencies: PreviewHarnessDependencies,
+  ) {
     this.previews = previews;
     this.dependencies = dependencies;
   }
@@ -66,10 +72,10 @@ export class PreviewHarnessService {
     // An agent inspecting the preview keeps it in use, and wakes it from
     // hibernation before any tool reads or drives it.
     if (input.worktree && input.workspaceMode !== "cloud-mirror") {
-      await ensureLocalPreviewAwake(
-        resolveRuntimePath(input.worktree),
-        "an agent preview tool",
-      );
+      await callWorkspace("workspace.ensureLocalPreviewAwake", {
+        worktree: resolveRuntimePath(input.worktree),
+        reason: "an agent preview tool",
+      });
     }
     const [lifecycle, revisions] = await Promise.all([
       this.lifecycle(input),

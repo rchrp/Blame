@@ -13,7 +13,7 @@ import type {
   EngineDesktopMethod,
   EngineDesktopMethods,
 } from "@blame/agent-runtime/engine-protocol";
-import { beginEngineGitFlow, endEngineGitFlow } from "../agent-ipc.ts";
+import { beginEngineGitFlow, endEngineGitFlow } from "../agent-workspaces.ts";
 import { readGitIdentity } from "../git-identity.ts";
 import { deviceRuntime } from "../preview-devices/device-runtime.ts";
 import { prepareSessionGithubAccess } from "../ipc/agent-github-access-ipc.ts";
@@ -26,7 +26,7 @@ import {
   removeStoryWorktree,
   stopStoryProjectSetup,
   storyWorktreeHere,
-} from "../workspace-ipc.ts";
+} from "../workspace-server.ts";
 
 type StoryServiceName =
   | "createStoryWorktree"
@@ -98,6 +98,23 @@ async function stopStoryRuntime(
           worktree: input.worktree,
         }).catch(() => false)
       : false,
+    stopStoryAppRuntime(previews, input),
+  ]);
+  return { projectSetupStopped };
+}
+
+/**
+ * What only the app runs for a story, stopped: its devices and its cloud
+ * preview. A Blame server asks the app for it, and stops the rest itself.
+ */
+export async function stopStoryAppRuntime(
+  previews: PreviewService,
+  input: Pick<
+    EngineDesktopMethods["stopStoryRuntime"]["input"],
+    "storyId" | "workspaceMode"
+  >,
+) {
+  await Promise.all([
     deviceRuntime()
       .service.stop(input.storyId, true)
       .catch(() => undefined),
@@ -105,7 +122,6 @@ async function stopStoryRuntime(
       ? stopCloudPreview(previews, input.storyId)
       : undefined,
   ]);
-  return { projectSetupStopped };
 }
 
 async function stopCloudPreview(previews: PreviewService, storyId: string) {
@@ -131,6 +147,18 @@ export async function prepareStoryTurn(
   input: EngineDesktopMethods["prepareStoryTurn"]["input"],
 ) {
   void requestDevelopmentServing(input.root).catch(() => undefined);
+  await prepareStoryAppTurn(previews, input);
+}
+
+/**
+ * What only the app prepares for a story's turn: its cloud preview synced
+ * and, for a new session, its GitHub access. A Blame server asks the app
+ * for it, and brings the development server back itself.
+ */
+export async function prepareStoryAppTurn(
+  previews: PreviewService,
+  input: EngineDesktopMethods["prepareStoryTurn"]["input"],
+) {
   await previews.syncBarrier(input.root);
   // The story's tools reach GitHub under its engine session id.
   if (input.created)

@@ -55,14 +55,15 @@ export type LocalRuntimeAdapter = {
 };
 
 const defaultAdapter: LocalRuntimeAdapter = {
-  // Start and stop go through the IPC module, which records the lifecycle.
+  // Start and stop go through the workspace service, which records the
+  // lifecycle.
   control: (input) =>
-    import("../../workspace-ipc.ts").then(({ controlProjectPreview }) =>
+    import("../../workspace-service.ts").then(({ controlProjectPreview }) =>
       controlProjectPreview(input),
     ),
   state: (worktree) =>
-    import("../../workspace-ipc.ts").then(({ projectPreviewRuntimeState }) =>
-      projectPreviewRuntimeState(worktree),
+    import("../../workspace-service.ts").then(
+      ({ projectPreviewRuntimeState }) => projectPreviewRuntimeState(worktree),
     ),
   services: localPreviewServices,
   endpoints: localPreviewEndpoints,

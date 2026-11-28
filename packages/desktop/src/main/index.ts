@@ -44,8 +44,13 @@ import { shutdownPreviewDevtools } from "./preview-runtime/preview-devtools-serv
 import { shutdownGithubMcp } from "./github-access/github-mcp-service";
 import { shutdownComponentPreviews } from "./component-preview/component-preview-agent";
 import { shutdownTerminalSessions } from "./terminal-ipc";
-import { shutdownWorkspaceProcesses } from "./workspace-ipc";
+import {
+  setServerLogger,
+  shutdownWorkspaceProcesses,
+} from "./workspace-server";
 import { setupPath } from "./host-tool-path";
+import { blameServerRemote, closeBlameServerLink } from "./blame-server-link";
+import { workspaceOnServer } from "./workspace-client";
 import { stopRuntimeInBackground } from "./runtime-manager";
 import { stopAllDevices } from "./preview-devices/device-registry";
 import { runtimeHostPath, runtimeVmInternalPath } from "./workspace-runtime";
@@ -117,6 +122,8 @@ if (protocolClientArguments.length === 0) {
 }
 registerDesktopLogRedaction(log);
 registerLiveLogCapture();
+// The workspace and preview services log to the app's log, as before.
+setServerLogger(log);
 
 const appImageTaskSmoke = process.env.BLAME_APPIMAGE_RUN_TASK_SMOKE === "true";
 const singleInstanceLock = appImageTaskSmoke || app.requestSingleInstanceLock();
@@ -202,7 +209,9 @@ app.on("open-url", (event, url) => {
 });
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+  // On macOS the app stays without windows, unless it was quitting: a quit
+  // that Electron dropped along the way (a SIGTERM's) ends here.
+  if (process.platform !== "darwin" || readyToQuit) app.quit();
 });
 
 app.on("before-quit", (event) => {
@@ -601,6 +610,8 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle("shell:open-path", (_event, path: string) => {
+    if (blameServerRemote())
+      return "This worktree is on the Blame server. Open it from Blame's Files view.";
     if (
       process.platform === "darwin" &&
       runtimeVmInternalPath(path, "darwin")
@@ -711,6 +722,8 @@ function shutdownApplication() {
 }
 
 async function cleanupApplication() {
+  // A Blame server's agents and previews go on: the app only leaves it.
+  closeBlameServerLink();
   destroyAllPreviewBrowsers();
   const runtimeShutdown = Promise.allSettled([
     suspendStartedCloudPreviews(),
@@ -724,7 +737,8 @@ async function cleanupApplication() {
   ]).then(() => undefined);
   await settleWithin(runtimeShutdown, runtimeShutdownTimeoutMs);
   await settleWithin(shutdownLocalApi(), runtimeShutdownTimeoutMs);
-  stopRuntimeInBackground({ ...process.env, PATH: setupPath() });
+  if (!workspaceOnServer())
+    stopRuntimeInBackground({ ...process.env, PATH: setupPath() });
   await settleWithin(flushLiveLogs(), logFlushTimeoutMs);
 }
 
