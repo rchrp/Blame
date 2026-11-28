@@ -25,6 +25,7 @@ import {
   serverDesktopRequest,
   type AskApp,
 } from "./server-desktop-services.ts";
+import { serverAgentPreview } from "./server-agent-preview.ts";
 
 export type ServerEngineOptions = {
   /** packages/desktop: where the engine binaries of this checkout are found. */
@@ -69,9 +70,12 @@ export function startServerEngine(options: ServerEngineOptions) {
       recursive: true,
       mode: 0o700,
     });
+  // The agent's browser and preview tools, for local previews.
+  const agentPreview = serverAgentPreview(options.dataDirectory);
   const services = desktopServices(
     serverDesktopRequest({
       ask: options.ask,
+      agentPreview,
       applicationPath: options.applicationPath,
     }),
   );
@@ -129,7 +133,10 @@ export function startServerEngine(options: ServerEngineOptions) {
     },
     activeWorkspaces: () => activity.activeWorkspaces(),
     /** Ends running turns as interrupted and stops the engine. */
-    shutdown: () =>
-      host.call("shutdown", undefined as never).then(() => undefined),
+    /** Ends running turns as interrupted, then the engine and its browser stop. */
+    shutdown: async () => {
+      await host.call("shutdown", undefined as never);
+      await agentPreview.close();
+    },
   };
 }

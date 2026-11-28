@@ -26,13 +26,17 @@ import { hostGitCommand } from "../host-git.ts";
 import {
   agentPreviewPageState,
   holdAgentPreviewBrowser,
+  inspectPreviewDevtoolsTarget,
   openPreviewDevtoolsEndpoint,
 } from "../preview-browser-ipc.ts";
 import {
   previewDevtoolsService,
   type PreviewDevtoolsService,
 } from "../preview-runtime/preview-devtools-service.ts";
-import { PreviewHarnessService } from "../preview-runtime/preview-harness-service.ts";
+import {
+  PreviewHarnessService,
+  workspaceHarnessDependencies,
+} from "../preview-runtime/preview-harness-service.ts";
 import { previewLogService } from "../preview-runtime/preview-log-service.ts";
 import { callWorkspace } from "../workspace-client.ts";
 import type { PreviewService } from "../preview-runtime/preview-service.ts";
@@ -59,7 +63,10 @@ export type EngineDesktopHandlers = {
 
 export function engineDesktopServices(
   previews: PreviewService,
-  harness = new PreviewHarnessService(previews),
+  harness = new PreviewHarnessService(previews, {
+    ...workspaceHarnessDependencies,
+    browserTarget: inspectPreviewDevtoolsTarget,
+  }),
   devtools: PreviewDevtoolsService = previewDevtoolsService,
 ): EngineDesktopHandlers {
   return {

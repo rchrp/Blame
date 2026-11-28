@@ -1,10 +1,7 @@
 import { currentWorkspaceRevisionState } from "@blame/agent-runtime/workspace-revisions";
 import type { PreviewLifecycleState } from "@blame/preview-contract";
 import { previewSessionLifecycle } from "@blame/preview-runtime";
-import {
-  inspectPreviewDevtoolsTarget,
-  type PreviewDevtoolsTarget,
-} from "../preview-browser-ipc.ts";
+import type { PreviewDevtoolsTarget } from "../preview-browser/preview-browser-manager.ts";
 import {
   previewHarnessState,
   resolvePreviewHarnessState,
@@ -30,7 +27,7 @@ export type PreviewHarnessInput = {
   worktree?: string;
 };
 
-type PreviewHarnessDependencies = {
+export type PreviewHarnessDependencies = {
   browserTarget: (input: {
     probeApplication?: boolean;
     scope?: string;
@@ -43,9 +40,12 @@ type PreviewHarnessDependencies = {
   startLocal: (worktree: string) => Promise<unknown>;
 };
 
-const defaultDependencies: PreviewHarnessDependencies = {
+/** All but the browser: the app's own preview browser, or a server's headless one. */
+export const workspaceHarnessDependencies: Omit<
+  PreviewHarnessDependencies,
+  "browserTarget"
+> = {
   applicationReadinessTimeoutMs: 2_000,
-  browserTarget: inspectPreviewDevtoolsTarget,
   localLifecycle: (worktree) =>
     callWorkspace("workspace.projectPreviewLifecycleState", { worktree }),
   refreshIntervalMs: 500,
@@ -60,7 +60,10 @@ export class PreviewHarnessService {
   private readonly previews: PreviewService;
   private readonly dependencies: PreviewHarnessDependencies;
 
-  constructor(previews: PreviewService, dependencies = defaultDependencies) {
+  constructor(
+    previews: PreviewService,
+    dependencies: PreviewHarnessDependencies,
+  ) {
     this.previews = previews;
     this.dependencies = dependencies;
   }

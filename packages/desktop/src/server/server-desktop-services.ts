@@ -43,6 +43,8 @@ import {
   runtimeManagedPath,
 } from "../main/workspace-runtime.ts";
 import { ServerCallError } from "./server-protocol.ts";
+import type { ServerAgentPreview } from "./server-agent-preview.ts";
+import { previewDevtoolsService } from "../main/preview-runtime/preview-devtools-service.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -71,6 +73,8 @@ export type AskApp = <Answer>(
 export type ServerDesktopOptions = {
   /** Asks the latest attached app (`desktop.<service>`, `app.<part>`). */
   ask: AskApp;
+  /** The agent's preview tools for a local preview, on this server. */
+  agentPreview: ServerAgentPreview;
   /** packages/desktop, where the Linux engine binaries for the VM are found. */
   applicationPath: string;
 };
@@ -100,8 +104,25 @@ export function serverDesktopRequest(
 
 function serverServices({
   ask,
+  agentPreview,
   applicationPath,
 }: ServerDesktopOptions): Served {
+  // A local preview's tools run here; a Direct story's app and a cloud
+  // preview are the app's.
+  const here = (input: unknown) =>
+    (input as { workspaceMode?: string } | undefined)?.workspaceMode ===
+    "local-container";
+  const previewTool =
+    <
+      M extends
+        "previewDevtools" | "previewDevtoolsCall" | "previewContainerLogs",
+    >(
+      method: M,
+    ) =>
+    (input: Input<M>, signal?: AbortSignal) =>
+      (here(input)
+        ? agentPreview[method](input as never, signal)
+        : ask(`desktop.${method}`, input, signal)) as Promise<Result<M>>;
   // The app's own part of a step (its cloud preview, its devices), when one
   // is attached: the rest of the step does not wait for it.
   const askApp = (method: string, input: unknown) =>
@@ -110,6 +131,11 @@ function serverServices({
     });
   return {
     git: async ({ cwd, args }) => agentGit(cwd, args),
+    previewDevtools: previewTool("previewDevtools"),
+    previewDevtoolsCall: previewTool("previewDevtoolsCall"),
+    previewContainerLogs: previewTool("previewContainerLogs"),
+    previewDevtoolsTools: async () =>
+      (await previewDevtoolsService.listTools()) as never,
     createStoryWorktree: (input) => createStoryWorktree(input),
     checkHostDependencies: async (input) =>
       (await checkWorkspaceHostDependencies(input)) as { ok: boolean },
