@@ -36,6 +36,8 @@ import { ClientState } from "./client-state.ts";
 import { ServerLocalApi } from "./server-local-api.ts";
 import { configurePreviewVariables } from "../main/preview-environment/variables-store.ts";
 import { ServerCallError } from "./server-protocol.ts";
+import { ingressConfig, ingressRefusal } from "./ingress/ingress-config.ts";
+import { startIngress, type ServerIngress } from "./ingress/server-ingress.ts";
 
 const serverVersion = process.env.BLAME_SERVER_VERSION?.trim() || "development";
 // packages/desktop, from src/server/ or out/server/.
@@ -151,10 +153,44 @@ export async function serve(paths: ServerPaths = serverPaths()) {
       },
     );
   });
+  // Each story's preview at an address of its own, when the config enables it.
+  const ingressSettings = ingressConfig(paths.configFile, paths.stateDirectory);
+  let ingressOff = ingressRefusal(
+    ingressSettings.config,
+    ingressSettings.problems,
+  );
+  if (ingressOff && ingressSettings.config.enabled)
+    log.warn(`the ingress does not start: ${ingressOff}`);
+  const ingress: ServerIngress | undefined = ingressOff
+    ? undefined
+    : await startIngress({
+        config: ingressSettings.config,
+        dataDirectory: paths.dataDirectory,
+        grant: (worktree) =>
+          callWorkspaceMethod("workspace.localPreviewBridgeGrant", {
+            worktree,
+          }),
+        log: (line) => log.info(line),
+      }).catch((error: unknown) => {
+        ingressOff = `it did not start (${String(error)})`;
+        log.error("the ingress did not start", error);
+        return undefined;
+      });
+  gateway.serve("server.ingressAccess", (input) => {
+    if (!ingress)
+      throw new ServerCallError({
+        message: `This Blame server has no ingress: ${ingressOff}.`,
+        code: "ingress_off",
+      });
+    return ingress.access(input);
+  });
   for (const method of Object.keys(workspaceMethods) as WorkspaceMethod[])
-    gateway.serve(method, (input) =>
-      callWorkspaceMethod(method, input as never),
-    );
+    gateway.serve(method, async (input) => {
+      const result = await callWorkspaceMethod(method, input as never);
+      if (method === "workspace:remove-worktree")
+        ingress?.forget(String((input as { worktree?: unknown })?.worktree));
+      return result;
+    });
   gateway.serve("server.status", () => ({
     version: serverVersion,
     pid: process.pid,
@@ -194,6 +230,7 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   );
   const stop = once(async () => {
     await shutdown(server, gateway, host, paths, log);
+    await ingress?.close();
     await localApi.close();
   });
   process.once("SIGTERM", stop);

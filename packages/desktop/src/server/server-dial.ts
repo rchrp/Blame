@@ -116,21 +116,24 @@ export function sshDial(target: SshTarget): ServerDial {
  */
 export class SshForwards {
   private readonly target: SshTarget;
-  private readonly ports = new Map<number, Promise<number>>();
+  private readonly ports = new Map<number | string, Promise<number>>();
 
   constructor(target: SshTarget) {
     this.target = target;
   }
 
-  /** The local port that reaches `remotePort` on the server's loopback. */
-  forward(remotePort: number): Promise<number> {
-    let local = this.ports.get(remotePort);
+  /**
+   * The local port that reaches `remote` on the server: a port of its
+   * loopback, or the path of a Unix socket there (its ingress's).
+   */
+  forward(remote: number | string): Promise<number> {
+    let local = this.ports.get(remote);
     if (!local) {
-      local = this.open(remotePort).catch((error: unknown) => {
-        this.ports.delete(remotePort);
+      local = this.open(remote).catch((error: unknown) => {
+        this.ports.delete(remote);
         throw error;
       });
-      this.ports.set(remotePort, local);
+      this.ports.set(remote, local);
     }
     return local;
   }
@@ -140,13 +143,15 @@ export class SshForwards {
     this.ports.clear();
   }
 
-  private async open(remotePort: number) {
+  private async open(remote: number | string) {
     const local = await freeLoopbackPort();
     await this.control([
       "-O",
       "forward",
       "-L",
-      `127.0.0.1:${local}:127.0.0.1:${remotePort}`,
+      typeof remote === "number"
+        ? `127.0.0.1:${local}:127.0.0.1:${remote}`
+        : `127.0.0.1:${local}:${remote}`,
     ]);
     return local;
   }

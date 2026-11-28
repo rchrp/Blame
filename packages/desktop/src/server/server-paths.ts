@@ -13,6 +13,8 @@ export type ServerPaths = {
   /** The engine's sessions, the stories' ledger, the server's log and secrets. */
   dataDirectory: string;
   log: string;
+  /** What the person sets: the ingress, for now (ingress/ingress-config.ts). */
+  configFile: string;
 };
 
 export function serverPaths(
@@ -37,5 +39,12 @@ export function serverPaths(
       env.BLAME_SERVER_SOCKET?.trim() || join(stateDirectory, "server.sock"),
     dataDirectory,
     log: join(dataDirectory, "server.log"),
+    configFile:
+      env.BLAME_SERVER_CONFIG?.trim() ||
+      join(
+        env.XDG_CONFIG_HOME?.trim() || join(home, ".config"),
+        "blame-server",
+        "config.json",
+      ),
   };
 }

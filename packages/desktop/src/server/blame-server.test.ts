@@ -22,6 +22,7 @@ const env = {
   BLAME_SERVER_STATE_DIR: join(scratch, "state"),
   BLAME_SERVER_DATA_DIR: join(scratch, "data"),
   BLAME_SERVER_SOCKET: join(scratch, "state", "server.sock"),
+  BLAME_SERVER_CONFIG: join(scratch, "config.json"),
   LIMA_HOME: join(scratch, "lima"),
 };
 const socket = env.BLAME_SERVER_SOCKET;
@@ -64,6 +65,11 @@ const answers = () =>
     probe.once("error", () => resolve(false));
   });
 
+// Its ingress on, as the person would turn it on in its config.
+await writeFile(
+  env.BLAME_SERVER_CONFIG,
+  JSON.stringify({ ingress: { enabled: true } }),
+);
 const daemon = server("serve");
 await until(answers);
 
@@ -76,6 +82,30 @@ test.after(async () => {
 test("only its user can reach the socket", () => {
   assert.equal(statSync(socket).mode & 0o777, 0o600);
   assert.equal(statSync(env.BLAME_SERVER_STATE_DIR).mode & 0o777, 0o700);
+});
+
+test("its ingress, turned on, listens on its own socket for its user and asks for a story's preview", async () => {
+  const ingress = join(env.BLAME_SERVER_STATE_DIR, "ingress.sock");
+  await until(() => existsSync(ingress));
+  assert.equal(statSync(ingress).mode & 0o777, 0o600);
+  const client = new BlameServerClient({
+    socket,
+    client: { name: "test app", version: "1" },
+  }).start();
+  try {
+    await assert.rejects(
+      client.request("server.ingressAccess", {
+        worktree: join(scratch, "nope"),
+      }),
+      /worktree is invalid/,
+    );
+    await assert.rejects(
+      client.request("server.ingressAccess", {}),
+      /worktree is missing/,
+    );
+  } finally {
+    client.close();
+  }
 });
 
 test("a client works in a project through the server, hears its events, and leaves it running", async () => {
@@ -281,11 +311,15 @@ test("an ssh that cannot connect says why", async () => {
   }
 });
 
-test("SIGTERM stops it and removes its socket", async () => {
+test("SIGTERM stops it and removes its sockets", async () => {
   daemon.child.kill("SIGTERM");
   const code = await new Promise((resolve) =>
     daemon.child.once("exit", resolve),
   );
   assert.equal(code, 0);
   assert.equal(existsSync(socket), false);
+  assert.equal(
+    existsSync(join(env.BLAME_SERVER_STATE_DIR, "ingress.sock")),
+    false,
+  );
 });
