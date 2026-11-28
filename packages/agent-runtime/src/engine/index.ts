@@ -1,6 +1,6 @@
 // The engine host (docs/engine-in-the-app.md).
 export { EngineHost, attachmentKind } from "./host.js";
-export type { EngineHostOptions } from "./host.js";
+export type { EngineApprovalChange, EngineHostOptions } from "./host.js";
 export { ToolSet, defineTool, toolSpec } from "./tool.js";
 export type {
   ClientTool,

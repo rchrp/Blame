@@ -127,6 +127,11 @@ export type EngineHostOptions = {
   modelRanking?: () => Promise<ModelRecommendations>;
   /** For tests: more client tools beside the app's own. */
   extraTools?: ClientTool<never>[];
+  /**
+   * A call that waits for the person's Allow or Deny, then how it was
+   * settled: what a Blame server lists and tells while no app is attached.
+   */
+  onApproval?(change: EngineApprovalChange): void;
   /** For tests: more client tools, by name, for sessions of a purpose. */
   extraPurposeTools?: Partial<
     Record<EngineSessionSettings["purpose"], string[]>
@@ -136,6 +141,16 @@ export type EngineHostOptions = {
 type Waiting = {
   resolve(decision: "approved" | "denied"): void;
 };
+
+/** An approval waits for the person, or was settled (its turn may have ended first). */
+export type EngineApprovalChange = {
+  session: string;
+  call: string;
+  at: string;
+} & (
+  | { state: "pending"; tool: string }
+  | { state: "approved" | "denied" | "abandoned" }
+);
 
 /**
  * The config a session runs with now, and the day its prompt was written,
@@ -959,15 +974,33 @@ export class EngineHost {
       return Promise.resolve({ decision: early });
     }
     // The person answers from the conversation, where the pending call shows.
+    const told = { session: params.session, call: params.call };
+    const tell = (change: EngineApprovalChange) => {
+      try {
+        this.options.onApproval?.(change);
+      } catch {}
+    };
+    tell({
+      ...told,
+      at: new Date().toISOString(),
+      state: "pending",
+      tool: params.tool.name,
+    });
     return new Promise((resolve) => {
       const done = (decision: "approved" | "denied") => {
         this.approvals.delete(key);
+        tell({ ...told, at: new Date().toISOString(), state: decision });
         resolve({ decision });
       };
       this.approvals.set(key, { resolve: done });
-      signal.addEventListener("abort", () => this.approvals.delete(key), {
-        once: true,
-      });
+      signal.addEventListener(
+        "abort",
+        () => {
+          if (!this.approvals.delete(key)) return;
+          tell({ ...told, at: new Date().toISOString(), state: "abandoned" });
+        },
+        { once: true },
+      );
     });
   }
 }
