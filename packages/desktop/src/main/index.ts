@@ -209,7 +209,9 @@ app.on("open-url", (event, url) => {
 });
 
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+  // On macOS the app stays without windows, unless it was quitting: a quit
+  // that Electron dropped along the way (a SIGTERM's) ends here.
+  if (process.platform !== "darwin" || readyToQuit) app.quit();
 });
 
 app.on("before-quit", (event) => {
