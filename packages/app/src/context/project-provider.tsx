@@ -1,6 +1,6 @@
 import * as React from "react"
 
-import { useCloudAuth, type CloudProject } from "@/context/cloud-auth"
+import { useCloudAuth } from "@/context/cloud-auth"
 import { usePlatform } from "@/context/platform"
 import {
   ProjectContext,
@@ -17,6 +17,10 @@ import {
   readOpenProjectTarget,
   rememberOpenProjectTarget,
 } from "@/lib/open-project-target"
+import {
+  projectsInWorkspace,
+  reresolvedProject,
+} from "@/context/workspace-projects"
 
 const storageKey = "blame.app.projects.v1"
 const recentLimit = 10
@@ -162,11 +166,26 @@ function useProjectState(
     []
   )
 
+  // Choosing the open project again asks the workspace for its id: a window
+  // left on an id the workspace no longer has (a sign-in moved the project
+  // into the account's) loads it again. A healthy project stays as it is.
+  const reresolveProject = React.useCallback(
+    async (project: Project) => {
+      const resolved = await resolveProject(project.path, auth, platform)
+      const next = reresolvedProject(project, resolved)
+      if (next) setState((current) => persistedProjectState(current, next))
+    },
+    [auth, platform]
+  )
+
   // Opening a project while one is open: bring forward the window that has
   // it, or ask whether to open it in a new window or in this one.
   const switchProject = React.useCallback(
     async (path: string) => {
-      if (activeProject && samePath(activeProject.path, path)) return
+      if (activeProject && samePath(activeProject.path, path)) {
+        await reresolveProject(activeProject)
+        return
+      }
       if (projectWindows && (await projectWindows.focusProject(path))) return
       if (!activeProject || !projectWindows) {
         await openProject(path)
@@ -177,7 +196,13 @@ function useProjectState(
       if (answer === "new-window") await projectWindows.openProject(path)
       else if (answer === "this-window") await openProject(path)
     },
-    [activeProject, askWhereToOpen, openProject, projectWindows]
+    [
+      activeProject,
+      askWhereToOpen,
+      openProject,
+      projectWindows,
+      reresolveProject,
+    ]
   )
 
   const chooseProject = React.useCallback(async () => {
@@ -357,10 +382,10 @@ async function removeUnavailableProjects(
   const cloudProjects = await availableCloudProjects(authStatus, apiConnection)
   const recent = await availableLocalProjects(state.recent, workspace)
   const available = cloudProjects
-    ? recent.filter((project) => projectExistsInCloud(project, cloudProjects))
-    : recent
+    ? projectsInWorkspace({ active: state.active, recent }, cloudProjects)
+    : { active: state.active, recent }
 
-  return normalizeProjectState({ active: state.active, recent: available })
+  return normalizeProjectState(available)
 }
 
 async function availableCloudProjects(
@@ -373,19 +398,6 @@ async function availableCloudProjects(
   } catch {
     return
   }
-}
-
-function projectExistsInCloud(project: Project, cloudProjects: CloudProject[]) {
-  return cloudProjects.some((cloudProject) => {
-    if (cloudProject.id === project.id) return true
-    if (
-      project.repositoryFingerprint &&
-      cloudProject.repositoryFingerprint === project.repositoryFingerprint
-    ) {
-      return true
-    }
-    return cloudProject.name === project.name
-  })
 }
 
 async function availableLocalProjects(
