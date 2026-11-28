@@ -41,6 +41,7 @@ import {
 } from "./preview-browser-ipc";
 import { PreviewService } from "./preview-runtime/preview-service";
 import { registerPreviewRuntimeIpcHandlers } from "./ipc/preview-runtime-ipc";
+import type { DesktopBridgeGrant } from "./preview-browser/preview-bridge-grant";
 import { registerGithubIssueIpcHandlers } from "./github-issue-ipc";
 import { registerPrivacyIpcHandlers } from "./privacy-settings";
 import { registerTerminalIpcHandlers } from "./terminal-ipc";
@@ -49,7 +50,13 @@ import { registerPreviewSurfacesIpc } from "./ipc/preview-surfaces-ipc";
 import { configurePreviewVariables } from "./preview-environment/variables-store";
 import { registerPreviewEnvironmentIpcHandlers } from "./ipc/preview-environment-ipc";
 import { registerRuntimeIpcHandlers } from "./ipc/runtime-ipc";
-import { linkBlameServer, serveBlameServer } from "./blame-server-link";
+import {
+  blameServerRemote,
+  linkBlameServer,
+  serveBlameServer,
+  serverLocalApiSession,
+  serverPort,
+} from "./blame-server-link";
 import {
   prepareStoryAppTurn,
   stopStoryAppRuntime,
@@ -79,7 +86,7 @@ export type DesktopIpcOptions = {
 };
 
 let previewService: PreviewService | undefined;
-let localApi: LocalApiService | undefined;
+let localApi: Pick<LocalApiService, "session" | "shutdown"> | undefined;
 
 /** Stops the local API; used on quit, once agents have stopped writing. */
 export function shutdownLocalApi() {
@@ -126,7 +133,10 @@ export function registerDesktopIpcHandlers(options: DesktopIpcOptions) {
     isAppWindow: options.isAppWindow,
     packaged: options.packaged,
   });
-  localApi = new LocalApiService(options.localApi);
+  // On another computer, the server's own API is the app's.
+  localApi = blameServerRemote()
+    ? { session: serverLocalApiSession, shutdown: async () => undefined }
+    : new LocalApiService(options.localApi);
   configurePreviewVariables(
     join(dirname(options.localApi.dataDirectory), "preview-variables.json"),
     options.localApi.secrets,
@@ -185,7 +195,7 @@ export function registerDesktopIpcHandlers(options: DesktopIpcOptions) {
         ? previews.bridgeGrant(source.sessionId)
         : callWorkspace("workspace.localPreviewBridgeGrant", {
             worktree: source.worktree,
-          }),
+          }).then(throughServerPorts),
   });
   registerAgentScreenshotIpcHandlers({ isAppWindow: options.isAppWindow });
   registerProjectAppIpcHandlers({ isAppWindow: options.isAppWindow });
@@ -259,4 +269,18 @@ function serveAppStoryParts(previews: PreviewService) {
     await previews.syncBarrier(String(worktree ?? ""));
     return null;
   });
+}
+
+// A preview on another computer is reached through SSH: each route's own
+// port, forwarded here. The page keeps the server's localhost port.
+async function throughServerPorts(grant: DesktopBridgeGrant) {
+  if (!blameServerRemote()) return grant;
+  const routes = await Promise.all(
+    grant.routes.map(async (route) => {
+      const url = new URL(route.providerUrl);
+      url.port = String(await serverPort(Number(url.port)));
+      return { ...route, providerUrl: url.toString() };
+    }),
+  );
+  return { ...grant, routes };
 }

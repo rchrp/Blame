@@ -24,9 +24,13 @@ import type { EngineDesktopHandlers } from "./engine-desktop-services.ts";
 import { EngineHostRouter } from "./engine-host-router.ts";
 import {
   blameServerLink,
+  blameServerRemote,
   listenToServerEngine,
   serveBlameServer,
+  serverMayConnect,
 } from "../blame-server-link.ts";
+import { ServerCallError } from "../../server/server-protocol.ts";
+import log from "electron-log";
 import type { BlameServerClient } from "../../server/server-client.ts";
 
 export type EngineHostRegistration = {
@@ -255,21 +259,50 @@ class ServerEngineHost {
       },
     });
     for (const [method, service] of Object.entries(registration.desktop))
-      serveBlameServer(`desktop.${method}`, (input, signal) =>
-        (service as (input: unknown, signal: AbortSignal) => Promise<unknown>)(
-          input,
-          signal,
-        ),
-      );
+      serveBlameServer(`desktop.${method}`, (input, signal) => {
+        // The project's files are on the server's computer, not here: what
+        // works on them (a component preview, a Direct story's app) is not
+        // served from this one.
+        if (blameServerRemote() && !remoteAppServices.has(method))
+          throw new ServerCallError({
+            message: `${method} needs the server's own computer.`,
+            code: "client_away",
+          });
+        return (
+          service as (input: unknown, signal: AbortSignal) => Promise<unknown>
+        )(input, signal);
+      });
   }
 
   call(method: EngineHostMethod, input: unknown): Promise<unknown> {
+    // A server on another computer is never told an account's token.
+    if (method === "connect" && !serverMayConnect(input)) {
+      log.warn(
+        "A Blame server on another computer uses its own API: the app's account stays here.",
+      );
+      return Promise.resolve(null);
+    }
     return this.server.request("engine.call", { method, input });
   }
 
   /** The agents run on the server: they go on when the app quits. */
   async shutdown() {}
 }
+
+/** What an app on another computer than its server still does for it: its screen, keychain and GitHub token. */
+const remoteAppServices = new Set<string>([
+  "openExternal",
+  "renderWebPage",
+  "githubMcpTools",
+  "githubMcpCall",
+  "commandCredentials",
+  "deviceCredentialStatus",
+  "deviceCredentialList",
+  "deviceCredentialResolve",
+  "deviceCredentialSave",
+  "deviceCredentialRemove",
+  "blameApp",
+]);
 
 let host: EngineHostProcess | ServerEngineHost | undefined;
 

@@ -3,7 +3,7 @@ import type { LocalApiService } from "./local-api-service";
 
 export function registerLocalApiIpcHandlers(options: {
   isAppWindow(sender: WebContents): boolean;
-  service: LocalApiService;
+  service: Pick<LocalApiService, "session">;
 }) {
   ipcMain.handle("local-api:session", (event) => {
     if (!options.isAppWindow(event.sender)) {
