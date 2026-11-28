@@ -1,6 +1,5 @@
 import { ipcMain, type WebContents } from "electron";
-import { readGitIdentity, saveGitIdentity } from "../git-identity";
-import { resetRuntimeGitIdentityConfigured } from "../workspace-runtime";
+import { callWorkspace } from "../workspace-client";
 
 export function registerGitIdentityIpcHandlers(input: {
   isAppWindow(sender: WebContents): boolean;
@@ -9,19 +8,18 @@ export function registerGitIdentityIpcHandlers(input: {
     if (!input.isAppWindow(event.sender))
       throw new Error("Git identity request was rejected");
     const root = record(value).root;
-    return readGitIdentity(typeof root === "string" && root ? { root } : {});
+    return callWorkspace("workspace.gitIdentity", {
+      root: typeof root === "string" && root ? root : undefined,
+    });
   });
   ipcMain.handle("git-identity:save", async (event, value: unknown) => {
     if (!input.isAppWindow(event.sender))
       throw new Error("Git identity request was rejected");
     const body = record(value);
-    const identity = await saveGitIdentity({
+    return callWorkspace("workspace.saveGitIdentity", {
       email: typeof body.email === "string" ? body.email : "",
       name: typeof body.name === "string" ? body.name : "",
     });
-    // BlameRuntime copies the identity once per session: copy it again.
-    resetRuntimeGitIdentityConfigured();
-    return identity;
   });
 }
 

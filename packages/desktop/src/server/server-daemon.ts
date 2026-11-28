@@ -33,6 +33,7 @@ import { startServerEngine, type ServerEngine } from "./server-engine.ts";
 import { fileSecretStorage } from "./file-secret-storage.ts";
 import { ApprovalInbox } from "./approval-inbox.ts";
 import { ClientState } from "./client-state.ts";
+import { ServerLocalApi } from "./server-local-api.ts";
 import { configurePreviewVariables } from "../main/preview-environment/variables-store.ts";
 import { ServerCallError } from "./server-protocol.ts";
 
@@ -100,8 +101,15 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     join(paths.dataDirectory, "client-state.json"),
     fileSecretStorage(paths.dataDirectory),
   );
-  gateway.serve("engine.call", (value, { client }) => {
-    const { method, input } = (value ?? {}) as {
+  // The Blame API of this server, for apps used without an account.
+  const localApi = new ServerLocalApi({
+    dataDirectory: paths.dataDirectory,
+    secrets: fileSecretStorage(paths.dataDirectory),
+    log: (line) => log.info(line),
+  });
+  gateway.serve("server.localApi", () => localApi.session());
+  gateway.serve("engine.call", async (value, { client }) => {
+    let { method, input } = (value ?? {}) as {
       method?: EngineHostMethod;
       input?: Record<string, unknown>;
     };
@@ -117,6 +125,9 @@ export async function serve(paths: ServerPaths = serverPaths()) {
       follows.set(client.id, held);
     }
     if (method === "unfollow") follows.get(client.id)?.delete(subscription);
+    // An app reaches this server's API through its own forward: the host
+    // reaches it on this computer's loopback.
+    if (method === "connect") input = await ownApi(input, localApi);
     if (method === "connect" || method === "storySync") appSpoke = true;
     // What a restarted server tells its host again; windows of apps that
     // left, which a newer window replaces, are let go.
@@ -181,7 +192,10 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   log.info(
     `Blame server ${serverVersion} listens on ${paths.socket} (pid ${process.pid})`,
   );
-  const stop = once(() => shutdown(server, gateway, host, paths, log));
+  const stop = once(async () => {
+    await shutdown(server, gateway, host, paths, log);
+    await localApi.close();
+  });
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);
   process.once("SIGHUP", stop);
@@ -207,6 +221,17 @@ async function shutdown(
   );
   rmSync(paths.socket, { force: true });
   log.info("stopped");
+}
+
+/** A connection to this server's own API, with the URL this computer reaches it at. */
+async function ownApi(input: unknown, localApi: ServerLocalApi) {
+  const connect = (input ?? {}) as {
+    api?: { url: string; token?: string | null } | null;
+  };
+  const own = await localApi.current();
+  if (!own || !connect.api?.token || connect.api.token !== own.token)
+    return input as never;
+  return { ...connect, api: { ...connect.api, url: own.url } } as never;
 }
 
 /** Joins this process's stdin and stdout to the server's socket. */

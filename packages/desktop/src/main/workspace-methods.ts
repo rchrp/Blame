@@ -6,6 +6,7 @@
 
 import {
   applyProjectPreviewInitialization,
+  sendToClients,
   ensureLocalPreviewAwake,
   listLocalPreviewServices,
   localPreviewHibernated,
@@ -100,6 +101,14 @@ import {
   type WorkspacePathInput,
   type WorkspaceSearchInput,
 } from "./workspace-server.ts";
+import { readGitIdentity, saveGitIdentity } from "./git-identity.ts";
+import { resetRuntimeGitIdentityConfigured } from "./workspace-runtime.ts";
+import {
+  runRuntimeOperation,
+  runtimeStatus,
+  uninstallRuntimeNow,
+  type RuntimeOperationName,
+} from "./runtime-power-setup.ts";
 import type { SetPreviewVariableInput } from "@blame/agent-runtime";
 import { agentPreviewEnvironment } from "./preview-environment/agent-environment.ts";
 import { projectDatabaseEvidence } from "./preview-environment/database-evidence.ts";
@@ -288,6 +297,32 @@ export const workspaceMethods = {
   // The development agent's preview_environment tool.
   "preview-environment.agent": (input: unknown) =>
     agentPreviewEnvironment(input),
+  // Git's identity where the server runs: what its commits are signed with.
+  "workspace.gitIdentity": (input: { root?: string }) =>
+    readGitIdentity(input.root ? { root: input.root } : {}),
+  "workspace.saveGitIdentity": async (input: {
+    name: string;
+    email: string;
+  }) => {
+    const identity = await saveGitIdentity(input);
+    // BlameRuntime copies the identity once per session: copy it again.
+    resetRuntimeGitIdentityConfigured();
+    return identity;
+  },
+  // The runtime of the computer the server runs on.
+  "runtime.status": () => runtimeStatus(),
+  "runtime.operation": (input: {
+    name: RuntimeOperationName;
+    operationId?: string;
+  }) =>
+    runRuntimeOperation(input.name, (progress) => {
+      if (input.operationId && /^[a-f0-9-]{36}$/.test(input.operationId))
+        sendToClients(
+          `workspace:runtime-progress:${input.operationId}`,
+          progress,
+        );
+    }),
+  "runtime.uninstall": () => uninstallRuntimeNow(),
   "workspace.refreshProjectPreviewDependencies": (input: {
     worktree: string;
   }) => refreshProjectPreviewDependencies(input.worktree),

@@ -1,20 +1,14 @@
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent } from "electron";
-import { runtimeToolEnvironment } from "../host-tool-path";
+import type { RuntimeProgress } from "../runtime-manager";
+import type { RuntimePowerEvent } from "../runtime-power";
 import {
-  ensureRuntimeReady,
-  getRuntimeStatus,
-  repairRuntime,
-  resetRuntime,
-  uninstallRuntime,
-  type RuntimeProgress,
-} from "../runtime-manager";
-import {
-  runtimeLifecycleOperation,
-  type RuntimePowerEvent,
-} from "../runtime-power";
-import { startRuntimePower } from "../runtime-power-setup.ts";
+  runRuntimeOperation,
+  runtimeStatus,
+  startRuntimePower,
+  uninstallRuntimeNow,
+  type RuntimeOperationName,
+} from "../runtime-power-setup.ts";
 import { callWorkspace, workspaceOnServer } from "../workspace-client.ts";
-import { resetRuntimeGitIdentityConfigured } from "../workspace-runtime";
 
 type RuntimeOperationInput = {
   operationId?: string;
@@ -23,43 +17,39 @@ type RuntimeOperationInput = {
 /**
  * The Blame Runtime for the app windows: its state, the operations they
  * ask for, and when it starts and stops (see runtime-power.ts), which every
- * window hears on `workspace:runtime-power`.
+ * window hears on `workspace:runtime-power`. On a Blame server the app is
+ * connected to, it is the server's runtime, which the server runs.
  */
 export function registerRuntimeIpcHandlers() {
-  // A Blame server the app is connected to starts and stops it itself.
-  if (!workspaceOnServer()) startRuntimePower(broadcastRuntimePower);
+  const server = workspaceOnServer();
+  if (!server) startRuntimePower(broadcastRuntimePower);
   ipcMain.handle("workspace:get-runtime-status", () =>
-    getRuntimeStatus({ env: runtimeToolEnvironment() }),
+    server ? callWorkspace("runtime.status", undefined) : runtimeStatus(),
   );
-  registerRuntimeOperationHandler(
-    "workspace:ensure-runtime-ready",
-    ensureRuntimeReady,
-  );
-  registerRuntimeOperationHandler("workspace:repair-runtime", repairRuntime);
-  registerRuntimeOperationHandler("workspace:reset-runtime", resetRuntime);
+  registerRuntimeOperationHandler("workspace:ensure-runtime-ready", "ensure");
+  registerRuntimeOperationHandler("workspace:repair-runtime", "repair");
+  registerRuntimeOperationHandler("workspace:reset-runtime", "reset");
   ipcMain.handle("workspace:uninstall-runtime", () =>
-    runtimeLifecycleOperation(() => {
-      resetRuntimeGitIdentityConfigured();
-      return uninstallRuntime({ env: runtimeToolEnvironment() });
-    }),
+    server
+      ? callWorkspace("runtime.uninstall", undefined)
+      : uninstallRuntimeNow(),
   );
 }
 
 function registerRuntimeOperationHandler(
   channel: string,
-  operation: typeof ensureRuntimeReady,
+  name: RuntimeOperationName,
 ) {
   ipcMain.handle(channel, (event, input: RuntimeOperationInput = {}) =>
-    runtimeLifecycleOperation(async () => {
-      resetRuntimeGitIdentityConfigured();
-      const report = await operation({
-        env: runtimeToolEnvironment(),
-        onProgress: runtimeProgressReporter(event, input.operationId),
-      });
-      if (report.status === "ready")
-        void callWorkspace("workspace.schedulePreviewCleanup", undefined);
-      return report;
-    }),
+    workspaceOnServer()
+      ? callWorkspace("runtime.operation", {
+          name,
+          operationId: input.operationId,
+        })
+      : runRuntimeOperation(
+          name,
+          runtimeProgressReporter(event, input.operationId),
+        ),
   );
 }
 
