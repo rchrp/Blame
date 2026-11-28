@@ -1,46 +1,21 @@
-// The windows' IPC for workspaces. Each handler calls the workspace and
-// preview services (workspace-service.ts and its modules), which run
-// without Electron. Only what needs a window stays here: where the
-// services' events go, and whether the window reading a preview's state is
-// on screen.
+// The windows' IPC for workspaces. Each handler calls the workspace server
+// (workspace-server.ts), which runs without Electron. Only what needs a
+// window stays here: where the server's events go, and whether the window
+// reading a preview's state is on screen.
 
 import { BrowserWindow, ipcMain } from "electron";
 import {
-  finishNewProject,
-  prepareNewProject,
-  type FinishNewProjectInput,
-  type PrepareNewProjectInput,
-} from "./project-creation";
-import {
+  applyProjectPreviewInitialization,
+  checkWorkspaceHostDependencies,
   collectProjectInitializationDiagnostics,
-  type CollectProjectInitializationDiagnosticsInput,
-} from "./project-initialization-diagnostics";
-import { runtimeBackground, runtimeBackgroundWhen } from "./runtime-power";
-import { sendToClients, setClientEventSink } from "./server-events.ts";
-import { ensureLocalPreviewAwake } from "./preview-runtime/local/local-preview-hibernation.ts";
-import { onLocalPreviewChange } from "./preview-runtime/local/local-preview-changes.ts";
-import { listLocalPreviewServices } from "./preview-runtime/local/local-preview-state.ts";
-import {
-  gitDiffBetween,
-  gitDiffFrom,
-  gitSnapshot,
-  listGitDirectory,
-  readGitFile,
-  type GitDiffFromInput,
-  type GitDiffInput,
-  type GitDirectoryInput,
-  type GitFileInput,
-  type GitSnapshotInput,
-} from "./workspace-git";
-import { type WorkspaceMode } from "./workspace-mode.ts";
-import { resolveWorkspacePath as resolveRuntimePath } from "./workspace-runtime";
-import {
-  searchWorkspaceFiles,
-  type WorkspaceSearchInput,
-} from "./workspace-file-search.ts";
-import {
+  createWorktree,
+  ensureLocalPreviewAwake,
+  ensureProjectPreviewUrl,
+  ensureWorkspaceGitRepository,
+  finishNewProject,
   gitAbortConflict,
   gitAcceptConflictFile,
+  gitBranches,
   gitCommit,
   gitCommitCount,
   gitCommitDiff,
@@ -48,74 +23,80 @@ import {
   gitContinueConflict,
   gitDeleteFiles,
   gitDiff,
+  gitDiffBetween,
+  gitDiffFrom,
   gitDiffStats,
   gitFileDiff,
   gitLog,
+  gitPublishBranch,
   gitPush,
   gitRepositoryFingerprint,
   gitResolveConflictFile,
   gitRollbackFiles,
+  gitSnapshot,
   gitStageFiles,
   gitStatus,
+  gitTrackRemoteBranch,
   gitUnstageFiles,
+  listDirectory,
+  listGitDirectory,
+  listLocalPreviewServices,
+  localPreviewService,
+  onLocalPreviewChange,
+  pathExists,
+  prepareNewProject,
+  prepareProjectPreview,
+  projectPreviewRuntimeState,
+  projectRuntimeHealthy,
+  readGitFile,
+  readWorkspaceFile,
+  removeWorktree,
+  resolveProjectPreviewUrl,
+  resolveRuntimePath,
+  runProjectSetup,
+  runtimeBackground,
+  runtimeBackgroundWhen,
+  searchWorkspaceFiles,
+  sendToClients,
+  setClientEventSink,
+  setupEnvironment,
+  startIdlePreviewSuspension,
+  startProjectServiceLogs,
+  stopProjectServiceLogs,
+  stopProjectSetup,
+  type ApplyProjectPreviewInitializationInput,
+  type CheckHostDependenciesInput,
+  type CollectProjectInitializationDiagnosticsInput,
+  type ControlProjectPreviewInput,
+  type CreateWorktreeInput,
+  type EnsureProjectPreviewUrlInput,
+  type FinishNewProjectInput,
   type GitAcceptConflictFileInput,
   type GitCommitDiffInput,
   type GitCommitInput,
   type GitConflictFileInput,
+  type GitDiffFromInput,
+  type GitDiffInput,
+  type GitDirectoryInput,
+  type GitFileInput,
   type GitFilesInput,
   type GitLogInput,
   type GitPathInput,
-  type GitResolveConflictFileInput,
-} from "./workspaces/workspace-git-service";
-import {
-  gitBranches,
-  gitPublishBranch,
-  gitTrackRemoteBranch,
   type GitPublishBranchInput,
+  type GitResolveConflictFileInput,
+  type GitSnapshotInput,
   type GitTrackBranchInput,
-} from "./workspaces/workspace-git-branches.ts";
-import {
-  type WorkspacePathInput,
-  listDirectory,
-  pathExists,
-  readWorkspaceFile,
-} from "./workspace-files.ts";
-import { setupEnvironment } from "./setup-environment.ts";
-import {
-  type ProjectServiceLogsInput,
-  startProjectServiceLogs,
-  stopProjectServiceLogs,
-} from "./project-service-logs.ts";
-import {
-  type CreateWorktreeInput,
-  createWorktree,
-  ensureWorkspaceGitRepository,
-} from "./story-worktrees.ts";
-import {
-  type RunProjectSetupInput,
+  type PrepareNewProjectInput,
   type PrepareProjectPreviewInput,
-  runProjectSetup,
-  prepareProjectPreview,
-} from "./project-setup.ts";
-import {
-  type ApplyProjectPreviewInitializationInput,
-  type CheckHostDependenciesInput,
-  type StopProjectSetupInput,
+  type ProjectServiceLogsInput,
   type RemoveWorktreeInput,
   type ResolveProjectPreviewUrlInput,
-  type EnsureProjectPreviewUrlInput,
-  type ControlProjectPreviewInput,
-  localPreviewService,
-  checkWorkspaceHostDependencies,
-  stopProjectSetup,
-  removeWorktree,
-  resolveProjectPreviewUrl,
-  ensureProjectPreviewUrl,
-  projectPreviewRuntimeState,
-  applyProjectPreviewInitialization,
-  startIdlePreviewSuspension,
-  projectRuntimeHealthy,
-} from "./workspace-service.ts";
+  type RunProjectSetupInput,
+  type StopProjectSetupInput,
+  type WorkspaceMode,
+  type WorkspacePathInput,
+  type WorkspaceSearchInput,
+} from "./workspace-server.ts";
 
 type GitRead<T> = T & { background?: boolean };
 

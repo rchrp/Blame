@@ -80,7 +80,7 @@ import {
 import { startReviewBuildSweeper } from "./preview-runtime/local/local-preview-serving.ts";
 import { forgetStoryVariables } from "./preview-environment/variables-store.ts";
 import { gitSnapshot } from "./workspace-git";
-import { type WorkspaceMode } from "./workspace-mode.ts";
+import type { WorkspaceMode } from "./workspace-mode.ts";
 import {
   findProjectFilesByName,
   joinWorkspacePath,

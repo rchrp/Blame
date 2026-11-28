@@ -54,7 +54,7 @@ import { configurePreviewVariables } from "./preview-environment/variables-store
 import { registerPreviewEnvironmentIpcHandlers } from "./ipc/preview-environment-ipc";
 import { registerRuntimeIpcHandlers } from "./ipc/runtime-ipc";
 import { registerWorkspaceIpcHandlers } from "./workspace-ipc";
-import { localPreviewBridgeGrant } from "./workspace-service";
+import { localPreviewBridgeGrant } from "./workspace-server";
 
 export type DesktopIpcOptions = {
   mainWindow(): BrowserWindow | undefined;

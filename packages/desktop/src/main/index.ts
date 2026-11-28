@@ -44,9 +44,11 @@ import { shutdownPreviewDevtools } from "./preview-runtime/preview-devtools-serv
 import { shutdownGithubMcp } from "./github-access/github-mcp-service";
 import { shutdownComponentPreviews } from "./component-preview/component-preview-agent";
 import { shutdownTerminalSessions } from "./terminal-ipc";
-import { shutdownWorkspaceProcesses } from "./workspace-service";
+import {
+  setServerLogger,
+  shutdownWorkspaceProcesses,
+} from "./workspace-server";
 import { setupPath } from "./host-tool-path";
-import { setServerLogger } from "./server-log";
 import { stopRuntimeInBackground } from "./runtime-manager";
 import { stopAllDevices } from "./preview-devices/device-registry";
 import { runtimeHostPath, runtimeVmInternalPath } from "./workspace-runtime";

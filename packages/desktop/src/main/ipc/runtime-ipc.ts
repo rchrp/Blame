@@ -17,7 +17,7 @@ import {
   type RuntimeAvailability,
   type RuntimePowerEvent,
 } from "../runtime-power";
-import { schedulePreviewCleanup } from "../project-setup.ts";
+import { schedulePreviewCleanup } from "../workspace-server.ts";
 import { resetRuntimeGitIdentityConfigured } from "../workspace-runtime";
 
 type RuntimeOperationInput = {

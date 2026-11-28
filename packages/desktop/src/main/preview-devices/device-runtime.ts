@@ -101,7 +101,7 @@ export class DeviceRuntime {
             );
           }
           const { controlProjectPreview } =
-            await import("../workspace-service.ts");
+            await import("../workspace-server.ts");
           await controlProjectPreview({
             action: "start",
             worktree: story.worktree,
