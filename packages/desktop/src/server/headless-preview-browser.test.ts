@@ -11,6 +11,7 @@ import { PreviewDevtoolsService } from "../main/preview-runtime/preview-devtools
 import {
   findHeadlessChrome,
   HeadlessPreviewBrowser,
+  startFailure,
 } from "./headless-preview-browser.ts";
 
 // The agent's browser on a Blame server, on a real headless Chrome: the
@@ -37,6 +38,9 @@ test(
     const url = `http://127.0.0.1:${(preview.address() as AddressInfo).port}/`;
     const browser = new HeadlessPreviewBrowser({
       profile: join(scratch, "profile"),
+      // A Linux CI runner (Ubuntu 24.04) has no AppArmor profile for Chrome:
+      // its sandbox is not what this test is about.
+      sandbox: process.platform !== "linux",
     });
     configureAgentBrowserHome(join(scratch, "agent-browser"));
     const devtools = new PreviewDevtoolsService();
@@ -128,4 +132,18 @@ test("without Chrome the agent's browser says what the server needs", async () =
     (availability as { message: string }).message,
     /install chromium, or set BLAME_HEADLESS_CHROME/,
   );
+});
+
+test("a Chrome that does not start says why", () => {
+  assert.match(
+    startFailure(
+      "[123:123:FATAL:zygote_host_impl_linux.cc(127)] No usable sandbox! If you are running on Ubuntu 23.10+ ...\n",
+    ),
+    /no usable sandbox here .* BLAME_HEADLESS_CHROME_NO_SANDBOX=1/,
+  );
+  assert.equal(
+    startFailure("\nerror while loading shared libraries: libnss3.so\n"),
+    "The agent's browser did not start: error while loading shared libraries: libnss3.so",
+  );
+  assert.equal(startFailure(""), "The agent's browser did not start.");
 });

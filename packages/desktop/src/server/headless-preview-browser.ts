@@ -32,6 +32,18 @@ type Message = {
 
 type Page = { targetId: string; url: string; title: string };
 
+/** Why Chrome did not start, from what it said. */
+export function startFailure(stderr: string) {
+  if (/no usable sandbox/i.test(stderr))
+    return "The agent's browser did not start: Chrome has no usable sandbox here (Ubuntu 24.04 restricts it without an AppArmor profile for Chrome). Give Chrome such a profile, or set BLAME_HEADLESS_CHROME_NO_SANDBOX=1 for the Blame server.";
+  const said = stderr
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .at(-1);
+  return `The agent's browser did not start${said ? `: ${said.slice(0, 300)}` : "."}`;
+}
+
 /** Where a headless Chrome is on this computer, if there is one. */
 export function findHeadlessChrome(
   env: NodeJS.ProcessEnv = process.env,
@@ -64,6 +76,7 @@ export function findHeadlessChrome(
 export class HeadlessPreviewBrowser {
   private readonly profile: string;
   private readonly executable: () => string | undefined;
+  private readonly sandbox: boolean;
   private browser:
     | Promise<{ child: ChildProcess; socket: WebSocket; version: Version }>
     | undefined;
@@ -78,9 +91,17 @@ export class HeadlessPreviewBrowser {
   constructor(options: {
     profile: string;
     executable?: () => string | undefined;
+    /**
+     * Chrome's own sandbox, on unless said otherwise (or
+     * BLAME_HEADLESS_CHROME_NO_SANDBOX=1): a server that runs as root, or
+     * an Ubuntu without an AppArmor profile for Chrome, has none to give it.
+     */
+    sandbox?: boolean;
   }) {
     this.profile = options.profile;
     this.executable = options.executable ?? (() => findHeadlessChrome());
+    this.sandbox =
+      options.sandbox ?? process.env.BLAME_HEADLESS_CHROME_NO_SANDBOX !== "1";
   }
 
   /** Whether this computer has a Chrome to run, and if not, what to do. */
@@ -274,11 +295,17 @@ export class HeadlessPreviewBrowser {
         "--no-default-browser-check",
         "--disable-gpu",
         "--disable-dev-shm-usage",
+        ...(this.sandbox ? [] : ["--no-sandbox"]),
         `--window-size=${viewport.width},${viewport.height}`,
         "about:blank",
       ],
-      { stdio: "ignore" },
+      { stdio: ["ignore", "ignore", "pipe"] },
     );
+    // What Chrome says when it does not start.
+    let stderr = "";
+    child.stderr!.on("data", (chunk) => {
+      stderr = `${stderr}${String(chunk)}`.slice(-4_000);
+    });
     child.once("exit", () => {
       this.browser = undefined;
       this.pages.clear();
@@ -289,9 +316,14 @@ export class HeadlessPreviewBrowser {
     const deadline = Date.now() + startTimeoutMs;
     let endpoint: string | undefined;
     while (!endpoint) {
-      if (Date.now() > deadline || child.exitCode !== null) {
+      // Chrome that finds no usable sandbox dies of a signal (SIGTRAP).
+      if (
+        Date.now() > deadline ||
+        child.exitCode !== null ||
+        child.signalCode !== null
+      ) {
         child.kill("SIGKILL");
-        throw new Error("The agent's browser did not start.");
+        throw new Error(startFailure(stderr));
       }
       const text = await readFile(activePort, "utf8").catch(() => "");
       const [port, path] = text.split("\n");
