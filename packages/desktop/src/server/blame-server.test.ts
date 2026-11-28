@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, statSync } from "node:fs";
+import { chmodSync, existsSync, statSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
@@ -9,6 +9,7 @@ import { duplexPair } from "node:stream";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { BlameServerClient } from "./server-client.ts";
+import { sshDial } from "./server-dial.ts";
 import { ServerPeer, serverProtocolVersion } from "./server-protocol.ts";
 
 // A real Blame server process, run from its sources: clients attach to its
@@ -211,6 +212,73 @@ test("attach carries the protocol over stdio, as an SSH session does", async () 
   );
   bridge.child.stdin!.end();
   await new Promise((resolve) => bridge.child.once("exit", resolve));
+});
+
+// An ssh that skips its options and runs the remote command here, as a
+// login shell would on the server.
+function fakeSsh(script: string) {
+  const path = join(scratch, `ssh-${Math.random().toString(36).slice(2)}`);
+  writeFileSync(path, `#!/bin/sh\n${script}\n`);
+  chmodSync(path, 0o755);
+  return path;
+}
+
+test("a client reaches the server through ssh … attach", async () => {
+  const ssh = fakeSsh(`while [ "$1" = -T ] || [ "$1" = -F ] || [ "$1" = -o ]; do
+  if [ "$1" = -T ]; then shift; else shift 2; fi
+done
+shift
+exec sh -c "$*"`);
+  const previous = process.env.BLAME_SERVER_SOCKET;
+  process.env.BLAME_SERVER_SOCKET = socket;
+  const client = new BlameServerClient({
+    dial: sshDial({
+      host: "server.example",
+      controlPath: join(scratch, "ssh-%C"),
+      ssh,
+      command: [
+        process.execPath,
+        "--experimental-strip-types",
+        "--no-warnings",
+        "--import",
+        join(desktop, "scripts/server-source-hooks.mjs"),
+        join(desktop, "src/server/blame-server.ts"),
+        "attach",
+      ].join(" "),
+    }),
+    client: { name: "over ssh", version: "1" },
+  }).start();
+  try {
+    const status = await client.request<{ pid: number; clients: number }>(
+      "server.status",
+      undefined,
+    );
+    assert.equal(status.pid, daemon.child.pid);
+  } finally {
+    client.close();
+    process.env.BLAME_SERVER_SOCKET = previous;
+  }
+});
+
+test("an ssh that cannot connect says why", async () => {
+  const ssh = fakeSsh(`echo "Host key verification failed." >&2; exit 255`);
+  const client = new BlameServerClient({
+    dial: sshDial({
+      host: "unknown.example",
+      controlPath: join(scratch, "ssh-%C"),
+      ssh,
+    }),
+    client: { name: "unknown host", version: "1" },
+    callWaitMs: 5_000,
+  }).start();
+  try {
+    await assert.rejects(
+      client.request("server.status", undefined),
+      /Host key verification failed/,
+    );
+  } finally {
+    client.close();
+  }
 });
 
 test("SIGTERM stops it and removes its socket", async () => {

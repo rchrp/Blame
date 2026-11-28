@@ -3,7 +3,6 @@
 // the computer slept), with a pause that grows to half a minute. A call made
 // while it is reconnecting waits a little for the server, then fails.
 
-import { connect } from "node:net";
 import { randomUUID } from "node:crypto";
 import {
   ServerCallError,
@@ -12,11 +11,15 @@ import {
   type RequestHandler,
   type ServerMessage,
 } from "./server-protocol.ts";
+import { socketDial, type ServerDial, type ServerLink } from "./server-dial.ts";
 
 export type ServerClientState = "connecting" | "connected" | "disconnected";
 
 export type ServerClientOptions = {
-  socket: string;
+  /** The server's Unix socket on this computer… */
+  socket?: string;
+  /** …or another way to reach it (`sshDial`). */
+  dial?: ServerDial;
   client: { name: string; version: string };
   onEvent?(channel: string, payload: unknown): void;
   /** What the server asks of this client. */
@@ -36,6 +39,7 @@ export class BlameServerClient {
   readonly id = randomUUID();
   private readonly options: ServerClientOptions;
   private peer: ServerPeer | undefined;
+  private link: ServerLink | undefined;
   private ready: Promise<ServerPeer> | undefined;
   private failures = 0;
   private stopped = false;
@@ -67,6 +71,7 @@ export class BlameServerClient {
     this.stopped = true;
     if (this.retry) clearTimeout(this.retry);
     this.peer?.close();
+    this.link?.stream.destroy();
   }
 
   private async connectedPeer(signal?: AbortSignal) {
@@ -97,10 +102,15 @@ export class BlameServerClient {
       return Promise.reject(new Error("The Blame server client is closed."));
     this.ready ??= new Promise<ServerPeer>((resolve, reject) => {
       this.options.onState?.("connecting");
-      const socket = connect(this.options.socket);
+      const dial = this.options.dial ?? socketDial(this.options.socket ?? "");
+      const link = dial();
+      this.link = link;
+      let failed = false;
       const fail = (error: Error) => {
+        if (failed) return;
+        failed = true;
         clearTimeout(timer);
-        socket.destroy();
+        link.stream.destroy();
         this.ready = undefined;
         this.scheduleRetry();
         reject(error);
@@ -109,7 +119,7 @@ export class BlameServerClient {
         () => fail(new Error("The Blame server did not answer.")),
         helloTimeoutMs,
       );
-      const peer = new ServerPeer(socket, {
+      const peer = new ServerPeer(link.stream, {
         onEvent: this.options.onEvent,
         onRequest: this.options.onRequest,
         onGreeting: (message) => {
@@ -128,15 +138,18 @@ export class BlameServerClient {
           resolve(peer);
         },
       });
-      socket.once("error", (error) => {
-        if (this.peer !== peer) fail(error);
+      // Closed before its welcome: the reason is the transport's.
+      void peer.closed.then(() => {
+        if (this.peer !== peer) fail(new Error(link.why()));
       });
-      socket.once("connect", () =>
-        peer.send({
-          kind: "hello",
-          protocol: serverProtocolVersion,
-          client: { id: this.id, ...this.options.client },
-        }),
+      link.opened.then(
+        () =>
+          peer.send({
+            kind: "hello",
+            protocol: serverProtocolVersion,
+            client: { id: this.id, ...this.options.client },
+          }),
+        (error: Error) => fail(error),
       );
     });
     return this.ready;

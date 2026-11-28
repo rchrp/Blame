@@ -1,0 +1,186 @@
+// How a client reaches a Blame server: its Unix socket on the same computer,
+// or `ssh host blame-server attach` on another one. SSH is the user's own
+// OpenSSH, with their config, keys and agent; it never asks anything
+// (BatchMode), so a host it does not know yet fails with OpenSSH's reason.
+// One master connection per server carries the session and the port
+// forwards a preview or the server's API need (ControlMaster). It lives as
+// long as the session: a master left in the background would keep the
+// app's pipes open, and its quit would wait for it.
+
+import { spawn } from "node:child_process";
+import { connect, createServer, type AddressInfo } from "node:net";
+import { Duplex } from "node:stream";
+
+export type ServerLink = {
+  stream: Duplex;
+  /** Settles once bytes can flow; rejects when the link never opened. */
+  opened: Promise<void>;
+  /** Why the link ended, in the transport's words (ssh's stderr). */
+  why(): string;
+};
+
+export type ServerDial = () => ServerLink;
+
+export function socketDial(path: string): ServerDial {
+  return () => {
+    const socket = connect(path);
+    let reason = "";
+    socket.once("error", (error) => (reason = error.message));
+    return {
+      stream: socket,
+      opened: new Promise((resolve, reject) => {
+        socket.once("connect", () => resolve());
+        socket.once("error", reject);
+      }),
+      why: () => reason || "The Blame server's socket closed.",
+    };
+  };
+}
+
+export type SshTarget = {
+  /** A host as the user's SSH config names it (`user@host`, an alias). */
+  host: string;
+  /** What runs there; the installed server's launcher by default. */
+  command?: string;
+  /** The master connection's socket: short, it is a Unix socket path. */
+  controlPath: string;
+  /** For tests and throwaway VMs: an `ssh -F` config file. */
+  configFile?: string;
+  /** The ssh program. */
+  ssh?: string;
+};
+
+export const defaultRemoteCommand = "~/.local/bin/blame-server attach";
+
+function sshOptions(target: SshTarget) {
+  return [
+    ...(target.configFile ? ["-F", target.configFile] : []),
+    "-o",
+    "BatchMode=yes",
+    "-o",
+    "ControlMaster=auto",
+    "-o",
+    `ControlPath=${target.controlPath}`,
+    "-o",
+    "ControlPersist=no",
+    "-o",
+    "ServerAliveInterval=15",
+    "-o",
+    "ServerAliveCountMax=3",
+  ];
+}
+
+export function sshDial(target: SshTarget): ServerDial {
+  return () => {
+    const child = spawn(
+      target.ssh ?? "ssh",
+      [
+        "-T",
+        ...sshOptions(target),
+        target.host,
+        target.command ?? defaultRemoteCommand,
+      ],
+      { stdio: ["pipe", "pipe", "pipe"] },
+    );
+    let stderr = "";
+    child.stderr!.on("data", (chunk) => {
+      stderr = `${stderr}${String(chunk)}`.slice(-4_000);
+    });
+    const stream = Duplex.from({
+      readable: child.stdout!,
+      writable: child.stdin!,
+    });
+    child.once("exit", () => stream.destroy());
+    // The link closed: ssh goes too, with the forwards it carries (a browser
+    // may hold one of them open, and ssh would wait for it).
+    stream.once("close", () => {
+      if (child.exitCode === null) child.kill("SIGTERM");
+    });
+    return {
+      stream,
+      opened: new Promise((resolve, reject) => {
+        child.once("spawn", () => resolve());
+        child.once("error", reject);
+      }),
+      why: () =>
+        stderr.trim().split("\n").at(-1) ||
+        "The SSH connection to the Blame server closed.",
+    };
+  };
+}
+
+/**
+ * Ports of the server's computer reached from this one, through the SSH
+ * master connection: a preview's ports, the server's API. Each is forwarded
+ * once, on loopback, and again after the master changed.
+ */
+export class SshForwards {
+  private readonly target: SshTarget;
+  private readonly ports = new Map<number, Promise<number>>();
+
+  constructor(target: SshTarget) {
+    this.target = target;
+  }
+
+  /** The local port that reaches `remotePort` on the server's loopback. */
+  forward(remotePort: number): Promise<number> {
+    let local = this.ports.get(remotePort);
+    if (!local) {
+      local = this.open(remotePort).catch((error: unknown) => {
+        this.ports.delete(remotePort);
+        throw error;
+      });
+      this.ports.set(remotePort, local);
+    }
+    return local;
+  }
+
+  /** The master connection changed: forwards are opened again on demand. */
+  reset() {
+    this.ports.clear();
+  }
+
+  private async open(remotePort: number) {
+    const local = await freeLoopbackPort();
+    await this.control([
+      "-O",
+      "forward",
+      "-L",
+      `127.0.0.1:${local}:127.0.0.1:${remotePort}`,
+    ]);
+    return local;
+  }
+
+  private control(args: string[]) {
+    return new Promise<void>((resolve, reject) => {
+      const child = spawn(
+        this.target.ssh ?? "ssh",
+        [...sshOptions(this.target), ...args, this.target.host],
+        { stdio: ["ignore", "ignore", "pipe"] },
+      );
+      let stderr = "";
+      child.stderr!.on("data", (chunk) => (stderr += String(chunk)));
+      child.once("error", reject);
+      child.once("exit", (code) =>
+        code === 0
+          ? resolve()
+          : reject(
+              new Error(
+                `SSH could not forward a port: ${stderr.trim() || `exit ${code}`}`,
+              ),
+            ),
+      );
+    });
+  }
+}
+
+function freeLoopbackPort() {
+  return new Promise<number>((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address() as AddressInfo;
+      server.close(() => resolve(port));
+    });
+  });
+}
