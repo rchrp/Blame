@@ -57,6 +57,7 @@ import {
   type VmEngineOptions,
 } from "./host-helpers.js";
 import { Orchestrator } from "./orchestrator/service.js";
+import { ApprovalWaits, type EngineApprovalChange } from "./approvals.js";
 import { developmentStoryPurpose } from "./purposes/development-story.js";
 import { purposeOf, type FirstMessageServices } from "./purposes/index.js";
 import { purposeClientTools } from "./purposes/tool-sets.js";
@@ -138,20 +139,6 @@ export type EngineHostOptions = {
   >;
 };
 
-type Waiting = {
-  resolve(decision: "approved" | "denied"): void;
-};
-
-/** An approval waits for the person, or was settled (its turn may have ended first). */
-export type EngineApprovalChange = {
-  session: string;
-  call: string;
-  at: string;
-} & (
-  | { state: "pending"; tool: string }
-  | { state: "approved" | "denied" | "abandoned" }
-);
-
 /**
  * The config a session runs with now, and the day its prompt was written,
  * which a rebuilt config keeps (see `applySettings`).
@@ -171,8 +158,7 @@ export class EngineHost {
   private readonly previews = new Map<string, PreviewRuntimeContext>();
   /** Sessions created here whose first message is not sent yet. */
   private readonly awaitingFirst = new Map<string, EngineSessionSettings>();
-  private readonly approvals = new Map<string, Waiting>();
-  private readonly earlyDecisions = new Map<string, "approved" | "denied">();
+  private readonly approvals: ApprovalWaits;
   /** The native engine, then the VM's once a VM workspace needs it. */
   private readonly engines = new Map<EngineLocation, Engine>();
   private readonly tools: ToolSet;
@@ -209,6 +195,7 @@ export class EngineHost {
 
   constructor(options: EngineHostOptions) {
     this.options = options;
+    this.approvals = new ApprovalWaits(options.onApproval);
     const git = options.git ?? options.desktop?.git;
     if (git) setGitRunner((cwd, args) => git({ cwd, args }));
     this.tools = new ToolSet(
@@ -635,15 +622,7 @@ export class EngineHost {
       return null;
     },
     resolveApproval: async ({ session, call, decision }) => {
-      const key = `${session}\u0000${call}`;
-      const waiting = this.approvals.get(key);
-      if (waiting) {
-        waiting.resolve(decision);
-        return true;
-      }
-      // The record reached the window before the engine's request reached us.
-      this.earlyDecisions.set(key, decision);
-      setTimeout(() => this.earlyDecisions.delete(key), 60_000).unref?.();
+      this.approvals.resolve(session, call, decision);
       return true;
     },
     follow: async ({ session, location, subscription }) => {
@@ -753,8 +732,7 @@ export class EngineHost {
     await Promise.all(
       [...this.engines.values()].map((engine) => engine.hub.stop()),
     );
-    for (const waiting of this.approvals.values()) waiting.resolve("denied");
-    this.approvals.clear();
+    this.approvals.denyAll();
     // Every engine ends its turns as interrupted and exits, the VM's too:
     // local agents stop with the app.
     await Promise.all(
@@ -967,41 +945,8 @@ export class EngineHost {
       .approval(params)
       .catch(() => undefined);
     if (auto) return { decision: auto };
-    const key = `${params.session}\u0000${params.call}`;
-    const early = this.earlyDecisions.get(key);
-    if (early) {
-      this.earlyDecisions.delete(key);
-      return Promise.resolve({ decision: early });
-    }
     // The person answers from the conversation, where the pending call shows.
-    const told = { session: params.session, call: params.call };
-    const tell = (change: EngineApprovalChange) => {
-      try {
-        this.options.onApproval?.(change);
-      } catch {}
-    };
-    tell({
-      ...told,
-      at: new Date().toISOString(),
-      state: "pending",
-      tool: params.tool.name,
-    });
-    return new Promise((resolve) => {
-      const done = (decision: "approved" | "denied") => {
-        this.approvals.delete(key);
-        tell({ ...told, at: new Date().toISOString(), state: decision });
-        resolve({ decision });
-      };
-      this.approvals.set(key, { resolve: done });
-      signal.addEventListener(
-        "abort",
-        () => {
-          if (!this.approvals.delete(key)) return;
-          tell({ ...told, at: new Date().toISOString(), state: "abandoned" });
-        },
-        { once: true },
-      );
-    });
+    return this.approvals.wait(params, signal);
   }
 }
 
