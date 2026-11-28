@@ -107,6 +107,16 @@ pub fn write_bytes(root: &Path, relative: &str, content: &[u8]) {
     std::fs::write(path, content).unwrap();
 }
 
+/// Sets a file's modification time, as a tool that keeps timestamps does.
+pub fn set_mtime(path: &Path, time: std::time::SystemTime) {
+    std::fs::File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+}
+
 pub fn read(root: &Path, relative: &str) -> String {
     std::fs::read_to_string(root.join(relative)).unwrap()
 }

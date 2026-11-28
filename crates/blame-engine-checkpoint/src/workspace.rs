@@ -2,6 +2,7 @@
 //! the snapshots cheap.
 
 use crate::git::{Git, config_path, nul_records, path_from_git, run_plain};
+use crate::lock_file;
 use blame_engine_core::ports::CheckpointError;
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -175,10 +176,34 @@ impl Workspace {
     /// itself. Whatever staged, conflicted or sparse state the copy carries is
     /// overwritten by `sync_index`; failing to copy only costs time.
     fn seed(&self, index: &Path) {
-        if let Some(user_index) = &self.user_index {
-            let _ = std::fs::copy(user_index, index);
+        if let Some(user_index) = &self.user_index
+            && copy_index(user_index, index).is_err()
+        {
+            let _ = std::fs::remove_file(lock_file(index));
         }
     }
+}
+
+/// Copies an index file with its modification time. Git trusts an entry's
+/// stat data only for a file whose mtime is older than the index file's: a
+/// file changed in the second the index was written is compared by content
+/// ("racy git"). A copy with a new mtime, which `fs::copy` gives on Linux
+/// but not on macOS, would make git trust those entries and miss an edit
+/// that kept the file's size within that second.
+///
+/// Written the way git writes an index, to `<index>.lock` renamed when
+/// complete, so a copy whose mtime is not set yet is never used.
+fn copy_index(from: &Path, to: &Path) -> std::io::Result<()> {
+    // Read first: if git replaces the file in between, the copy gets an
+    // mtime older than its content, which only makes git compare more.
+    let modified = std::fs::metadata(from)?.modified()?;
+    let partial = lock_file(to);
+    std::fs::copy(from, &partial)?;
+    std::fs::File::options()
+        .write(true)
+        .open(&partial)?
+        .set_modified(modified)?;
+    std::fs::rename(&partial, to)
 }
 
 /// The git directory of the repository whose work tree root is `root`, if it
