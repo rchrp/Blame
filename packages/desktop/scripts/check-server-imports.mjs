@@ -4,9 +4,10 @@ import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseSync } from "vite";
 
-// The workspace server (src/main/workspace-server.ts) runs without Electron:
-// the app's main process calls it, and a headless Blame server will run the
-// same modules in plain Node. This follows every static and dynamic import
+// The Blame server (src/server/blame-server.ts) and the workspace server it
+// runs (src/main/workspace-server.ts) run without Electron: the app's main
+// process calls the workspace server, and the Blame server runs the same
+// modules in plain Node. This follows every static and dynamic import
 // its sources can load and fails on Electron (`electron`, `electron-log`,
 // any `electron-*` package), on a workspace package that depends on
 // Electron, and on an import it cannot follow. `import type` and
@@ -14,13 +15,16 @@ import { parseSync } from "vite";
 
 const desktop = fileURLToPath(new URL("../", import.meta.url));
 
+// The Blame server's process, and the workspace server the app loads.
+const entries = ["src/server/blame-server.ts", "src/main/workspace-server.ts"];
+
 export async function checkServerImports(
-  entry = resolve(desktop, "src/main/workspace-server.ts"),
+  roots = entries.map((entry) => resolve(desktop, entry)),
 ) {
   const failures = [];
   const visited = new Set();
   const packages = new Set();
-  const queue = [entry];
+  const queue = [roots].flat();
   while (queue.length) {
     const path = queue.pop();
     if (visited.has(path)) continue;
@@ -53,7 +57,7 @@ export async function checkServerImports(
   }
   if (failures.length)
     throw new Error(
-      `The workspace server must run without Electron:\n${[...new Set(failures)].join("\n")}`,
+      `The Blame server must run without Electron:\n${[...new Set(failures)].join("\n")}`,
     );
   return visited.size;
 }
@@ -127,7 +131,5 @@ function packageName(specifier) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const modules = await checkServerImports();
-  console.log(
-    `The workspace server loads ${modules} modules, none of Electron.`,
-  );
+  console.log(`The Blame server loads ${modules} modules, none of Electron.`);
 }
