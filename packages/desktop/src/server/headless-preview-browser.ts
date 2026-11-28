@@ -120,8 +120,10 @@ export class HeadlessPreviewBrowser {
     const known = this.pages.get(scope);
     if (known && sameOrigin(known.url, url)) return known;
     if (known) await this.closePage(scope);
+    // A window of its own: newer Chrome sizes only a new window, not a tab.
     const { targetId } = (await this.command("Target.createTarget", {
       url,
+      newWindow: true,
       width: viewport.width,
       height: viewport.height,
     })) as { targetId: string };
