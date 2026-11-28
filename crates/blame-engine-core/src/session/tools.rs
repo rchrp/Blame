@@ -216,6 +216,7 @@ async fn run_one(
                     RecordBody::ResultAccepted {
                         turn: turn.clone(),
                         call: call.call.clone(),
+                        unverified: None,
                     },
                 ])
                 .await?;
@@ -367,6 +368,7 @@ async fn run_one(
         bodies.push(RecordBody::ResultAccepted {
             turn: turn.clone(),
             call: call.call,
+            unverified: output.unverified,
         });
     } else if let Some(refusal) = refusal {
         // Why the result tool refused, typed, for the client.

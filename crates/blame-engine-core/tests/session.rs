@@ -45,7 +45,10 @@ async fn a_turn_is_stored_step_by_step() {
         kinds(&records),
         ["created", "user", "checkpoint", "request", "reply", "ended"]
     );
-    assert_eq!(outcome_of_last_turn(&records), TurnOutcome::Completed);
+    assert_eq!(
+        outcome_of_last_turn(&records),
+        TurnOutcome::Completed { unverified: None }
+    );
     assert_eq!(session.activity(), SessionActivity::Idle);
     assert_eq!(
         records,
@@ -213,7 +216,10 @@ async fn a_silent_stream_is_abandoned_and_sent_again() {
         world.clock.now_ms() - start >= limit,
         "waited the inactivity limit"
     );
-    assert_eq!(outcome_of_last_turn(&records), TurnOutcome::Completed);
+    assert_eq!(
+        outcome_of_last_turn(&records),
+        TurnOutcome::Completed { unverified: None }
+    );
 }
 
 /// A model may think for many minutes with its thinking withheld: no event
@@ -249,7 +255,10 @@ async fn a_model_that_thinks_silently_for_minutes_is_waited_for() {
         kinds(&records)
     );
     assert!(world.clock.now_ms() - start >= 10 * 60 * 1000);
-    assert_eq!(outcome_of_last_turn(&records), TurnOutcome::Completed);
+    assert_eq!(
+        outcome_of_last_turn(&records),
+        TurnOutcome::Completed { unverified: None }
+    );
 }
 
 #[tokio::test]
@@ -277,7 +286,10 @@ async fn a_machine_that_slept_sends_the_request_again_at_once() {
         world.clock.sleeps(),
         [Duration::from_secs(5), Duration::from_secs(1)]
     );
-    assert_eq!(outcome_of_last_turn(&records), TurnOutcome::Completed);
+    assert_eq!(
+        outcome_of_last_turn(&records),
+        TurnOutcome::Completed { unverified: None }
+    );
 }
 
 #[tokio::test]
@@ -634,7 +646,7 @@ async fn a_tool_that_ends_the_turn_ends_it() {
     assert_eq!(world.provider.requests().len(), 1);
     assert_eq!(
         outcome_of_last_turn(&session.records().await),
-        TurnOutcome::Completed
+        TurnOutcome::Completed { unverified: None }
     );
 }
 
@@ -720,7 +732,10 @@ async fn a_context_overflow_compacts_and_retries_once() {
             "ended"
         ]
     );
-    assert_eq!(outcome_of_last_turn(&records), TurnOutcome::Completed);
+    assert_eq!(
+        outcome_of_last_turn(&records),
+        TurnOutcome::Completed { unverified: None }
+    );
 
     // When it still does not fit, the turn fails.
     let world = fresh();
@@ -1084,7 +1099,10 @@ async fn reopening_after_a_crash_mid_stream_can_continue_the_turn() {
         kinds(&records)[3..],
         ["request", "failed", "notice", "request", "reply", "ended"]
     );
-    assert_eq!(outcome_of_last_turn(&records), TurnOutcome::Completed);
+    assert_eq!(
+        outcome_of_last_turn(&records),
+        TurnOutcome::Completed { unverified: None }
+    );
     check_invariants(&records, &sorted_specs());
 }
 
@@ -1108,7 +1126,7 @@ async fn a_storage_failure_stops_the_session_until_it_is_opened_again() {
     turn(&session, "hi").await;
     assert_eq!(
         outcome_of_last_turn(&session.records().await),
-        TurnOutcome::Completed
+        TurnOutcome::Completed { unverified: None }
     );
 }
 

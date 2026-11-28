@@ -123,7 +123,9 @@ pub(crate) fn next_step(
                 // Only an accepted result ends the turn; a tool marked
                 // `ends_turn` does not, under a contract.
                 if state.accepted.is_some() {
-                    return Step::End(TurnOutcome::Completed);
+                    return Step::End(TurnOutcome::Completed {
+                        unverified: state.unverified.cloned(),
+                    });
                 }
                 if *has_calls
                     || state.steer_pending
@@ -152,11 +154,11 @@ pub(crate) fn next_step(
                         .any(|spec| spec.name == call.name && spec.ends_turn)
             });
             if ended_by_tool {
-                Step::End(TurnOutcome::Completed)
+                Step::End(TurnOutcome::Completed { unverified: None })
             } else if *has_calls || state.steer_pending || state.continue_pending {
                 new_request(state, config)
             } else {
-                Step::End(TurnOutcome::Completed)
+                Step::End(TurnOutcome::Completed { unverified: None })
             }
         }
     }

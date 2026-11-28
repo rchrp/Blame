@@ -350,7 +350,7 @@ async fn each_helper_has_its_own_records_linked_to_the_call() {
         assert!(matches!(
             records.last().map(|record| &record.body),
             Some(RecordBody::TurnEnded {
-                outcome: TurnOutcome::Completed,
+                outcome: TurnOutcome::Completed { unverified: None },
                 ..
             })
         ));

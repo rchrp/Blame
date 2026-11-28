@@ -282,6 +282,8 @@ function sse(reply: Reply) {
 
 const tool = (name: string, input: unknown): Reply => ({ tool: name, input });
 const finish = (summary: string) => tool("finish_task", { summary });
+/** The project's build, run before a finish: work no check passed on is unverified. */
+const check = tool("run_task", { kind: "project", task: "build" });
 const write = (path: string, content: string) =>
   tool("edit_code", { operations: [{ kind: "patch", path, patch: content }] });
 const replace = (path: string, from: string, to: string) =>
@@ -547,7 +549,14 @@ describe("the orchestrator's loop", { skip }, () => {
   /** A project in the account with a working preview environment, and its folder. */
   async function newProject(
     name: string,
-    files: Record<string, string> = { "README.md": "notes\n" },
+    files: Record<string, string> = {
+      "README.md": "notes\n",
+      "package.json": JSON.stringify({
+        name,
+        private: true,
+        scripts: { build: "node -e 0" },
+      }),
+    },
   ) {
     const path = project(directory, name, files);
     const created = await apiCall<{ id: string }>(
@@ -748,6 +757,7 @@ describe("the orchestrator's loop", { skip }, () => {
     const mainBefore = git(notes.path, "rev-parse", "main");
     model.stories.set("Base notes", [
       write("notes.txt", "base\n"),
+      check,
       finish("Added notes.txt."),
     ]);
     model.stories.set("Notes list", [
@@ -759,6 +769,7 @@ describe("the orchestrator's loop", { skip }, () => {
           ? write("list.txt", "list\n")
           : { text: "notes.txt is missing" };
       },
+      check,
       finish("Added list.txt."),
     ]);
     model.orchestrator.push(
@@ -987,11 +998,86 @@ describe("the orchestrator's loop", { skip }, () => {
     assert.equal(git(build.path, "show", "main:build.js"), "process.exit(1);");
   });
 
+  it("refuses to approve a story whose finish no check passed on, sends it back, then approves it", async () => {
+    const unchecked = await newProject("unchecked");
+    await open(host);
+    model.stories.set("Write the guide", [
+      // Finished without running a check: accepted, not verified.
+      write("guide.txt", "guide\n"),
+      finish("Wrote guide.txt."),
+      // Asked for changes: it runs the build first.
+      check,
+      finish("Wrote guide.txt; the build passes."),
+    ]);
+    model.orchestrator.push(
+      tool("create_stories", {
+        reason: "One guide.",
+        stories: [
+          {
+            key: "guide",
+            title: "Write the guide",
+            brief: "Create guide.txt holding guide.",
+            intent: "cheaper",
+          },
+        ],
+      }),
+      tool("end_turn", { action: "wait", reason: "Writing." }),
+      tool("approve_story", { reason: "Harness-verified.", storyId: "US-001" }),
+      (body) => {
+        assert.match(
+          textOf(body.messages.at(-1)!.content),
+          /is not merged: the harness did not verify its work\. Its last turn finished unverified: No project check passed on the final source\./,
+        );
+        return tool("message_story", {
+          reason: "No check ran.",
+          storyId: "US-001",
+          kind: "changes",
+          message: "Run the build before you finish.",
+        });
+      },
+      tool("end_turn", { action: "wait", reason: "It checks." }),
+      tool("approve_story", { reason: "Verified now.", storyId: "US-001" }),
+      tool("end_turn", {
+        action: "finish",
+        reason: "Written.",
+        summary: "The guide is written.",
+      }),
+    );
+    const { epicId, session } = await startEpic(
+      unchecked,
+      "Guide",
+      "Write the guide.",
+    );
+    await until(
+      "the epic to finish",
+      async () =>
+        (await state(epicId)).conversation === "finished" ? true : undefined,
+      180_000,
+    );
+    assert.deepEqual(model.unscripted, []);
+    const told = await wakes(session);
+    assert.deepEqual(
+      told.map((wake) =>
+        wake.stories.map((item) => [
+          item.outcome,
+          item.verified,
+          item.unverified ?? null,
+        ]),
+      ),
+      [
+        [["completed", false, "No project check passed on the final source."]],
+        [["completed", true, null]],
+      ],
+    );
+    assert.equal(git(unchecked.path, "show", "epic/guide:guide.txt"), "guide");
+  });
+
   it("tells a story's turn once when Blame quits while the orchestrator works", async () => {
     const quit = await newProject("quit");
     await open(host);
     model.stories.set("Write the page", [
       write("page.txt", "page\n"),
+      check,
       finish("Wrote page.txt."),
     ]);
     model.orchestrator.push(
@@ -1064,6 +1150,7 @@ describe("the orchestrator's loop", { skip }, () => {
     await open(host);
     model.stories.set("Write the notice", [
       write("notice.txt", "notice\n"),
+      check,
       finish("Wrote notice.txt."),
     ]);
     model.orchestrator.push(
@@ -1143,6 +1230,7 @@ describe("the orchestrator's loop", { skip }, () => {
     await open(host);
     model.stories.set("Paint the header", [
       write("header.txt", "blue\n"),
+      check,
       finish("Painted the header."),
     ]);
     model.orchestrator.push(
@@ -1189,6 +1277,7 @@ describe("the orchestrator's loop", { skip }, () => {
     );
     model.stories.set("Paint the footer", [
       write("footer.txt", "blue\n"),
+      check,
       finish("Painted the footer."),
     ]);
     const { epicId, session, settings } = await startEpic(
@@ -1250,6 +1339,7 @@ describe("the orchestrator's loop", { skip }, () => {
         return { text: "Starting." };
       },
       write("footer.txt", "footer\n"),
+      check,
       finish("Wrote the footer."),
     ]);
     model.stories.set("Write the banner", [
@@ -1389,6 +1479,7 @@ describe("the orchestrator's loop", { skip }, () => {
         await gate;
         return write("menu.txt", "menu\n");
       },
+      check,
       finish("Wrote the menu."),
     ]);
     model.orchestrator.push(
@@ -1468,6 +1559,7 @@ describe("the orchestrator's loop", { skip }, () => {
         await gate;
         return write("sign.txt", "sign\n");
       },
+      check,
       finish("Painted the sign."),
     ]);
     model.orchestrator.push(
@@ -1563,10 +1655,12 @@ describe("the orchestrator's loop", { skip }, () => {
     const mainBefore = git(clash.path, "rev-parse", "main");
     model.stories.set("Shared from A", [
       write("shared.txt", "from a\n"),
+      check,
       finish("Wrote shared.txt."),
     ]);
     model.stories.set("Shared from B", [
       write("shared.txt", "from b\n"),
+      check,
       finish("Wrote shared.txt."),
       // Sent back: it merges the epic's branch in, resolves, and finishes again.
       tool("run_task", {
@@ -1574,6 +1668,7 @@ describe("the orchestrator's loop", { skip }, () => {
         command:
           "git merge epic/clash || true; printf 'from a and b\\n' > shared.txt; git add shared.txt; git commit -q --no-edit",
       }),
+      check,
       finish("Merged the epic's branch and kept both."),
     ]);
     model.orchestrator.push(
@@ -1716,7 +1811,7 @@ describe("the orchestrator's loop", { skip }, () => {
   it("settles an agent stopped before its first request as paused", async () => {
     const early = await newProject("early");
     await open(host);
-    model.stories.set("Early", [write("e.txt", "e\n"), finish("Done.")]);
+    model.stories.set("Early", [write("e.txt", "e\n"), check, finish("Done.")]);
     model.orchestrator.push(
       tool("create_stories", {
         reason: "One.",
@@ -1769,6 +1864,7 @@ describe("the orchestrator's loop", { skip }, () => {
       gated({ text: "Working." }),
       gated({ text: "Working." }),
       gated(write("going.txt", "going\n")),
+      check,
       finish("Done."),
     ]);
     model.orchestrator.push(
@@ -1853,6 +1949,7 @@ describe("the orchestrator's loop", { skip }, () => {
         return { text: "Working." };
       },
       write("quiet.txt", "quiet\n"),
+      check,
       finish("Done."),
     ]);
     model.orchestrator.push(
@@ -1922,6 +2019,7 @@ describe("the orchestrator's loop", { skip }, () => {
         return { text: "Starting." };
       },
       write("found.txt", "found\n"),
+      check,
       finish("Done."),
     ]);
     model.orchestrator.push(

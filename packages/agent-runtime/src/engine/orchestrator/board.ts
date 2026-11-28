@@ -138,12 +138,19 @@ export function replyExcerpt(reply: string | undefined, lines = 6) {
   return kept.length > 800 ? `${kept.slice(0, 799)}…` : kept;
 }
 
-/** How a turn's outcome reads to the orchestrator: verified, the failing checks, the error. */
+/**
+ * How a turn's outcome reads to the orchestrator: verified, the failing
+ * checks, why a finish was accepted unverified (its checks never ran or
+ * never passed), the error.
+ */
 export function outcomeFacts(outcome: TurnOutcome | undefined) {
   const failing = outcome ? unverifiedChecks({ outcome }) : undefined;
+  const unverified =
+    outcome?.status === "completed" ? outcome.unverified?.reason : undefined;
   return {
-    verified: outcome?.status === "completed",
+    verified: outcome?.status === "completed" && !outcome.unverified,
     ...(failing ? { failingChecks: failing.split(", ") } : {}),
+    ...(unverified ? { unverified } : {}),
     ...(outcome?.status === "failed" ? { error: outcome.error.message } : {}),
     ...(outcome?.status === "limit_reached"
       ? { error: `It reached a limit (${outcome.limit}).` }

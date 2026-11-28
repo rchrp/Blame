@@ -18,7 +18,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use blame_engine_core::ports::{InterruptedCall, SessionStore, ToolInvocation, ToolOutput};
 use blame_engine_protocol::{
-    RecordBody, Refusal, ToolEffect, ToolOutcome, ToolResultBlock, ToolSpec,
+    RecordBody, Refusal, ToolEffect, ToolOutcome, ToolResultBlock, ToolSpec, Unverified,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -225,6 +225,7 @@ took effect is unknown. Check before relying on it or running it again.",
             outcome,
             content: blocks(presented.get("content"), store).await,
             refusal: refusal(presented.get("refusal")),
+            unverified: unverified(presented.get("unverified")),
         }
     }
 
@@ -493,6 +494,14 @@ fn refusal(value: Option<&Value>) -> Option<Refusal> {
     }
 }
 
+/// Why an accepted finish is not verified, as the harness says it.
+fn unverified(value: Option<&Value>) -> Option<Unverified> {
+    let reason = value?.get("reason")?.as_str()?.trim();
+    (!reason.is_empty()).then(|| Unverified {
+        reason: reason.to_owned(),
+    })
+}
+
 /// The screenshot ids the session's tool results named, as
 /// `screenshot:<64 hex>`, oldest first.
 async fn known_screenshots(invocation: &ToolInvocation, store: &dyn SessionStore) -> Vec<String> {
@@ -612,5 +621,26 @@ mod screenshot_tests {
         );
         assert_eq!(screenshot_references(&text), vec![a, b]);
         assert!(screenshot_references("no references").is_empty());
+    }
+}
+
+#[cfg(test)]
+mod unverified_tests {
+    use super::unverified;
+    use serde_json::json;
+
+    #[test]
+    fn reads_why_an_accepted_finish_is_not_verified() {
+        let presented = json!({
+            "ok": true,
+            "content": "Done.",
+            "unverified": { "reason": "No project check passed on the final source." },
+        });
+        assert_eq!(
+            unverified(presented.get("unverified")).map(|why| why.reason),
+            Some("No project check passed on the final source.".to_owned())
+        );
+        assert_eq!(unverified(json!({ "ok": true }).get("unverified")), None);
+        assert_eq!(unverified(Some(&json!({ "reason": " " }))), None);
     }
 }

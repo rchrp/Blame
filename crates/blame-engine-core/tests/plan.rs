@@ -327,7 +327,7 @@ async fn without_a_contract_the_tool_that_ends_the_turn_waits_for_the_plan_too()
     assert!(matches!(
         records.last().map(|record| &record.body),
         Some(RecordBody::TurnEnded {
-            outcome: TurnOutcome::Completed,
+            outcome: TurnOutcome::Completed { unverified: None },
             ..
         })
     ));
@@ -360,7 +360,7 @@ async fn a_finish_goes_through_once_every_step_is_closed() {
     assert!(matches!(
         records.last().map(|record| &record.body),
         Some(RecordBody::TurnEnded {
-            outcome: TurnOutcome::Completed,
+            outcome: TurnOutcome::Completed { unverified: None },
             ..
         })
     ));

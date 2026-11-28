@@ -119,7 +119,7 @@ fn finished(turn: &str, call: &str, outcome: ToolOutcome, text: &str) -> RecordB
 fn ended(turn: &str) -> RecordBody {
     RecordBody::TurnEnded {
         turn: t(turn),
-        outcome: blame_engine_protocol::TurnOutcome::Completed,
+        outcome: blame_engine_protocol::TurnOutcome::Completed { unverified: None },
     }
 }
 

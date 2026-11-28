@@ -130,6 +130,37 @@ describe("the orchestrator's rules", () => {
     );
   });
 
+  it("tells a turn whose finish was accepted unverified as not verified, with why", () => {
+    const story = {
+      id: "s1",
+      storyNumber: 1,
+      title: "Route",
+      status: "in-review" as const,
+    };
+    const unverified = wakeStory(story, "session-1", {
+      turn: "turn-1",
+      outcome: {
+        status: "completed",
+        unverified: {
+          reason:
+            "No project check passed on the final source. Could not run (the environment, not the code): typecheck, test.",
+        },
+      },
+    });
+    assert.equal(unverified.outcome, "completed");
+    assert.equal(unverified.verified, false);
+    assert.match(
+      unverified.unverified ?? "",
+      /Could not run .*typecheck, test/,
+    );
+    const verified = wakeStory(story, "session-1", {
+      turn: "turn-1",
+      outcome: { status: "completed" },
+    });
+    assert.equal(verified.verified, true);
+    assert.equal(verified.unverified, undefined);
+  });
+
   it("writes a wake the screen reads back, and a person's message is never one", () => {
     const wake: OrchestratorWake = {
       reason: "stories",

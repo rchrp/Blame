@@ -120,7 +120,7 @@ async fn the_harness_runs_as_a_child_restarts_and_ends_the_turn() {
     assert!(matches!(
         &records.last().unwrap().body,
         RecordBody::TurnEnded {
-            outcome: TurnOutcome::Completed,
+            outcome: TurnOutcome::Completed { unverified: None },
             ..
         }
     ));

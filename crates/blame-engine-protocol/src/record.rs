@@ -1,7 +1,7 @@
 use crate::content::{
     AssistantBlock, ModelRef, ReasoningEffort, ToolResultBlock, Usage, UserBlock,
 };
-use crate::contract::{CompletionContract, Obligation, Refusal, SessionKind};
+use crate::contract::{CompletionContract, Obligation, Refusal, SessionKind, Unverified};
 use crate::ids::{CheckpointId, RequestId, Seq, ToolCallId, TurnId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -166,6 +166,10 @@ pub enum RecordBody {
     ResultAccepted {
         turn: TurnId,
         call: ToolCallId,
+        /// The tool accepted it without verifying the work.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        unverified: Option<Unverified>,
     },
     /// A call of the result tool was refused: before it ran (its input, the
     /// calls it needs first), or by the tool itself (`refusal`). The model
@@ -338,7 +342,13 @@ pub enum Delivery {
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum TurnOutcome {
-    Completed,
+    Completed {
+        /// Its accepted result was not verified (`ResultAccepted`): the
+        /// turn ended as asked, but no check covers its work.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        unverified: Option<Unverified>,
+    },
     /// Stopped by the user.
     Interrupted,
     /// Stopped by a limit of the session's configuration.

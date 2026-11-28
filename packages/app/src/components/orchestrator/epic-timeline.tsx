@@ -254,6 +254,7 @@ function wakeOutcome(story: OrchestratorWake["stories"][number]) {
   if (story.verified) return "verified"
   if (story.failingChecks?.length)
     return `failed its checks (${story.failingChecks.join(", ")})`
+  if (story.unverified) return "finished without a passing check"
   if (story.outcome === "failed")
     return `failed${story.error ? `: ${story.error}` : ""}`
   if (story.outcome === "interrupted") return "was stopped"

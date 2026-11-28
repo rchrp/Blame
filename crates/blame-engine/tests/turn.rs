@@ -44,7 +44,7 @@ async fn a_turn_runs_a_client_tool_and_streams_the_reply() {
     let RecordBody::TurnEnded { outcome, .. } = &records.last().unwrap().body else {
         unreachable!()
     };
-    assert_eq!(*outcome, TurnOutcome::Completed);
+    assert_eq!(*outcome, TurnOutcome::Completed { unverified: None });
 
     // The client ran its tool, and the model got the result.
     assert_eq!(
@@ -287,7 +287,7 @@ async fn sessions_run_side_by_side_and_idle_ones_leave_memory() {
             && matches!(
                 record.body,
                 RecordBody::TurnEnded {
-                    outcome: TurnOutcome::Completed,
+                    outcome: TurnOutcome::Completed { unverified: None },
                     ..
                 }
             )
@@ -320,7 +320,7 @@ async fn sessions_run_side_by_side_and_idle_ones_leave_memory() {
     assert!(matches!(
         &records.last().unwrap().body,
         RecordBody::TurnEnded {
-            outcome: TurnOutcome::Completed,
+            outcome: TurnOutcome::Completed { unverified: None },
             ..
         }
     ));

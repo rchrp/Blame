@@ -439,8 +439,15 @@ export async function approveStory(
       `${storyDisplayId(story)}'s agent is still working, so it cannot be approved yet.`,
       "Wait for its turn to end.",
     );
-  if (status.lastOutcome?.status !== "completed") {
-    const facts = outcomeFacts(status.lastOutcome);
+  const facts = outcomeFacts(status.lastOutcome);
+  // Its finish was accepted, but no check passed on the work: the same as
+  // failing checks for a merge, whatever the agent says it ran.
+  if (facts.unverified)
+    throw refused(
+      `${storyDisplayId(story)} is not merged: the harness did not verify its work. Its last turn finished unverified: ${facts.unverified}`,
+      "Ask for changes when its agent can get its checks to run and pass, reject it, or ask the person when the checks cannot run here.",
+    );
+  if (!facts.verified) {
     throw refused(
       `${storyDisplayId(story)} is not merged: the harness did not verify its work (its last turn ended ${status.lastOutcome?.status ?? "with no turn"}${facts.failingChecks ? `: ${facts.failingChecks.join(", ")} still ${facts.failingChecks.length === 1 ? "fails" : "fail"}` : ""}).`,
       "Ask for changes, or reject it.",

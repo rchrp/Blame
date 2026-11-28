@@ -277,10 +277,18 @@ export type OrchestratorWakeStory = {
   session: string;
   turn: string;
   outcome: TurnOutcome["status"];
-  /** Its finish_task was accepted: the harness verified the work. */
+  /**
+   * Its finish_task was accepted and a check passed on the final work: the
+   * harness verified it.
+   */
   verified: boolean;
   /** The checks that still failed when it stopped. */
   failingChecks?: string[];
+  /**
+   * Its finish_task was accepted unverified: no check passed on its work
+   * (they could not run, or never ran). Why, in the harness's words.
+   */
+  unverified?: string;
   error?: string;
   /** The story's status once the turn's end was applied. */
   status: string;

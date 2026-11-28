@@ -705,7 +705,7 @@ async fn a_conversation_turn_ends_only_through_its_contract() {
     assert!(matches!(
         records.last().map(|r| &r.body),
         Some(RecordBody::TurnEnded {
-            outcome: TurnOutcome::Completed,
+            outcome: TurnOutcome::Completed { unverified: None },
             ..
         })
     ));
@@ -772,4 +772,68 @@ async fn a_finish_the_tool_refuses_is_recorded_with_its_typed_reason() {
             ..
         }) if why == &reasons[0].clone().unwrap()
     ));
+}
+
+/// A finish the tool accepts without verifying the work (no check passed on
+/// it) ends the turn completed, with why, on the accepted result and on the
+/// turn's outcome: the client tells a verified turn from an unverified one.
+#[tokio::test]
+async fn a_finish_accepted_unverified_ends_the_turn_saying_why() {
+    let unverified = blame_engine_protocol::Unverified {
+        reason: "No project check passed on the final source.".into(),
+    };
+    let said = unverified.clone();
+    let tools = ScriptedTools::new(standard_specs(), move |invocation, _| {
+        let mut output =
+            blame_engine_core::ports::ToolOutput::text(ToolOutcome::Completed, "Done.");
+        if invocation.name == "finish" {
+            output.unverified = Some(said.clone());
+        }
+        Behavior::Output(output)
+    });
+    let world = World::new(ScriptedProvider::new()).with_tools(tools);
+    world
+        .provider
+        .push(Script::tool_calls(&[("finish", json!({}))]));
+    let config = SessionConfig {
+        contract: Some(CompletionContract {
+            result: ResultTool::Tool {
+                name: "finish".into(),
+            },
+            required: Vec::new(),
+            allowed: None,
+            max_corrections: 1,
+        }),
+        ..config()
+    };
+    let session = Session::create(world.ports(), EngineOptions::default(), sid(), config)
+        .await
+        .expect("creates");
+    turn(&session, "Write the engine").await;
+    let records = session.records().await;
+    assert!(records.iter().any(|record| matches!(
+        &record.body,
+        RecordBody::ResultAccepted { unverified: Some(why), .. } if why == &unverified
+    )));
+    assert!(matches!(
+        records.last().map(|r| &r.body),
+        Some(RecordBody::TurnEnded {
+            outcome: TurnOutcome::Completed { unverified: Some(why) },
+            ..
+        }) if why == &unverified
+    ));
+    // Its wire form keeps `completed`, so a client that does not read the
+    // reason still sees a completed turn.
+    assert_eq!(
+        serde_json::to_value(TurnOutcome::Completed {
+            unverified: Some(unverified),
+        })
+        .unwrap(),
+        json!({ "status": "completed", "unverified": { "reason": "No project check passed on the final source." } })
+    );
+    assert_eq!(
+        serde_json::from_value::<TurnOutcome>(json!({ "status": "completed" })).unwrap(),
+        TurnOutcome::Completed { unverified: None }
+    );
+    check_invariants(&records, &sorted_specs());
 }

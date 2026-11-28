@@ -31,6 +31,7 @@ pub use content::{
 };
 pub use contract::{
     CompletionContract, Obligation, Refusal, ResultTool, SessionKind, TaskFailure, TaskOutcome,
+    Unverified,
 };
 pub use delta::{BlockKind, Delta, SessionActivity};
 pub use ids::{CheckpointId, RequestId, Seq, SessionId, ToolCallId, TurnId};

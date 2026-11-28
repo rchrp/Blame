@@ -118,6 +118,17 @@ pub enum Refusal {
     OpenPlan { steps: Vec<String> },
 }
 
+/// Why the result tool accepted a result it could not verify: the harness's
+/// `finish_task` when no current check covers the final source, because the
+/// project's checks could not run or a required one has no passing run. The
+/// result stands, but nothing says the work compiles or passes its tests.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Unverified {
+    /// The tool's own words, for the person or an orchestrator.
+    pub reason: String,
+}
+
 /// Something a contract asks for that the turn has not done.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]

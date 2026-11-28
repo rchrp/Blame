@@ -286,7 +286,8 @@ fn check(run: &Run, baseline: &Run, faults: Faults) {
         .collect();
     assert_eq!(ends.len(), 3, "{faults:?}");
     assert!(
-        ends.iter().all(|o| **o == TurnOutcome::Completed),
+        ends.iter()
+            .all(|o| **o == TurnOutcome::Completed { unverified: None }),
         "{faults:?}: {ends:?}"
     );
 

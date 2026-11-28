@@ -59,7 +59,8 @@ pub struct Presented {
 
 impl Presented {
     /// The model's view of the result, and for a refused finish why, typed:
-    /// `refusal: { kind: "failing_checks", tasks }`.
+    /// `refusal: { kind: "failing_checks", tasks }`; for an accepted finish
+    /// that verified nothing, why: `unverified: { reason }`.
     pub fn to_json(&self) -> Json {
         let failing = self
             .raw
@@ -67,10 +68,19 @@ impl Presented {
             .filter(|_| !self.ok)
             .and_then(|raw| raw.get("failingChecks"))
             .cloned();
-        obj! { "ok" => self.ok, "content" => self.content.clone() }.with_opt(
-            "refusal",
-            failing.map(|tasks| obj! { "kind" => "failing_checks", "tasks" => tasks }),
-        )
+        let unverified = self
+            .raw
+            .as_ref()
+            .filter(|_| self.ok)
+            .and_then(|raw| raw.get("data"))
+            .and_then(|data| data.get("unverified"))
+            .cloned();
+        obj! { "ok" => self.ok, "content" => self.content.clone() }
+            .with_opt(
+                "refusal",
+                failing.map(|tasks| obj! { "kind" => "failing_checks", "tasks" => tasks }),
+            )
+            .with_opt("unverified", unverified)
     }
 }
 

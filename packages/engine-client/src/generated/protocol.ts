@@ -315,7 +315,11 @@ unreverted_commands: Array<string>, } | { "type": "rewind_undone", rewind: numbe
 /**
  * Stable identifier for the client to translate or act on.
  */
-code: string, text: string, } | { "type": "result_accepted", turn: TurnId, call: ToolCallId, } | { "type": "result_rejected", turn: TurnId, call: ToolCallId, 
+code: string, text: string, } | { "type": "result_accepted", turn: TurnId, call: ToolCallId, 
+/**
+ * The tool accepted it without verifying the work.
+ */
+unverified?: Unverified, } | { "type": "result_rejected", turn: TurnId, call: ToolCallId, 
 /**
  * Why the tool refused it, when it said so.
  */
@@ -484,7 +488,11 @@ unreverted_commands: Array<string>, } | { "type": "rewind_undone", rewind: numbe
 /**
  * Stable identifier for the client to translate or act on.
  */
-code: string, text: string, } | { "type": "result_accepted", turn: TurnId, call: ToolCallId, } | { "type": "result_rejected", turn: TurnId, call: ToolCallId, 
+code: string, text: string, } | { "type": "result_accepted", turn: TurnId, call: ToolCallId, 
+/**
+ * The tool accepted it without verifying the work.
+ */
+unverified?: Unverified, } | { "type": "result_rejected", turn: TurnId, call: ToolCallId, 
 /**
  * Why the tool refused it, when it said so.
  */
@@ -617,12 +625,24 @@ needs_approval: boolean, };
 export type TurnId = string;
 
 // prettier-ignore
-export type TurnOutcome = { "status": "completed" } | { "status": "interrupted" } | { "status": "limit_reached", limit: string, } | { "status": "failed", error: ErrorInfo, } | { "status": "contract_unmet", unmet: Array<Obligation>, 
+export type TurnOutcome = { "status": "completed", 
+/**
+ * Its accepted result was not verified (`ResultAccepted`): the
+ * turn ended as asked, but no check covers its work.
+ */
+unverified?: Unverified, } | { "status": "interrupted" } | { "status": "limit_reached", limit: string, } | { "status": "failed", error: ErrorInfo, } | { "status": "contract_unmet", unmet: Array<Obligation>, 
 /**
  * Why the result tool refused the turn's last finish, when it said
  * so: the model's last reply stands, but is not verified.
  */
 refused?: Refusal, } | { "status": "withdrawn" };
+
+// prettier-ignore
+export type Unverified = { 
+/**
+ * The tool's own words, for the person or an orchestrator.
+ */
+reason: string, };
 
 // prettier-ignore
 export type UpdatePlan = { plan: Array<PlanStep>, };

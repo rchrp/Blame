@@ -475,19 +475,8 @@ fn keeps_the_most_recently_used_workspaces_up_to_the_limit() {
     assert!(run_known(&harness, &root, "c"));
 }
 
-#[test]
-fn a_finish_refused_for_a_failing_check_says_which_check_typed() {
-    let workspace = Workspace::new(
-        "finish-refused",
-        &[
-            ("index.js", b"process.exit(1);\n"),
-            (
-                "package.json",
-                br#"{"name":"m","private":true,"scripts":{"build":"node index.js"}}"#,
-            ),
-        ],
-    );
-    let root = workspace.root();
+/// The workspace as a repository with everything in one commit.
+fn commit_all(workspace: &Workspace) {
     for args in [
         &["init", "-q"][..],
         &["add", "."],
@@ -507,6 +496,22 @@ fn a_finish_refused_for_a_failing_check_says_which_check_typed() {
             .output()
             .unwrap();
     }
+}
+
+#[test]
+fn a_finish_refused_for_a_failing_check_says_which_check_typed() {
+    let workspace = Workspace::new(
+        "finish-refused",
+        &[
+            ("index.js", b"process.exit(1);\n"),
+            (
+                "package.json",
+                br#"{"name":"m","private":true,"scripts":{"build":"node index.js"}}"#,
+            ),
+        ],
+    );
+    let root = workspace.root();
+    commit_all(&workspace);
     let session = "finish-refused";
     let call = |id: &str, tool: &str, input: Json| {
         obj! { "id" => id, "call" => obj! {
@@ -552,4 +557,81 @@ fn a_finish_refused_for_a_failing_check_says_which_check_typed() {
         refused.get("refusal").map(Json::stringify).as_deref(),
         Some(r#"{"kind":"failing_checks","tasks":["build"]}"#)
     );
+}
+
+/// An accepted finish on changed code that no check passed on (the checks
+/// never ran) says it is not verified, typed; one a passing check covers
+/// does not.
+#[test]
+fn a_finish_no_check_passed_on_is_accepted_unverified_typed() {
+    let finish = |name: &str, check_first: bool| {
+        let workspace = Workspace::new(
+            name,
+            &[
+                ("index.js", b"process.exit(0);\n"),
+                (
+                    "package.json",
+                    br#"{"name":"m","private":true,"scripts":{"build":"node index.js"}}"#,
+                ),
+            ],
+        );
+        let root = workspace.root();
+        commit_all(&workspace);
+        let call = |id: &str, tool: &str, input: Json| {
+            obj! { "id" => id, "call" => obj! {
+                "tool" => tool, "workspaceRoot" => root.as_str(), "input" => input,
+                "taskContract" => obj! { "session_id" => name, "objective" => "Change the code" },
+                "toolContext" => obj! { "sessionId" => name, "toolCallId" => id },
+            } }
+        };
+        let mut calls = vec![call(
+            "1",
+            "edit_code",
+            obj! { "operations" => Json::Arr(vec![obj! { "kind" => "patch", "patch" => "*** Begin Patch\n*** Update File: index.js\n@@\n-process.exit(0);\n+process.exitCode = 0;\n*** End Patch" }]) },
+        )];
+        if check_first {
+            calls.push(call(
+                "2",
+                "run_task",
+                obj! { "kind" => "project", "task" => "build" },
+            ));
+        }
+        calls.push(call(
+            "3",
+            "finish_task",
+            obj! { "summary" => "Changed how it exits." },
+        ));
+        serve_in_order(&calls)
+            .iter()
+            .find(|answer| answer.get("id").and_then(Json::as_str) == Some("3"))
+            .and_then(|answer| answer.get("presented"))
+            .cloned()
+            .unwrap()
+    };
+
+    let unchecked = finish("finish-unverified", false);
+    assert_eq!(
+        unchecked.get("ok"),
+        Some(&Json::Bool(true)),
+        "{}",
+        unchecked.stringify()
+    );
+    assert_eq!(
+        unchecked
+            .get("unverified")
+            .and_then(|unverified| unverified.get("reason"))
+            .and_then(Json::as_str),
+        Some("No project check passed on the final source."),
+        "{}",
+        unchecked.stringify()
+    );
+
+    let checked = finish("finish-verified", true);
+    assert_eq!(
+        checked.get("ok"),
+        Some(&Json::Bool(true)),
+        "{}",
+        checked.stringify()
+    );
+    assert_eq!(checked.get("unverified"), None, "{}", checked.stringify());
 }

@@ -11,7 +11,8 @@ use crate::ports::{ModelMessage, ToolResultMessage};
 use blame_engine_protocol::{
     AssistantBlock, ErrorInfo, ErrorKind, ModelRef, Obligation, ReasoningEffort, Record,
     RecordBody, Refusal, RequestId, Seq, SessionConfig, StopReason, TaskFailure, TaskOutcome,
-    ToolCallId, ToolEffect, ToolOutcome, ToolResultBlock, ToolSpec, TurnId, TurnOutcome, UserBlock,
+    ToolCallId, ToolEffect, ToolOutcome, ToolResultBlock, ToolSpec, TurnId, TurnOutcome,
+    Unverified, UserBlock,
 };
 use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
@@ -150,6 +151,8 @@ pub struct TurnState<'a> {
     pub completed_before_reply: Vec<&'a str>,
     /// The call accepted as the turn's result.
     pub accepted: Option<&'a ToolCallId>,
+    /// Why its tool could not verify it, when it said so.
+    pub unverified: Option<&'a Unverified>,
     /// Why the result tool refused the turn's latest finish, when it said so.
     pub refused: Option<&'a Refusal>,
     /// Contract corrections sent in this turn.
@@ -513,6 +516,7 @@ impl<'a> View<'a> {
             completed: Vec::new(),
             completed_before_reply: Vec::new(),
             accepted: None,
+            unverified: None,
             refused: None,
             corrections: 0,
             correction_pending: false,
@@ -705,8 +709,13 @@ impl<'a> View<'a> {
                         state.completed.push(name);
                     }
                 }
-                RecordBody::ResultAccepted { turn: t, call } if t == turn => {
+                RecordBody::ResultAccepted {
+                    turn: t,
+                    call,
+                    unverified,
+                } if t == turn => {
                     state.accepted = Some(call);
+                    state.unverified = unverified.as_ref();
                 }
                 RecordBody::ResultRejected {
                     turn: t,
@@ -970,13 +979,13 @@ pub fn task_outcome(records: &[Record]) -> Option<TaskOutcome> {
         })?;
     let failed = |failure| TaskOutcome::Failed { failure };
     Some(match outcome {
-        TurnOutcome::Completed => {
+        TurnOutcome::Completed { .. } => {
             let accepted =
                 items
                     .iter()
                     .filter_map(Item::record)
                     .find_map(|record| match &record.body {
-                        RecordBody::ResultAccepted { turn: t, call } if t == turn => Some(call),
+                        RecordBody::ResultAccepted { turn: t, call, .. } if t == turn => Some(call),
                         _ => None,
                     });
             match accepted.and_then(|call| Some((call, view.call_input(call)?))) {

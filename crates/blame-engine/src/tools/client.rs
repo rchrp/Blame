@@ -33,6 +33,7 @@ pub async fn call(
             outcome: result.outcome,
             content: result.content,
             refusal: None,
+            unverified: None,
         },
         Err(HostError::NoClient) => ToolOutput::text(
             ToolOutcome::Failed,

@@ -83,7 +83,10 @@ async fn a_queued_message_taken_back_never_reaches_the_model() {
     session.wait_idle().await;
     let records = session.records().await;
     assert_eq!(ended(&records, &queued.turn), Some(TurnOutcome::Withdrawn));
-    assert_eq!(ended(&records, &first.turn), Some(TurnOutcome::Completed));
+    assert_eq!(
+        ended(&records, &first.turn),
+        Some(TurnOutcome::Completed { unverified: None })
+    );
     let requests = world.provider.request_messages();
     assert_eq!(requests.len(), 2, "the withdrawn turn never ran");
     assert!(
@@ -123,7 +126,10 @@ async fn a_queued_message_sent_now_joins_the_running_turn_once() {
     session.wait_idle().await;
     let records = session.records().await;
     assert_eq!(ended(&records, &queued.turn), Some(TurnOutcome::Withdrawn));
-    assert_eq!(ended(&records, &first.turn), Some(TurnOutcome::Completed));
+    assert_eq!(
+        ended(&records, &first.turn),
+        Some(TurnOutcome::Completed { unverified: None })
+    );
     let requests = world.provider.request_messages();
     assert_eq!(requests.len(), 3, "no turn of its own");
     assert_eq!(user_texts(&requests[1]), ["task", "and check the docs"]);
@@ -164,7 +170,10 @@ async fn an_acknowledgement_of_a_steer_mid_work_does_not_end_the_turn() {
     gate.notify_one();
     session.wait_idle().await;
     let records = session.records().await;
-    assert_eq!(ended(&records, &first.turn), Some(TurnOutcome::Completed));
+    assert_eq!(
+        ended(&records, &first.turn),
+        Some(TurnOutcome::Completed { unverified: None })
+    );
     assert_eq!(continued(&records), 1);
     let requests = world.provider.request_messages();
     assert_eq!(requests.len(), 4);
@@ -196,7 +205,10 @@ async fn a_second_text_only_reply_after_the_nudge_ends_the_turn() {
     gate.notify_one();
     session.wait_idle().await;
     let records = session.records().await;
-    assert_eq!(ended(&records, &first.turn), Some(TurnOutcome::Completed));
+    assert_eq!(
+        ended(&records, &first.turn),
+        Some(TurnOutcome::Completed { unverified: None })
+    );
     assert_eq!(continued(&records), 1, "asked to carry on once per message");
     assert_eq!(world.provider.request_messages().len(), 3);
 }
@@ -250,7 +262,10 @@ async fn under_a_contract_an_acknowledgement_is_not_a_correction() {
     gate.notify_one();
     session.wait_idle().await;
     let records = session.records().await;
-    assert_eq!(ended(&records, &first.turn), Some(TurnOutcome::Completed));
+    assert_eq!(
+        ended(&records, &first.turn),
+        Some(TurnOutcome::Completed { unverified: None })
+    );
     assert_eq!(continued(&records), 1);
     let corrections = records
         .iter()
@@ -302,8 +317,14 @@ async fn a_queued_message_waits_through_a_quit_and_runs_once_when_the_conversati
     assert!(!new.started, "it waits behind the queued message");
     session.wait_idle().await;
     let records = session.records().await;
-    assert_eq!(ended(&records, &queued), Some(TurnOutcome::Completed));
-    assert_eq!(ended(&records, &new.turn), Some(TurnOutcome::Completed));
+    assert_eq!(
+        ended(&records, &queued),
+        Some(TurnOutcome::Completed { unverified: None })
+    );
+    assert_eq!(
+        ended(&records, &new.turn),
+        Some(TurnOutcome::Completed { unverified: None })
+    );
     let requests = world.provider.request_messages();
     assert_eq!(requests.len(), 3);
     let sightings = |needle: &str| {
@@ -328,7 +349,7 @@ async fn a_message_that_waited_through_a_quit_can_be_sent_now_or_taken_back() {
     session.wait_idle().await;
     assert_eq!(
         ended(&session.records().await, &queued),
-        Some(TurnOutcome::Completed)
+        Some(TurnOutcome::Completed { unverified: None })
     );
     assert_eq!(world.provider.request_messages().len(), 2);
 

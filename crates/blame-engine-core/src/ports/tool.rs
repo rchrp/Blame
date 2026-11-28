@@ -1,7 +1,7 @@
 use async_trait::async_trait;
 use blame_engine_protocol::{
     Refusal, Seq, SessionConfig, SessionId, ToolCallId, ToolOutcome, ToolResultBlock, ToolSpec,
-    TurnId,
+    TurnId, Unverified,
 };
 use serde_json::Value;
 use std::sync::Arc;
@@ -39,6 +39,9 @@ pub struct ToolOutput {
     pub content: Vec<ToolResultBlock>,
     /// Why a result tool refused the call, when it says so.
     pub refusal: Option<Refusal>,
+    /// A result tool that accepted the call without verifying the work says
+    /// why here.
+    pub unverified: Option<Unverified>,
 }
 
 impl ToolOutput {
@@ -47,6 +50,7 @@ impl ToolOutput {
             outcome,
             content: vec![ToolResultBlock::Text { text: text.into() }],
             refusal: None,
+            unverified: None,
         }
     }
 }

@@ -724,6 +724,33 @@ describe("judging stories", () => {
     );
   });
 
+  it("refuses to approve a story whose finish was accepted but whose checks never ran, like failing checks", async () => {
+    const unverified = {
+      lastOutcome: {
+        status: "completed",
+        unverified: {
+          reason:
+            "No project check passed on the final source. Could not run (the environment, not the code): typecheck.",
+        },
+      },
+      lastReply: "Done, but pnpm typecheck could not run here.",
+    } as never;
+    const { run, report, api } = await desk({
+      rows: [inReview("s1")],
+      owned: { s1: "session-s1" },
+      statuses: { "session-s1": unverified },
+    });
+    const answer = await report("story_report", { storyId: "US-001" });
+    assert.equal(answer.outcome, "completed");
+    assert.equal(answer.verified, false);
+    assert.match(String(answer.unverified), /Could not run .*typecheck/);
+    await assert.rejects(
+      run("approve_story", { reason: "Harness-verified.", storyId: "s1" }),
+      /is not merged: the harness did not verify its work\. Its last turn finished unverified: No project check passed on the final source\./,
+    );
+    assert.equal(api.stories.get("s1")!.status, "in-review");
+  });
+
   it("never merges anywhere but the epic's branch as this host made it, nor a story that ran Direct", async () => {
     const { run, api } = await desk({
       rows: [

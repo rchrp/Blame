@@ -590,6 +590,7 @@ async fn a_reopened_session_sends_the_prefix_it_sent_before() {
                 outcome: ToolOutcome::Completed,
                 content: stored(&whole_read(&big), &[]),
                 refusal: None,
+                unverified: None,
             })
         },
     );

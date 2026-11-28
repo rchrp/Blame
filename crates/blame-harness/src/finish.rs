@@ -187,6 +187,9 @@ pub struct FinishService {
     sequence: usize,
     pub activities: Vec<Json>,
     pub notification: Option<Json>,
+    /// Why the accepted finish is not verified, when work or required
+    /// checks needed a check and none passed on the final source.
+    pub unverified: Option<String>,
 }
 
 impl FinishService {
@@ -208,6 +211,7 @@ impl FinishService {
             sequence: 0,
             activities: Vec::new(),
             notification: None,
+            unverified: None,
         }
     }
 
@@ -288,6 +292,15 @@ impl FinishService {
             observed_passing_test,
             unsettled,
         );
+        self.unverified = unavailable.then(|| {
+            let missing: Vec<&str> = required
+                .iter()
+                .zip(&obligations)
+                .filter(|(_, (_, passed))| !passed)
+                .map(|(requirement, _)| requirement.id.as_str())
+                .collect();
+            unverified_reason(&validations, &missing, unsettled)
+        });
         let validation_task = task_ids.unwrap_or_default().into_iter().find(|task| {
             has_passing_validation(&validations, &changed, std::slice::from_ref(task))
         });
@@ -750,6 +763,42 @@ fn select_validation_task<'a>(tasks: &[&'a Task], paths: &[String]) -> Option<&'
     scored.first().map(|(task, _)| *task)
 }
 
+/// Why an accepted finish is not verified, for whoever acts on the work
+/// (the person, an orchestrator): no check passed on the final source,
+/// which required checks have no passing run, which checks could not run.
+fn unverified_reason(validations: &[Json], missing: &[&str], unsettled: bool) -> String {
+    let mut parts = vec![if unsettled {
+        "Project files changed while the final checks ran, twice in a row, so no check covers the final source."
+            .to_string()
+    } else {
+        "No project check passed on the final source.".to_string()
+    }];
+    if !missing.is_empty() {
+        parts.push(format!(
+            "Required checks without a passing run: {}.",
+            missing.join(", ")
+        ));
+    }
+    let mut blocked: Vec<&str> = Vec::new();
+    for validation in validations {
+        if text(validation, "category") == Some("environment")
+            && text(validation, "terminal") == Some("failed")
+            && CHECK_KINDS.contains(&text(validation, "taskKind").unwrap_or(""))
+            && let Some(task) = text(validation, "taskId").or(text(validation, "command"))
+            && !blocked.contains(&task)
+        {
+            blocked.push(task);
+        }
+    }
+    if !blocked.is_empty() {
+        parts.push(format!(
+            "Could not run (the environment, not the code): {}.",
+            blocked.join(", ")
+        ));
+    }
+    parts.join(" ")
+}
+
 fn completion_decision(
     revision: &str,
     verified: bool,
@@ -951,6 +1000,13 @@ pub fn execute_finish(
             "status" => "ok",
             "data" => obj! {}
                 .with_opt("notification", service.notification.clone())
+                .with_opt(
+                    "unverified",
+                    service
+                        .unverified
+                        .as_deref()
+                        .map(|reason| obj! { "reason" => reason }),
+                )
                 .with("summary", summary)
                 .with("validationActivities", Json::Arr(service.activities.clone())),
         },
@@ -990,5 +1046,35 @@ fn finish_images_schema() -> crate::validate::Schema {
             .map(|(_, schema, _)| schema)
             .expect("images"),
         _ => unreachable!("finish_task_schema is an object"),
+    }
+}
+
+#[cfg(test)]
+mod unverified_tests {
+    use super::unverified_reason;
+    use crate::json::Json;
+    use crate::obj;
+
+    #[test]
+    fn says_which_required_checks_have_no_passing_run_and_which_could_not_run() {
+        let blocked = |task: &str, kind: &str| {
+            obj! { "category" => "environment", "status" => "failed", "terminal" => "failed", "taskId" => task, "taskKind" => kind }
+        };
+        let validations: Vec<Json> = vec![
+            blocked("typecheck", "typecheck"),
+            blocked("typecheck", "typecheck"),
+            blocked("test", "test"),
+            // Not a check: says nothing about the work.
+            blocked("dev", "dev"),
+        ];
+        assert_eq!(
+            unverified_reason(&validations, &["test"], false),
+            "No project check passed on the final source. Required checks without a passing run: test. Could not run (the environment, not the code): typecheck, test."
+        );
+        assert_eq!(
+            unverified_reason(&[], &[], false),
+            "No project check passed on the final source."
+        );
+        assert!(unverified_reason(&[], &[], true).starts_with("Project files changed while"));
     }
 }
