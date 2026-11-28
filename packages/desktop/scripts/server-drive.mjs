@@ -10,6 +10,11 @@
 //
 // With --local the app runs everything itself, as without a server: the
 // same story starts and reaches review, with the app open throughout.
+// With --ssh <host> [--ssh-config file] the server is the one installed on
+// that Linux computer (install-server.mjs): the project, the model and the
+// agent are there, the app reaches them through SSH, and quitting the app
+// cuts its SSH session. Use a throwaway server: the drive starts it again
+// with its data (API, sessions, stories' ledger) wiped.
 //
 // The server is out/server/blame-server.mjs with its own socket and data;
 // nothing reaches a real runtime VM or the app's own data.
@@ -47,6 +52,15 @@ function decide(body) {
   const tools = (body.tools ?? []).map((tool) => tool.name);
   if (tools.includes("finish_task"))
     return { agent: true, wait: agentThinkingMs, tool: "finish_task", input: { summary: finalReply } };
+  // A project's code practices, analysed once before its first story.
+  if (tools.includes("submit_project_code_practices")) {
+    const practice = { detected: true, comment: "The project's samples follow it." };
+    return {
+      wait: 100,
+      tool: "submit_project_code_practices",
+      input: { projectState: "starter", practices: { coding_style: practice, unit_tests: practice, layered_architecture: practice, commit_message_convention: practice } },
+    };
+  }
   return { wait: 100, pieces: ["Slow story"] };
 }
 
@@ -105,6 +119,7 @@ async function startModel() {
 async function drive() {
   const options = parseOptions(process.argv.slice(2));
   if (options.local) return driveLocal(options);
+  if (options.ssh) return driveSsh(options);
   const { BlameServerClient } = await import("../src/server/server-client.ts");
   // A short path: a Unix socket's is limited to about a hundred bytes.
   const scratch = await mkdtemp("/tmp/bsd-");
@@ -246,17 +261,153 @@ async function driveLocal(options) {
   }
 }
 
-function launch({ scratch, model, socket, debugPort, relaunch }) {
+// The model on the server's computer, where the agent calls it: it says
+// when the agent asks and when it answered, as lines on SSH's stdout, and
+// stops when SSH closes.
+const remoteModel = `import { createServer } from "node:http";
+${userText.toString()}
+${decide.toString().replace("agentThinkingMs", String(agentThinkingMs)).replace("finalReply", JSON.stringify(finalReply))}
+${sseOf.toString()}
+const server = createServer(async (request, response) => {
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  let body = {};
+  try { body = JSON.parse(Buffer.concat(chunks).toString() || "{}"); } catch {}
+  const plan = decide(body);
+  if (plan.agent) console.log("MOCK_AGENT_ASKED");
+  await new Promise((done) => setTimeout(done, plan.wait));
+  response.writeHead(200, { "content-type": "text/event-stream" });
+  response.end(sseOf(plan));
+  if (plan.agent) console.log("MOCK_AGENT_ANSWERED");
+});
+server.listen(0, "127.0.0.1", () => console.log("MOCK_READY " + server.address().port));
+process.stdin.resume();
+process.stdin.on("end", () => process.exit(0));
+`;
+
+async function driveSsh(options) {
+  const { BlameServerClient } = await import("../src/server/server-client.ts");
+  const { sshDial } = await import("../src/server/server-dial.ts");
+  const target = { host: options.ssh, config: options.sshConfig };
+  const sshArgs = [...(target.config ? ["-F", target.config] : []), "-o", "BatchMode=yes", "-T", target.host];
+  const remote = (command, input) =>
+    new Promise((done, fail) => {
+      const child = spawn("ssh", [...sshArgs, command], { stdio: ["pipe", "pipe", "pipe"] });
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (data) => (out += data));
+      child.stderr.on("data", (data) => (err += data));
+      child.stdin.end(input ?? "");
+      child.once("exit", (code) => (code === 0 ? done(out.trim()) : fail(new Error(`${command}: ${err || out}`))));
+    });
+  const scratch = await mkdtemp("/tmp/bsd-");
+  await mkdir(options.out, { recursive: true });
+  const checks = [];
+  const check = (what, ok, detail = "") => {
+    checks.push({ what, ok });
+    console.log(`${ok ? "PASS" : "FAIL"} ${what}${detail ? `: ${detail}` : ""}`);
+    if (!ok) process.exitCode = 1;
+  };
+  // A test server, started again with no data.
+  await remote("systemctl --user stop blame-server && rm -rf ~/.local/share/blame-server/api ~/.local/share/blame-server/engine ~/.local/share/blame-server/*.json && systemctl --user start blame-server");
+  const home = await remote("echo $HOME");
+  const project = `${home}/blame-drive/project`;
+  // Commits are signed with the server's own Git identity.
+  await remote("git config --global user.name >/dev/null || git config --global user.name 'Blame Drive'; git config --global user.email >/dev/null || git config --global user.email drive@example.invalid");
+  await remote(`rm -rf ~/blame-drive && mkdir -p ${project}/src && cd ${project} && printf '%s\n' '{"name":"project","version":"1.0.0","type":"module"}' > package.json && echo 'export const shop = "Shop"' > src/index.js && git init -q -b main && git -c user.name=Demo -c user.email=demo@example.com add -A && git -c user.name=Demo -c user.email=demo@example.com commit -q -m "Initial commit"`);
+  await remote("cat > ~/blame-drive/model.mjs", remoteModel);
+  const model = spawn("ssh", [...sshArgs, "exec node ~/blame-drive/model.mjs"], { stdio: ["pipe", "pipe", "pipe"] });
+  const modelEvents = [];
+  let modelPort;
+  model.stdout.on("data", (data) => {
+    for (const line of String(data).split("\n").filter(Boolean)) {
+      if (line.startsWith("MOCK_READY ")) modelPort = Number(line.slice(11));
+      else modelEvents.push({ line, at: Date.now() });
+    }
+  });
+  const status = (input) =>
+    probe.request("engine.call", { method: "status", input: { sessions: [input] } });
+  let probe;
+  let app;
+  try {
+    await until(() => Boolean(modelPort), 30_000, "the model on the server");
+    probe = new BlameServerClient({
+      dial: sshDial({ host: target.host, configFile: target.config, controlPath: "/tmp/bssh-drive-%C" }),
+      client: { name: "server drive", version: "1" },
+      callWaitMs: 15_000,
+    }).start();
+    const server = await probe.request("server.status");
+    check("the Blame server answers through SSH", Boolean(server.version), `${server.version}, pid ${server.pid}`);
+    const debugPort = 9300 + Math.floor(Math.random() * 400);
+    app = launch({ scratch, model: { port: modelPort }, ssh: target, project, debugPort, relaunch: false });
+    await until(() => app.output().includes("SERVER_DRIVE_READY"), 120_000, "the app to open the project on the server");
+    let cdp = await connect(debugPort);
+    const session = await cdp.evaluate("window.blame.localApi.session()");
+    const own = await probe.request("server.localApi");
+    check("the app uses the server's own API, through an SSH forward", session.token === own.token && session.url !== own.url, `${session.url} → ${own.url}`);
+    const story = await startStory(cdp, options, check);
+    await until(() => modelEvents.some((event) => event.line === "MOCK_AGENT_ASKED"), 60_000, "the agent's model request on the server");
+    check("the story's agent asks its model on the server", true);
+    await cdp.shot(options.out, "ssh-01-story-running");
+    const quitAt = Date.now();
+    await app.quit();
+    check("the app quit, its SSH session with it, while the agent waited", !modelEvents.some((event) => event.line === "MOCK_AGENT_ANSWERED"), `${((Date.now() - quitAt) / 1000).toFixed(1)} s to quit`);
+    const running = await probe.request("engine.call", { method: "running", input: undefined });
+    check("the turn still runs on the server, with no app attached", running.includes(story.engineSessionId), JSON.stringify(running));
+    await until(async () => !(await probe.request("engine.call", { method: "running", input: undefined })).includes(story.engineSessionId), 90_000, "the turn to end on the server");
+    const answered = modelEvents.find((event) => event.line === "MOCK_AGENT_ANSWERED");
+    check("the model answered while the app was closed", Boolean(answered) && answered.at > quitAt, answered ? `${((answered.at - quitAt) / 1000).toFixed(1)} s after the quit` : "never");
+    const [ended] = await status(story.engineSessionId);
+    check("the turn ended on the server with the agent's finish_task", ended?.lastReply === finalReply && ended?.lastOutcome?.status === "completed", JSON.stringify({ lastOutcome: ended?.lastOutcome, turns: ended?.turns }));
+
+    app = launch({ scratch, model: { port: modelPort }, ssh: target, project, debugPort: debugPort + 1, relaunch: true });
+    await until(() => app.output().includes("SERVER_DRIVE_READY"), 120_000, "the app to open the project again");
+    cdp = await connect(debugPort + 1);
+    await until(async () => (await storyOf(cdp, story))?.status === "in-review", 150_000, "the story in review after the app came back").catch(() => undefined);
+    const settled = await storyOf(cdp, story);
+    check("the app, started again, finds the story in review", settled?.status === "in-review" && !settled.agentStatus, JSON.stringify({ status: settled?.status, agentStatus: settled?.agentStatus }));
+    const files = await cdp.evaluate(`window.blame.workspace.listDirectory({ root: ${JSON.stringify(project)} })`).catch((error) => String(error));
+    check("the app lists the project's files on the server", JSON.stringify(files).includes("package.json"), JSON.stringify(files).slice(0, 120));
+    await dismissPreviewSetup(cdp);
+    await delay(1500);
+    await cdp.shot(options.out, "ssh-02-in-review-after-reopen");
+    const log = await remote("cat ~/.local/share/blame-server/server.log");
+    check("the server saw the app leave and come back", (log.match(/client attached: Blame desktop/g) ?? []).length >= 2 && log.includes("client detached: Blame desktop"));
+  } catch (error) {
+    console.error(app?.output().slice(-6000));
+    console.error(error);
+    process.exitCode = 1;
+  } finally {
+    probe?.close();
+    await app?.quit().catch(() => undefined);
+    model.stdin.end();
+    model.kill();
+    await remote("rm -rf ~/blame-drive").catch(() => undefined);
+    console.log(`checks: ${checks.filter((item) => item.ok).length}/${checks.length}`);
+    if (process.exitCode) console.log(`scratch kept at ${scratch}`);
+    else await rm(scratch, { force: true, recursive: true });
+    process.exit(process.exitCode ?? 0);
+  }
+}
+
+function launch({ scratch, model, socket, ssh, project, debugPort, relaunch }) {
   const electron = createRequire(import.meta.url)("electron");
   const environment = { ...process.env };
   delete environment.ELECTRON_RUN_AS_NODE;
   delete environment.ELECTRON_RENDERER_URL;
   delete environment.BLAME_RUNTIME_BIN_DIR;
   delete environment.BLAME_SERVER_SOCKET;
+  delete environment.BLAME_SERVER_SSH;
   Object.assign(environment, {
     ...(socket ? { BLAME_SERVER_SOCKET: socket } : {}),
+    ...(ssh
+      ? {
+          BLAME_SERVER_SSH: ssh.host,
+          ...(ssh.config ? { BLAME_SERVER_SSH_CONFIG: ssh.config } : {}),
+        }
+      : {}),
     SERVER_DRIVE_MODEL_URL: `http://server-mock.localhost:${model.port}`,
-    SERVER_DRIVE_PROJECT: join(scratch, "project"),
+    SERVER_DRIVE_PROJECT: project ?? join(scratch, "project"),
     SERVER_DRIVE_PORT: String(debugPort),
     SERVER_DRIVE_RELAUNCH: relaunch ? "1" : "",
     LIMA_HOME: join(scratch, "lima"),
@@ -270,8 +421,11 @@ function launch({ scratch, model, socket, debugPort, relaunch }) {
     output: () => output,
     quit: async () => {
       if (child.exitCode !== null) return;
+      const startedAt = Date.now();
       child.kill("SIGTERM");
       await Promise.race([exited, delay(20_000).then(() => child.kill("SIGKILL"))]);
+      // A slow quit says what the app was doing.
+      if (Date.now() - startedAt > 10_000) console.error(`slow quit:\n${output.slice(-3000)}`);
     },
   };
 }
@@ -325,11 +479,13 @@ async function dismissPreviewSetup(cdp) {
 }
 
 function parseOptions(argv) {
-  const options = { keep: false, local: false, out: resolve("server-shots") };
+  const options = { keep: false, local: false, ssh: undefined, sshConfig: undefined, out: resolve("server-shots") };
   for (let index = 0; index < argv.length; index += 1) {
     if (argv[index] === "--out") options.out = resolve(argv[++index]);
     else if (argv[index] === "--keep") options.keep = true;
     else if (argv[index] === "--local") options.local = true;
+    else if (argv[index] === "--ssh") options.ssh = argv[++index];
+    else if (argv[index] === "--ssh-config") options.sshConfig = resolve(argv[++index]);
   }
   return options;
 }
