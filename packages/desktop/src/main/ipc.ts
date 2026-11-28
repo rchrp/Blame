@@ -53,10 +53,8 @@ import { registerPreviewSurfacesIpc } from "./ipc/preview-surfaces-ipc";
 import { configurePreviewVariables } from "./preview-environment/variables-store";
 import { registerPreviewEnvironmentIpcHandlers } from "./ipc/preview-environment-ipc";
 import { registerRuntimeIpcHandlers } from "./ipc/runtime-ipc";
-import {
-  localPreviewBridgeGrant,
-  registerWorkspaceIpcHandlers,
-} from "./workspace-ipc";
+import { registerWorkspaceIpcHandlers } from "./workspace-ipc";
+import { localPreviewBridgeGrant } from "./workspace-service";
 
 export type DesktopIpcOptions = {
   mainWindow(): BrowserWindow | undefined;

@@ -19,7 +19,7 @@ export type {
 import {
   controlProjectPreview,
   projectPreviewLifecycleState,
-} from "../workspace-ipc.ts";
+} from "../workspace-service.ts";
 import type { PreviewService } from "./preview-service.ts";
 import { ensureLocalPreviewAwake } from "./local/local-preview-hibernation.ts";
 import { resolveWorkspacePath as resolveRuntimePath } from "../workspace-runtime.ts";

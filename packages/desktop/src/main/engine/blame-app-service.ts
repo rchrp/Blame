@@ -114,7 +114,7 @@ async function restartPreview(request: Record<string, unknown>) {
   if (!worktree) throw new Error("The preview is unknown.");
   if (request.workspaceMode && request.workspaceMode !== "local-container")
     throw new Error("Only a local preview restarts from here.");
-  const { controlProjectPreview } = await import("../workspace-ipc.ts");
+  const { controlProjectPreview } = await import("../workspace-service.ts");
   await controlProjectPreview({ action: "restart", worktree });
   return { restarted: true };
 }

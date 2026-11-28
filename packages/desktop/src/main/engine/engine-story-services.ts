@@ -19,14 +19,13 @@ import { deviceRuntime } from "../preview-devices/device-runtime.ts";
 import { prepareSessionGithubAccess } from "../ipc/agent-github-access-ipc.ts";
 import { requestDevelopmentServing } from "../preview-runtime/local/local-preview-serving.ts";
 import type { PreviewService } from "../preview-runtime/preview-service.ts";
+import { createStoryWorktree, storyWorktreeHere } from "../story-worktrees.ts";
+import { readStoryWorkspaceFile } from "../workspace-files.ts";
 import {
   checkWorkspaceHostDependencies,
-  createStoryWorktree,
-  readStoryWorkspaceFile,
   removeStoryWorktree,
   stopStoryProjectSetup,
-  storyWorktreeHere,
-} from "../workspace-ipc.ts";
+} from "../workspace-service.ts";
 
 type StoryServiceName =
   | "createStoryWorktree"

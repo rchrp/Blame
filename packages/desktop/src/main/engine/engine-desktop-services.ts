@@ -155,7 +155,7 @@ async function refreshPreviewDependencies(
       await previews.syncBarrier(worktree);
     } else {
       const { refreshProjectPreviewDependencies } =
-        await import("../workspace-ipc.ts");
+        await import("../workspace-service.ts");
       const local = await refreshProjectPreviewDependencies(worktree);
       if (local.status === "not_running") return local;
     }
@@ -233,7 +233,7 @@ async function applyPreviewInitialization(input: unknown) {
   if (request.workspaceMode === "cloud-mirror")
     return { status: "unavailable" as const };
   const { applyProjectPreviewInitialization } =
-    await import("../workspace-ipc.ts");
+    await import("../workspace-service.ts");
   await applyProjectPreviewInitialization({
     databaseMode: request.databaseMode,
     previewManifest: request.previewManifest,
