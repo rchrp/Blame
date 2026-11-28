@@ -368,6 +368,11 @@ async function driveSsh(options) {
     check("the app, started again, finds the story in review", settled?.status === "in-review" && !settled.agentStatus, JSON.stringify({ status: settled?.status, agentStatus: settled?.agentStatus }));
     const files = await cdp.evaluate(`window.blame.workspace.listDirectory({ root: ${JSON.stringify(project)} })`).catch((error) => String(error));
     check("the app lists the project's files on the server", JSON.stringify(files).includes("package.json"), JSON.stringify(files).slice(0, 120));
+    // What a path on the server means nothing for here: refused, not opened on this computer.
+    const terminal = await cdp.evaluate(`window.blame.terminal.start({ cwd: ${JSON.stringify(project)} }).then(() => "started", (error) => String(error))`);
+    check("a terminal is refused rather than opened on this computer", terminal.includes("not available yet"), terminal);
+    const opened = await cdp.evaluate(`window.blame.openPath(${JSON.stringify(project)})`);
+    check("opening the project in Finder is refused", String(opened).includes("Blame server"), opened);
     await dismissPreviewSetup(cdp);
     await delay(1500);
     await cdp.shot(options.out, "ssh-02-in-review-after-reopen");

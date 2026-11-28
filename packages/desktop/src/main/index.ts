@@ -49,7 +49,7 @@ import {
   shutdownWorkspaceProcesses,
 } from "./workspace-server";
 import { setupPath } from "./host-tool-path";
-import { closeBlameServerLink } from "./blame-server-link";
+import { blameServerRemote, closeBlameServerLink } from "./blame-server-link";
 import { workspaceOnServer } from "./workspace-client";
 import { stopRuntimeInBackground } from "./runtime-manager";
 import { stopAllDevices } from "./preview-devices/device-registry";
@@ -610,6 +610,8 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle("shell:open-path", (_event, path: string) => {
+    if (blameServerRemote())
+      return "This worktree is on the Blame server. Open it from Blame's Files view.";
     if (
       process.platform === "darwin" &&
       runtimeVmInternalPath(path, "darwin")

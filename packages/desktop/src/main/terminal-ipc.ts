@@ -2,6 +2,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { BrowserWindow, ipcMain } from "electron";
 import { spawn as spawnPty, type IPty } from "node-pty";
+import { blameServerRemote } from "./blame-server-link.ts";
 import { pathExists, spawnRuntime } from "./workspace-runtime.ts";
 import { terminalDirectory, terminalShell } from "./terminal-shell.ts";
 
@@ -40,6 +41,12 @@ export function registerTerminalIpcHandlers() {
 }
 
 async function startTerminal(cwd: string) {
+  // A worktree on another computer: its path means nothing here, or the same
+  // path in this computer's runtime VM.
+  if (blameServerRemote())
+    throw new Error(
+      "Terminals are not available yet for a project on a Blame server.",
+    );
   const directory = terminalDirectory(cwd);
   if (!(await pathExists(directory)))
     throw new Error("Terminal directory does not exist");
