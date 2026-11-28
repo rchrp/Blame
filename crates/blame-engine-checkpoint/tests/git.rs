@@ -321,6 +321,38 @@ async fn restoring_twice_gives_the_same_result() {
     assert_eq!(once, before);
 }
 
+/// Git trusts an index entry's stat data only for a file whose mtime is older
+/// than the index file's: a file changed in the second the index was written
+/// is compared by content ("racy git"). The private indexes start as copies
+/// of the user's and must keep its timestamp, or that check is lost.
+#[tokio::test]
+async fn an_edit_in_the_second_the_index_was_written_is_seen() {
+    let tmp = Tmp::new();
+    let root = repo(&tmp);
+    let c = checkpointer(&tmp);
+    let committed = snapshot(&c, &root, "s1").await;
+    // Only the size and the mtime's seconds are compared. The edit below, its
+    // mtime set back, then leaves the stat data as they were, as any edit
+    // within the second does for a git built without sub-second timestamps
+    // (the ctime cannot be set back): no waiting for the clock.
+    git(&root, &["config", "core.checkStat", "minimal"]);
+    let second = std::time::SystemTime::now() - std::time::Duration::from_secs(10);
+    let index = root.join(".git").join("index");
+    set_mtime(&root.join("a.txt"), second);
+    git(&root, &["add", "a.txt"]);
+    // The user's index was written in the second a.txt last changed, and
+    // a.txt changes again within that second, keeping its size.
+    set_mtime(&index, second);
+    write(&root, "a.txt", "..");
+    set_mtime(&root.join("a.txt"), second);
+
+    let edited = snapshot(&c, &root, "s2").await;
+    let blob = format!("{edited}:a.txt");
+    assert_eq!(git(&root, &["cat-file", "-p", &blob]), "..");
+    c.restore(&root, &committed).await.unwrap();
+    assert_eq!(read(&root, "a.txt"), "a\n");
+}
+
 #[tokio::test]
 async fn an_interrupted_restore_is_finished_by_running_it_again() {
     let tmp = Tmp::new();
