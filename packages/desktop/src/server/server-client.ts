@@ -4,6 +4,7 @@
 // while it is reconnecting waits a little for the server, then fails.
 
 import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 import {
   ServerCallError,
   ServerPeer,
@@ -138,8 +139,13 @@ export class BlameServerClient {
           resolve(peer);
         },
       });
-      // Closed before its welcome: the reason is the transport's.
-      void peer.closed.then(() => {
+      // Closed before its welcome: the reason is the transport's, once it
+      // has told it (a little later at most).
+      void peer.closed.then(async () => {
+        await Promise.race([
+          link.gone,
+          delay(2_000, undefined, { ref: false }),
+        ]);
         if (this.peer !== peer) fail(new Error(link.why()));
       });
       link.opened.then(

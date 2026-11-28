@@ -17,6 +17,11 @@ export type ServerLink = {
   opened: Promise<void>;
   /** Why the link ended, in the transport's words (ssh's stderr). */
   why(): string;
+  /**
+   * Settles once the transport is gone and its reason told: ssh's stderr
+   * may come after its output closed.
+   */
+  gone: Promise<void>;
 };
 
 export type ServerDial = () => ServerLink;
@@ -33,6 +38,7 @@ export function socketDial(path: string): ServerDial {
         socket.once("error", reject);
       }),
       why: () => reason || "The Blame server's socket closed.",
+      gone: new Promise((resolve) => socket.once("close", () => resolve())),
     };
   };
 }
@@ -90,7 +96,12 @@ export function sshDial(target: SshTarget): ServerDial {
       readable: child.stdout!,
       writable: child.stdin!,
     });
-    child.once("exit", () => stream.destroy());
+    // Once ssh is gone with all it said read (its output and its reason).
+    const gone = new Promise<void>((resolve) => {
+      child.once("close", () => resolve());
+      child.once("error", () => resolve());
+    });
+    child.once("close", () => stream.destroy());
     // The link closed: ssh goes too, with the forwards it carries (a browser
     // may hold one of them open, and ssh would wait for it).
     stream.once("close", () => {
@@ -105,6 +116,7 @@ export function sshDial(target: SshTarget): ServerDial {
       why: () =>
         stderr.trim().split("\n").at(-1) ||
         "The SSH connection to the Blame server closed.",
+      gone,
     };
   };
 }
