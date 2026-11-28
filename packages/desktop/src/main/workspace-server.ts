@@ -6,13 +6,30 @@
 // (`setServerLogger`, `setClientEventSink`). `scripts/check-server-imports.mjs`
 // fails the build when anything this module loads imports Electron.
 
-// Where its log lines and its clients' events go.
-export { setServerLogger, type ServerLogger } from "./server-log.ts";
-export {
+import {
   sendToClients,
   setClientEventSink,
   type ClientEventSink,
 } from "./server-events.ts";
+import { onLocalPreviewChange } from "./preview-runtime/local/local-preview-changes.ts";
+import { startIdlePreviewSuspension } from "./workspace-service.ts";
+
+// Where its log lines and its clients' events go.
+export { setServerLogger, type ServerLogger } from "./server-log.ts";
+export { sendToClients, setClientEventSink, type ClientEventSink };
+
+/**
+ * Starts what the server does on its own: its events go to `sink`, idle
+ * previews hibernate and then stop, and every client hears when a
+ * preview's state changes. Once per process.
+ */
+export function startWorkspaceServer(sink: ClientEventSink) {
+  setClientEventSink(sink);
+  startIdlePreviewSuspension();
+  onLocalPreviewChange((worktree) =>
+    sendToClients("workspace:project-preview-runtime-changed", { worktree }),
+  );
+}
 
 // A workspace's files and its Git, in the runtime VM included.
 export type { WorkspaceMode } from "./workspace-mode.ts";

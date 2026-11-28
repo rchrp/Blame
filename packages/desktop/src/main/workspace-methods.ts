@@ -1,0 +1,267 @@
+// The workspace server's methods, by name: the windows' channels
+// (`workspace:…`), and what the rest of the app asks (`workspace.…`). The
+// app's windows call them through workspace-ipc.ts, the main process
+// through workspace-client.ts; a Blame server serves the same table to the
+// clients attached to it, so a method behaves the same in both.
+
+import {
+  applyProjectPreviewInitialization,
+  ensureLocalPreviewAwake,
+  listLocalPreviewServices,
+  resolveRuntimePath,
+  runtimeBackground,
+  runtimeBackgroundWhen,
+  setupEnvironment,
+  checkWorkspaceHostDependencies,
+  collectProjectInitializationDiagnostics,
+  controlProjectPreview,
+  createWorktree,
+  ensureProjectPreviewUrl,
+  ensureWorkspaceGitRepository,
+  finishNewProject,
+  gitAbortConflict,
+  gitAcceptConflictFile,
+  gitBranches,
+  gitCommit,
+  gitCommitCount,
+  gitCommitDiff,
+  gitConflictFile,
+  gitContinueConflict,
+  gitDeleteFiles,
+  gitDiff,
+  gitDiffBetween,
+  gitDiffFrom,
+  gitDiffStats,
+  gitFileDiff,
+  gitLog,
+  gitPublishBranch,
+  gitPush,
+  gitRepositoryFingerprint,
+  gitResolveConflictFile,
+  gitRollbackFiles,
+  gitSnapshot,
+  gitStageFiles,
+  gitStatus,
+  gitTrackRemoteBranch,
+  gitUnstageFiles,
+  listDirectory,
+  listGitDirectory,
+  localPreviewBridgeGrant,
+  localPreviewService,
+  pathExists,
+  prepareNewProject,
+  prepareProjectPreview,
+  projectPreviewLifecycleState,
+  projectPreviewRuntimeState,
+  projectRuntimeHealthy,
+  readGitFile,
+  readProjectServiceLogs,
+  readWorkspaceFile,
+  removeWorktree,
+  resolveProjectPreviewUrl,
+  runProjectSetup,
+  schedulePreviewCleanup,
+  searchWorkspaceFiles,
+  startProjectServiceLogs,
+  stopProjectServiceLogs,
+  stopProjectSetup,
+  type ApplyProjectPreviewInitializationInput,
+  type CheckHostDependenciesInput,
+  type CollectProjectInitializationDiagnosticsInput,
+  type ControlProjectPreviewInput,
+  type CreateWorktreeInput,
+  type EnsureProjectPreviewUrlInput,
+  type FinishNewProjectInput,
+  type GitAcceptConflictFileInput,
+  type GitCommitDiffInput,
+  type GitCommitInput,
+  type GitConflictFileInput,
+  type GitDiffFromInput,
+  type GitDiffInput,
+  type GitDirectoryInput,
+  type GitFileInput,
+  type GitFilesInput,
+  type GitLogInput,
+  type GitPathInput,
+  type GitPublishBranchInput,
+  type GitResolveConflictFileInput,
+  type GitSnapshotInput,
+  type GitTrackBranchInput,
+  type PrepareNewProjectInput,
+  type PrepareProjectPreviewInput,
+  type ProjectServiceLogsInput,
+  type RemoveWorktreeInput,
+  type ResolveProjectPreviewUrlInput,
+  type RunProjectSetupInput,
+  type StopProjectSetupInput,
+  type WorkspaceMode,
+  type WorkspacePathInput,
+  type WorkspaceSearchInput,
+} from "./workspace-server.ts";
+
+type GitRead<T> = T & { background?: boolean };
+
+export const workspaceMethods = {
+  "workspace:path-exists": (input: { path: string }) => pathExists(input.path),
+  "workspace:list-directory": (input: WorkspacePathInput) =>
+    listDirectory(input),
+  "workspace:read-file": (input: WorkspacePathInput) =>
+    readWorkspaceFile(input),
+  "workspace:search-files": (input: WorkspaceSearchInput) =>
+    searchWorkspaceFiles(input),
+  // The board's polls send `background`: they leave a stopped runtime stopped.
+  "workspace:git-diff": (input: GitRead<{ root: string }>) =>
+    runtimeBackgroundWhen(input, () => gitDiff(input.root)),
+  "workspace:git-diff-stats": (input: {
+    from?: string;
+    root: string;
+    to?: string;
+  }) => gitDiffStats(input),
+  "workspace:git-diff-between": (input: GitDiffInput) => gitDiffBetween(input),
+  "workspace:git-diff-from": (input: GitRead<GitDiffFromInput>) =>
+    runtimeBackgroundWhen(input, () => gitDiffFrom(input)),
+  "workspace:git-snapshot": (input: GitSnapshotInput) => gitSnapshot(input),
+  "workspace:git-status": (input: { root: string }) => gitStatus(input.root),
+  "workspace:git-commit-count": (input: { root: string }) =>
+    gitCommitCount(input.root),
+  "workspace:git-log": (input: GitRead<GitLogInput>) =>
+    runtimeBackgroundWhen(input, () => gitLog(input)),
+  "workspace:git-file-diff": (input: GitPathInput) => gitFileDiff(input),
+  "workspace:git-commit-diff": (input: GitCommitDiffInput) =>
+    gitCommitDiff(input),
+  "workspace:git-conflict-file": (input: GitConflictFileInput) =>
+    gitConflictFile(input),
+  "workspace:git-accept-conflict-file": (input: GitAcceptConflictFileInput) =>
+    gitAcceptConflictFile(input),
+  "workspace:git-resolve-conflict-file": (input: GitResolveConflictFileInput) =>
+    gitResolveConflictFile(input),
+  "workspace:git-abort-conflict": (input: { root: string }) =>
+    gitAbortConflict(input.root),
+  "workspace:git-continue-conflict": (input: { root: string }) =>
+    gitContinueConflict(input.root),
+  "workspace:git-stage-files": (input: GitFilesInput) => gitStageFiles(input),
+  "workspace:git-unstage-files": (input: GitFilesInput) =>
+    gitUnstageFiles(input),
+  "workspace:git-rollback-files": (input: GitFilesInput) =>
+    gitRollbackFiles(input),
+  "workspace:git-delete-files": (input: GitFilesInput) => gitDeleteFiles(input),
+  "workspace:git-commit": (input: GitCommitInput) => gitCommit(input),
+  "workspace:git-push": (input: { root: string }) => gitPush(input.root),
+  "workspace:git-branches": (input: { root: string }) =>
+    gitBranches(input.root),
+  "workspace:git-track-branch": (input: GitTrackBranchInput) =>
+    gitTrackRemoteBranch(input),
+  "workspace:git-publish-branch": (input: GitPublishBranchInput) =>
+    gitPublishBranch(input),
+  "workspace:list-git-directory": (input: GitDirectoryInput) =>
+    listGitDirectory(input),
+  "workspace:read-git-file": (input: GitFileInput) => readGitFile(input),
+  "workspace:git-repository-fingerprint": (input: { root: string }) =>
+    gitRepositoryFingerprint(input.root),
+  "workspace:ensure-git-repository": (input: { root: string }) =>
+    ensureWorkspaceGitRepository(input.root),
+  "workspace:prepare-new-project": (input: PrepareNewProjectInput) =>
+    prepareNewProject(input),
+  "workspace:finish-new-project": (input: FinishNewProjectInput) =>
+    finishNewProject(input),
+  "workspace:create-worktree": (input: CreateWorktreeInput) =>
+    createWorktree(input),
+  "workspace:prepare-project-preview": (input: PrepareProjectPreviewInput) =>
+    prepareProjectPreview(input),
+  "workspace:run-project-setup": (input: RunProjectSetupInput) =>
+    runProjectSetup(input),
+  "workspace:collect-project-initialization-diagnostics": async (
+    input: CollectProjectInitializationDiagnosticsInput,
+  ) =>
+    collectProjectInitializationDiagnostics(
+      input,
+      await setupEnvironment(resolveRuntimePath(input.worktree)),
+    ),
+  "workspace:check-host-dependencies": (input: CheckHostDependenciesInput) =>
+    checkWorkspaceHostDependencies(input),
+  "workspace:stop-project-setup": (input: StopProjectSetupInput) =>
+    stopProjectSetup(input),
+  "workspace:remove-worktree": (input: RemoveWorktreeInput) =>
+    removeWorktree(input),
+  "workspace:resolve-project-preview-url": (
+    input: ResolveProjectPreviewUrlInput,
+  ) => resolveProjectPreviewUrl(input),
+  "workspace:ensure-project-preview-url": (
+    input: EnsureProjectPreviewUrlInput,
+  ) => runtimeBackground(() => ensureProjectPreviewUrl(input)),
+  "workspace:project-runtime-healthy": (input: ResolveProjectPreviewUrlInput) =>
+    projectRuntimeHealthy(input.worktree),
+  // The app reads the state while the preview is open and on screen: that
+  // is use, and wakes it (and the runtime) if it sleeps.
+  "workspace:project-preview-runtime-state": (input: {
+    worktree: string;
+    workspaceMode?: WorkspaceMode;
+    visible?: boolean;
+  }) => {
+    const read = () =>
+      projectPreviewRuntimeState(input.worktree, input.workspaceMode);
+    if (!input.visible) return runtimeBackground(read);
+    void ensureLocalPreviewAwake(input.worktree, "the app showing it").catch(
+      () => undefined,
+    );
+    return read();
+  },
+  "workspace:control-project-preview": (input: ControlProjectPreviewInput) =>
+    localPreviewService.control(input),
+  "workspace:apply-project-preview-initialization": (
+    input: ApplyProjectPreviewInitializationInput,
+  ) => applyProjectPreviewInitialization(input),
+  "workspace:list-project-services": (input: { worktree: string }) =>
+    listLocalPreviewServices(resolveRuntimePath(input.worktree)),
+  "workspace:start-project-service-logs": (input: ProjectServiceLogsInput) =>
+    startProjectServiceLogs(input),
+  "workspace:stop-project-service-logs": (input: { streamId: string }) =>
+    stopProjectServiceLogs(input.streamId),
+  // What the rest of the app asks: the agent's preview tools, the preview
+  // browser's grant, the runtime settings, the self-repair tools.
+  "workspace.controlProjectPreview": (input: ControlProjectPreviewInput) =>
+    controlProjectPreview(input),
+  "workspace.projectPreviewLifecycleState": (input: { worktree: string }) =>
+    projectPreviewLifecycleState(input.worktree),
+  "workspace.localPreviewBridgeGrant": (input: { worktree: string }) =>
+    localPreviewBridgeGrant(input.worktree),
+  "workspace.readProjectServiceLogs": (
+    input: Parameters<typeof readProjectServiceLogs>[0],
+  ) => readProjectServiceLogs(input),
+  "workspace.schedulePreviewCleanup": () => schedulePreviewCleanup(),
+};
+
+export type WorkspaceMethods = typeof workspaceMethods;
+export type WorkspaceMethod = keyof WorkspaceMethods;
+export type WorkspaceInput<M extends WorkspaceMethod> = Parameters<
+  WorkspaceMethods[M]
+>[0];
+export type WorkspaceResult<M extends WorkspaceMethod> = Awaited<
+  ReturnType<WorkspaceMethods[M]>
+>;
+
+/** The methods a window may call: its channels, never the main process's own. */
+export const workspaceChannels = Object.keys(workspaceMethods).filter(
+  (method) => method.startsWith("workspace:"),
+) as WorkspaceMethod[];
+
+/** The channels whose call writes Git: the app syncs a cloud preview first. */
+export const workspaceGitWrites: readonly WorkspaceMethod[] = [
+  "workspace:git-commit",
+  "workspace:git-push",
+  "workspace:git-track-branch",
+  "workspace:git-publish-branch",
+];
+
+export function isWorkspaceMethod(method: string): method is WorkspaceMethod {
+  return Object.hasOwn(workspaceMethods, method);
+}
+
+/** Runs a method in this process. */
+export async function callWorkspaceMethod<M extends WorkspaceMethod>(
+  method: M,
+  input: WorkspaceInput<M>,
+): Promise<WorkspaceResult<M>> {
+  const run = workspaceMethods[method] as (input: unknown) => unknown;
+  return (await run(input)) as WorkspaceResult<M>;
+}

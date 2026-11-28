@@ -16,10 +16,8 @@ export type {
   PreviewHarnessState,
   PreviewHarnessStatus,
 } from "./preview-harness-state.ts";
-import {
-  controlProjectPreview,
-  projectPreviewLifecycleState,
-} from "../workspace-server.ts";
+import { callWorkspace } from "../workspace-client.ts";
+import type { projectPreviewLifecycleState } from "../workspace-server.ts";
 import type { PreviewService } from "./preview-service.ts";
 import { ensureLocalPreviewAwake } from "./local/local-preview-hibernation.ts";
 import { resolveWorkspacePath as resolveRuntimePath } from "../workspace-runtime.ts";
@@ -39,7 +37,9 @@ type PreviewHarnessDependencies = {
     scope?: string;
   }) => Promise<PreviewDevtoolsTarget> | PreviewDevtoolsTarget;
   applicationReadinessTimeoutMs: number;
-  localLifecycle: typeof projectPreviewLifecycleState;
+  localLifecycle: (
+    worktree: string,
+  ) => ReturnType<typeof projectPreviewLifecycleState>;
   refreshIntervalMs: number;
   startLocal: (worktree: string) => Promise<unknown>;
 };
@@ -47,10 +47,14 @@ type PreviewHarnessDependencies = {
 const defaultDependencies: PreviewHarnessDependencies = {
   applicationReadinessTimeoutMs: 2_000,
   browserTarget: inspectPreviewDevtoolsTarget,
-  localLifecycle: projectPreviewLifecycleState,
+  localLifecycle: (worktree) =>
+    callWorkspace("workspace.projectPreviewLifecycleState", { worktree }),
   refreshIntervalMs: 500,
   startLocal: (worktree) =>
-    controlProjectPreview({ action: "start", worktree }),
+    callWorkspace("workspace.controlProjectPreview", {
+      action: "start",
+      worktree,
+    }),
 };
 
 export class PreviewHarnessService {

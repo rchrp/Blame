@@ -54,7 +54,7 @@ import { configurePreviewVariables } from "./preview-environment/variables-store
 import { registerPreviewEnvironmentIpcHandlers } from "./ipc/preview-environment-ipc";
 import { registerRuntimeIpcHandlers } from "./ipc/runtime-ipc";
 import { registerWorkspaceIpcHandlers } from "./workspace-ipc";
-import { localPreviewBridgeGrant } from "./workspace-server";
+import { callWorkspace } from "./workspace-client";
 
 export type DesktopIpcOptions = {
   mainWindow(): BrowserWindow | undefined;
@@ -179,7 +179,9 @@ export function registerDesktopIpcHandlers(options: DesktopIpcOptions) {
     bridgeGrant: (source) =>
       source.kind === "cloud"
         ? previews.bridgeGrant(source.sessionId)
-        : localPreviewBridgeGrant(source.worktree),
+        : callWorkspace("workspace.localPreviewBridgeGrant", {
+            worktree: source.worktree,
+          }),
   });
   registerAgentScreenshotIpcHandlers({ isAppWindow: options.isAppWindow });
   registerProjectAppIpcHandlers({ isAppWindow: options.isAppWindow });
