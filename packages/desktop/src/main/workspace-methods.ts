@@ -8,6 +8,7 @@ import {
   applyProjectPreviewInitialization,
   ensureLocalPreviewAwake,
   listLocalPreviewServices,
+  localPreviewHibernated,
   resolveRuntimePath,
   runtimeBackground,
   runtimeBackgroundWhen,
@@ -57,6 +58,7 @@ import {
   readGitFile,
   readProjectServiceLogs,
   readWorkspaceFile,
+  refreshProjectPreviewDependencies,
   removeWorktree,
   resolveProjectPreviewUrl,
   runProjectSetup,
@@ -98,8 +100,23 @@ import {
   type WorkspacePathInput,
   type WorkspaceSearchInput,
 } from "./workspace-server.ts";
+import type { SetPreviewVariableInput } from "@blame/agent-runtime";
+import { agentPreviewEnvironment } from "./preview-environment/agent-environment.ts";
+import { projectDatabaseEvidence } from "./preview-environment/database-evidence.ts";
+import {
+  describePreviewEnvironment,
+  setPreviewVariable,
+} from "./preview-environment/environment-view.ts";
+import { previewVariablesStore } from "./preview-environment/variables-store.ts";
 
 type GitRead<T> = T & { background?: boolean };
+
+// The Variables tab of a story preview: the resolved environment, a story
+// override or project variable set or removed, an agent's request dismissed.
+type PreviewEnvironmentInput = {
+  worktree: string;
+  databaseMode?: "compose" | "existing";
+};
 
 export const workspaceMethods = {
   "workspace:path-exists": (input: { path: string }) => pathExists(input.path),
@@ -229,6 +246,51 @@ export const workspaceMethods = {
     input: Parameters<typeof readProjectServiceLogs>[0],
   ) => readProjectServiceLogs(input),
   "workspace.schedulePreviewCleanup": () => schedulePreviewCleanup(),
+  // An agent's tool or a screen action: use, and a wake if it sleeps.
+  "workspace.ensureLocalPreviewAwake": (input: {
+    worktree: string;
+    reason: string;
+  }) => ensureLocalPreviewAwake(input.worktree, input.reason),
+  // A request from the page wakes a hibernated preview; it does not count
+  // as use by itself, since a hidden page may keep polling.
+  "workspace.wakeLocalPreviewOnRequest": async (input: {
+    worktree: string;
+  }) => {
+    if (localPreviewHibernated(input.worktree))
+      await ensureLocalPreviewAwake(input.worktree, "the in-app browser", {
+        recordUse: false,
+      });
+  },
+  "preview-environment:describe": (input: PreviewEnvironmentInput) =>
+    describePreviewEnvironment({
+      worktree: resolveRuntimePath(input.worktree),
+      databaseMode: input.databaseMode,
+    }),
+  "preview-environment:set": async (input: SetPreviewVariableInput) => {
+    await setPreviewVariable({
+      ...input,
+      worktree: resolveRuntimePath(input.worktree),
+    });
+    return true;
+  },
+  "preview-environment:database-evidence": (input: { root: string }) =>
+    projectDatabaseEvidence(input.root),
+  "preview-environment:dismiss-request": async (input: {
+    worktree: string;
+    key: string;
+  }) => {
+    await previewVariablesStore()?.dismissRequest(
+      resolveRuntimePath(input.worktree),
+      input.key,
+    );
+    return true;
+  },
+  // The development agent's preview_environment tool.
+  "preview-environment.agent": (input: unknown) =>
+    agentPreviewEnvironment(input),
+  "workspace.refreshProjectPreviewDependencies": (input: {
+    worktree: string;
+  }) => refreshProjectPreviewDependencies(input.worktree),
 };
 
 export type WorkspaceMethods = typeof workspaceMethods;

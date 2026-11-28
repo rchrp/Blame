@@ -19,7 +19,6 @@ export type {
 import { callWorkspace } from "../workspace-client.ts";
 import type { projectPreviewLifecycleState } from "../workspace-server.ts";
 import type { PreviewService } from "./preview-service.ts";
-import { ensureLocalPreviewAwake } from "./local/local-preview-hibernation.ts";
 import { resolveWorkspacePath as resolveRuntimePath } from "../workspace-runtime.ts";
 
 export type PreviewHarnessInput = {
@@ -70,10 +69,10 @@ export class PreviewHarnessService {
     // An agent inspecting the preview keeps it in use, and wakes it from
     // hibernation before any tool reads or drives it.
     if (input.worktree && input.workspaceMode !== "cloud-mirror") {
-      await ensureLocalPreviewAwake(
-        resolveRuntimePath(input.worktree),
-        "an agent preview tool",
-      );
+      await callWorkspace("workspace.ensureLocalPreviewAwake", {
+        worktree: resolveRuntimePath(input.worktree),
+        reason: "an agent preview tool",
+      });
     }
     const [lifecycle, revisions] = await Promise.all([
       this.lifecycle(input),

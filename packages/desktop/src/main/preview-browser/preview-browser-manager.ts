@@ -1,7 +1,4 @@
-import {
-  ensureLocalPreviewAwake,
-  localPreviewHibernated,
-} from "../preview-runtime/local/local-preview-hibernation.ts";
+import { callWorkspace } from "../workspace-client.ts";
 import { emulatePreviewDevice } from "./device-emulation";
 import { coverPreviewPage } from "./preview-reveal";
 import { surfaceEnabled } from "../preview-surfaces/experimental-surfaces";
@@ -300,11 +297,7 @@ export async function createPreviewBrowser(
 // use by itself, since a hidden page may keep polling.
 function wakeOnRequest(worktree: string) {
   return () =>
-    localPreviewHibernated(worktree)
-      ? ensureLocalPreviewAwake(worktree, "the in-app browser", {
-          recordUse: false,
-        })
-      : Promise.resolve();
+    callWorkspace("workspace.wakeLocalPreviewOnRequest", { worktree });
 }
 
 function previewBridgeSource(input: {

@@ -149,7 +149,10 @@ export {
   type ResolveProjectPreviewUrlInput,
   type StopProjectSetupInput,
 } from "./workspace-service.ts";
-export { ensureLocalPreviewAwake } from "./preview-runtime/local/local-preview-hibernation.ts";
+export {
+  ensureLocalPreviewAwake,
+  localPreviewHibernated,
+} from "./preview-runtime/local/local-preview-hibernation.ts";
 export { onLocalPreviewChange } from "./preview-runtime/local/local-preview-changes.ts";
 export { listLocalPreviewServices } from "./preview-runtime/local/local-preview-state.ts";
 export {

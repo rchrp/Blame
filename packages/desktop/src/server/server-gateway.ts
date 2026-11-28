@@ -32,17 +32,17 @@ export class ServerGateway {
   private readonly methods = new Map<string, ServerMethod>();
   private readonly info: ServerInfo;
   private readonly log: (line: string) => void;
-  private readonly onClients?: (count: number) => void;
+  private readonly onDetach?: (client: GatewayClient) => void;
 
   constructor(options: {
     info: ServerInfo;
     log(line: string): void;
-    /** How many clients are attached, each time it changes. */
-    onClients?(count: number): void;
+    /** A client left: what it held open is let go. */
+    onDetach?(client: GatewayClient): void;
   }) {
     this.info = options.info;
     this.log = options.log;
-    this.onClients = options.onClients;
+    this.onDetach = options.onDetach;
   }
 
   serve(method: string, run: ServerMethod) {
@@ -52,6 +52,7 @@ export class ServerGateway {
   get attached() {
     return this.clients.size;
   }
+
 
   /** Takes a new connection; it may ask nothing before its hello. */
   accept(stream: Duplex) {
@@ -80,7 +81,6 @@ export class ServerGateway {
           server: { ...this.info, pid: process.pid },
         });
         this.log(`client attached: ${client.name} ${client.version}`);
-        this.onClients?.(this.clients.size);
       },
       onRequest: async (method, input, signal) => {
         if (!client)
@@ -102,7 +102,7 @@ export class ServerGateway {
       if (!client) return;
       this.clients.delete(client);
       this.log(`client detached: ${client.name}`);
-      this.onClients?.(this.clients.size);
+      this.onDetach?.(client);
     });
   }
 

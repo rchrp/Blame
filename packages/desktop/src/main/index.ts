@@ -49,6 +49,8 @@ import {
   shutdownWorkspaceProcesses,
 } from "./workspace-server";
 import { setupPath } from "./host-tool-path";
+import { closeBlameServerLink } from "./blame-server-link";
+import { workspaceOnServer } from "./workspace-client";
 import { stopRuntimeInBackground } from "./runtime-manager";
 import { stopAllDevices } from "./preview-devices/device-registry";
 import { runtimeHostPath, runtimeVmInternalPath } from "./workspace-runtime";
@@ -716,6 +718,8 @@ function shutdownApplication() {
 }
 
 async function cleanupApplication() {
+  // A Blame server's agents and previews go on: the app only leaves it.
+  closeBlameServerLink();
   destroyAllPreviewBrowsers();
   const runtimeShutdown = Promise.allSettled([
     suspendStartedCloudPreviews(),
@@ -729,7 +733,8 @@ async function cleanupApplication() {
   ]).then(() => undefined);
   await settleWithin(runtimeShutdown, runtimeShutdownTimeoutMs);
   await settleWithin(shutdownLocalApi(), runtimeShutdownTimeoutMs);
-  stopRuntimeInBackground({ ...process.env, PATH: setupPath() });
+  if (!workspaceOnServer())
+    stopRuntimeInBackground({ ...process.env, PATH: setupPath() });
   await settleWithin(flushLiveLogs(), logFlushTimeoutMs);
 }
 

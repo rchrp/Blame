@@ -10,18 +10,14 @@ import {
 } from "electron";
 import { openAttachment } from "./attachment-open";
 import { installApplicationMenu } from "./application-menu";
-import {
-  engineGitFlowCall,
-  localAgentOwnsWorkspace,
-  registerAgentIpcHandlers,
-} from "./agent-ipc";
+import { registerAgentIpcHandlers } from "./agent-ipc";
+import { agentOwnsWorkspace, engineGitFlowCall } from "./agent-workspaces";
 import { engineBinary, harnessBinary } from "./engine/engine-binary";
 import { engineDesktopServices } from "./engine/engine-desktop-services";
 import { registerEngineIpcHandlers } from "./engine/engine-host-ipc";
 import { registerAppearanceIpcHandlers } from "./appearance-ipc";
 import { registerAgentScreenshotIpcHandlers } from "./ipc/agent-screenshots-ipc";
 import { registerPreviewServingIpcHandlers } from "./ipc/preview-serving-ipc";
-import { useServingAgentCheck } from "./preview-runtime/local/local-preview-serving";
 import { registerAgentGithubAccessIpcHandlers } from "./ipc/agent-github-access-ipc";
 import { registerAgentImportIpcHandlers } from "./ipc/agent-import-ipc";
 import { registerProjectAppIpcHandlers } from "./ipc/project-app-ipc";
@@ -53,6 +49,11 @@ import { registerPreviewSurfacesIpc } from "./ipc/preview-surfaces-ipc";
 import { configurePreviewVariables } from "./preview-environment/variables-store";
 import { registerPreviewEnvironmentIpcHandlers } from "./ipc/preview-environment-ipc";
 import { registerRuntimeIpcHandlers } from "./ipc/runtime-ipc";
+import { linkBlameServer, serveBlameServer } from "./blame-server-link";
+import {
+  prepareStoryAppTurn,
+  stopStoryAppRuntime,
+} from "./engine/engine-story-services";
 import { registerWorkspaceIpcHandlers } from "./workspace-ipc";
 import { callWorkspace } from "./workspace-client";
 
@@ -91,6 +92,9 @@ export function suspendStartedCloudPreviews() {
 }
 
 export function registerDesktopIpcHandlers(options: DesktopIpcOptions) {
+  // Before anything else: a Blame server, if the app is connected to one,
+  // runs the work the handlers below then hand it.
+  linkBlameServer();
   // First: every request to the Blame Runtime goes through its power.
   registerRuntimeIpcHandlers();
   const setProjectMenuReady = installApplicationMenu();
@@ -101,10 +105,11 @@ export function registerDesktopIpcHandlers(options: DesktopIpcOptions) {
   });
   registerAppearanceIpcHandlers({ isAppWindow: options.isAppWindow });
   const previews = new PreviewService(
-    localAgentOwnsWorkspace,
+    agentOwnsWorkspace,
     options.packaged,
   );
   previewService = previews;
+  serveAppStoryParts(previews);
   const deploy = new DeployService(options.packaged);
   registerPreviewDevicesIpc({ isAppWindow: options.isAppWindow });
   registerPreviewSurfacesIpc({ service: previews, isAppWindow: options.isAppWindow });
@@ -165,7 +170,6 @@ export function registerDesktopIpcHandlers(options: DesktopIpcOptions) {
         previews.syncBarrier(worktree),
       ),
   });
-  useServingAgentCheck(localAgentOwnsWorkspace);
   registerPreviewServingIpcHandlers({ isAppWindow: options.isAppWindow });
   registerPreviewRuntimeIpcHandlers({
     isAppWindow: options.isAppWindow,
@@ -237,4 +241,22 @@ function openMicrophoneSettings() {
   if (process.platform === "win32") {
     return shell.openExternal("ms-settings:privacy-microphone");
   }
+}
+
+// A Blame server runs the stories; their cloud previews, devices and GitHub
+// access are still the app's, so the server asks for these parts.
+function serveAppStoryParts(previews: PreviewService) {
+  serveBlameServer("app.prepareStoryTurn", async (input) => {
+    await prepareStoryAppTurn(previews, input as never);
+    return null;
+  });
+  serveBlameServer("app.stopStoryRuntime", async (input) => {
+    await stopStoryAppRuntime(previews, input as never);
+    return null;
+  });
+  serveBlameServer("app.syncBarrier", async (input) => {
+    const { worktree } = (input ?? {}) as { worktree?: unknown };
+    await previews.syncBarrier(String(worktree ?? ""));
+    return null;
+  });
 }
