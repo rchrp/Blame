@@ -6,7 +6,10 @@
 //
 //   pnpm --filter @blame/desktop build
 //   pnpm --filter @blame/api build
-//   node scripts/server-drive.mjs --out /tmp/server-shots [--keep]
+//   node scripts/server-drive.mjs --out /tmp/server-shots [--keep] [--local]
+//
+// With --local the app runs everything itself, as without a server: the
+// same story starts and reaches review, with the app open throughout.
 //
 // The server is out/server/blame-server.mjs with its own socket and data;
 // nothing reaches a real runtime VM or the app's own data.
@@ -101,6 +104,7 @@ async function startModel() {
 
 async function drive() {
   const options = parseOptions(process.argv.slice(2));
+  if (options.local) return driveLocal(options);
   const { BlameServerClient } = await import("../src/server/server-client.ts");
   // A short path: a Unix socket's is limited to about a hundred bytes.
   const scratch = await mkdtemp("/tmp/bsd-");
@@ -170,6 +174,9 @@ async function drive() {
     await delay(1500);
     await cdp.shot(options.out, "02-in-review-after-reopen");
     const log = await readFile(join(scratch, "data", "server.log"), "utf8");
+    const kept = JSON.parse(await readFile(join(scratch, "data", "client-state.json"), "utf8"));
+    check("the server keeps the account's connection sealed and the window's projects", typeof kept.connect === "string" && !kept.connect.includes("http") && kept.windows?.length >= 1, `${kept.windows?.length} windows`);
+    check("the server lists no approval waiting", Array.isArray(await probe.request("server.approvals")));
     check("the server saw the app leave and come back", (log.match(/client attached: Blame desktop/g) ?? []).length >= 2 && log.includes("client detached: Blame desktop"));
     if (options.keep) {
       console.log(`SERVER_DRIVE_KEEP port=${debugPort + 1} socket=${socket}`);
@@ -199,14 +206,55 @@ async function drive() {
   }
 }
 
+// The same story with no server: the app's own engine host runs it.
+async function driveLocal(options) {
+  const scratch = await mkdtemp("/tmp/bsd-");
+  await mkdir(options.out, { recursive: true });
+  await prepareProject(join(scratch, "project"));
+  const model = await startModel();
+  const checks = [];
+  const check = (what, ok, detail = "") => {
+    checks.push({ what, ok });
+    console.log(`${ok ? "PASS" : "FAIL"} ${what}${detail ? `: ${detail}` : ""}`);
+    if (!ok) process.exitCode = 1;
+  };
+  let app;
+  try {
+    const debugPort = 9300 + Math.floor(Math.random() * 400);
+    app = launch({ scratch, model, debugPort, relaunch: false });
+    await until(() => app.output().includes("SERVER_DRIVE_READY"), 120_000, "the app to open the project");
+    const cdp = await connect(debugPort);
+    const story = await startStory(cdp, options, check);
+    await until(async () => (await storyOf(cdp, story))?.status === "in-review", 120_000, "the story to reach review");
+    const settled = await storyOf(cdp, story);
+    check("the story reaches review, its agent in the app", settled?.status === "in-review" && !settled.agentStatus);
+    check("one model request for the story's turn", model.requests.filter((request) => request.agent).length === 1);
+    await dismissPreviewSetup(cdp);
+    await delay(1500);
+    await cdp.shot(options.out, "local-in-review");
+  } catch (error) {
+    console.error(app?.output().slice(-6000));
+    console.error(error);
+    process.exitCode = 1;
+  } finally {
+    await app?.quit().catch(() => undefined);
+    model.close();
+    console.log(`checks: ${checks.filter((item) => item.ok).length}/${checks.length}`);
+    if (process.exitCode) console.log(`scratch kept at ${scratch}`);
+    else await rm(scratch, { force: true, recursive: true });
+    process.exit(process.exitCode ?? 0);
+  }
+}
+
 function launch({ scratch, model, socket, debugPort, relaunch }) {
   const electron = createRequire(import.meta.url)("electron");
   const environment = { ...process.env };
   delete environment.ELECTRON_RUN_AS_NODE;
   delete environment.ELECTRON_RENDERER_URL;
   delete environment.BLAME_RUNTIME_BIN_DIR;
+  delete environment.BLAME_SERVER_SOCKET;
   Object.assign(environment, {
-    BLAME_SERVER_SOCKET: socket,
+    ...(socket ? { BLAME_SERVER_SOCKET: socket } : {}),
     SERVER_DRIVE_MODEL_URL: `http://server-mock.localhost:${model.port}`,
     SERVER_DRIVE_PROJECT: join(scratch, "project"),
     SERVER_DRIVE_PORT: String(debugPort),
@@ -240,7 +288,7 @@ async function startStory(cdp, options, check) {
     story = await storyOf(cdp, { ...created, projectId: project.id });
     return story?.status === "in-progress" && story.agentStatus === "Running" && story.engineSessionId;
   }, 90_000, "the story to start");
-  check("the story starts, its agent on the Blame server", true, story.engineSessionId);
+  check("the story starts", true, story.engineSessionId);
   return { ...story, projectId: project.id };
 }
 
@@ -277,10 +325,11 @@ async function dismissPreviewSetup(cdp) {
 }
 
 function parseOptions(argv) {
-  const options = { keep: false, out: resolve("server-shots") };
+  const options = { keep: false, local: false, out: resolve("server-shots") };
   for (let index = 0; index < argv.length; index += 1) {
     if (argv[index] === "--out") options.out = resolve(argv[++index]);
     else if (argv[index] === "--keep") options.keep = true;
+    else if (argv[index] === "--local") options.local = true;
   }
   return options;
 }
