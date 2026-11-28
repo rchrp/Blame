@@ -54,7 +54,6 @@ import {
 import {
   finishNewProject,
   prepareNewProject,
-  setProjectCreationWindowsProvider,
   type FinishNewProjectInput,
   type PrepareNewProjectInput,
 } from "./project-creation";
@@ -63,6 +62,7 @@ import {
   type CollectProjectInitializationDiagnosticsInput,
 } from "./project-initialization-diagnostics";
 import { runtimeBackground, runtimeBackgroundWhen } from "./runtime-power";
+import { sendToClients, setClientEventSink } from "./server-events.ts";
 import {
   collectPreviewGarbage,
   removePreviewProject,
@@ -357,14 +357,15 @@ export function registerWorkspaceIpcHandlers(
     beforeGitWrite?(worktree: string): Promise<void>;
   } = {},
 ) {
-  setProjectCreationWindowsProvider(() => BrowserWindow.getAllWindows());
-  startIdlePreviewSuspension();
-  onLocalPreviewChange((worktree) => {
+  // Every window is a client of the workspace and preview services.
+  setClientEventSink((channel, payload) => {
     for (const window of BrowserWindow.getAllWindows())
-      window.webContents.send("workspace:project-preview-runtime-changed", {
-        worktree,
-      });
+      window.webContents.send(channel, payload);
   });
+  startIdlePreviewSuspension();
+  onLocalPreviewChange((worktree) =>
+    sendToClients("workspace:project-preview-runtime-changed", { worktree }),
+  );
   ipcMain.handle("workspace:path-exists", (_event, input: { path: string }) =>
     pathExists(input.path),
   );
@@ -2388,13 +2389,7 @@ function emitSetupEvent(
   type: "stdout" | "stderr" | "exit",
   data: string,
 ) {
-  BrowserWindow.getAllWindows().forEach((window) => {
-    window.webContents.send(`workspace:setup:event:${runId}`, {
-      runId,
-      type,
-      data,
-    });
-  });
+  sendToClients(`workspace:setup:event:${runId}`, { runId, type, data });
 }
 
 function emitSetupOutput(
@@ -2412,12 +2407,10 @@ function emitProjectServiceLog(
   type: "stdout" | "stderr" | "exit",
   data: string,
 ) {
-  BrowserWindow.getAllWindows().forEach((window) => {
-    window.webContents.send(`workspace:project-service-log:${streamId}`, {
-      streamId,
-      type,
-      data,
-    });
+  sendToClients(`workspace:project-service-log:${streamId}`, {
+    streamId,
+    type,
+    data,
   });
 }
 

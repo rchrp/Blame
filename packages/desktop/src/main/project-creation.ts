@@ -29,6 +29,7 @@ import {
   type ProjectCreationEvent,
   type ProjectCommandRunner,
 } from "./project-creation-dependencies.ts";
+import { sendToClients } from "./server-events.ts";
 import { sanitizeWorkspaceConfigFiles } from "./workspace-config-sanitizer.ts";
 import { generatedProjectBuildDependencies } from "./project-creation-pnpm-builds.ts";
 import {
@@ -106,20 +107,6 @@ export type ProjectCreationRecipe = {
   installs: CommandRecipe[];
   overlays: Array<{ path: string; content: string }>;
 };
-
-type ProjectCreationWindow = {
-  webContents: {
-    send(channel: string, event: ProjectCreationEvent): void;
-  };
-};
-
-let projectCreationWindowsProvider = () => [] as ProjectCreationWindow[];
-
-export function setProjectCreationWindowsProvider(
-  provider: () => ProjectCreationWindow[],
-) {
-  projectCreationWindowsProvider = provider;
-}
 
 // A new project is made in three steps: this empty folder, the agent's
 // scaffold (an engine task the renderer runs, `generateNewProject`), then
@@ -893,12 +880,6 @@ function scaffoldProjectName(target: string) {
 }
 
 function projectCreationEmitter(runId: string) {
-  return (event: ProjectCreationEvent) => {
-    for (const window of projectCreationWindowsProvider()) {
-      window.webContents.send(
-        `workspace:project-creation:event:${runId}`,
-        event,
-      );
-    }
-  };
+  return (event: ProjectCreationEvent) =>
+    sendToClients(`workspace:project-creation:event:${runId}`, event);
 }

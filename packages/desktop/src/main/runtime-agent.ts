@@ -3,7 +3,7 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { createInterface } from "node:readline";
-import log from "electron-log";
+import { serverLog as log } from "./server-log.ts";
 import { setupPath } from "./host-tool-path.ts";
 import {
   ensureRuntimeRunning,

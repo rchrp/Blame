@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { RuntimePowerEvent, RuntimeProgress } from "@blame/app";
-import log from "electron-log";
+import { serverLog as log } from "./server-log.ts";
 
 // When the Blame Runtime VM runs. The VM keeps every page of memory it
 // touched until it stops (Lima never drives the vz balloon, which has no

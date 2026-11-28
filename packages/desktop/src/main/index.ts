@@ -46,6 +46,7 @@ import { shutdownComponentPreviews } from "./component-preview/component-preview
 import { shutdownTerminalSessions } from "./terminal-ipc";
 import { shutdownWorkspaceProcesses } from "./workspace-ipc";
 import { setupPath } from "./host-tool-path";
+import { setServerLogger } from "./server-log";
 import { stopRuntimeInBackground } from "./runtime-manager";
 import { stopAllDevices } from "./preview-devices/device-registry";
 import { runtimeHostPath, runtimeVmInternalPath } from "./workspace-runtime";
@@ -117,6 +118,8 @@ if (protocolClientArguments.length === 0) {
 }
 registerDesktopLogRedaction(log);
 registerLiveLogCapture();
+// The workspace and preview services log to the app's log, as before.
+setServerLogger(log);
 
 const appImageTaskSmoke = process.env.BLAME_APPIMAGE_RUN_TASK_SMOKE === "true";
 const singleInstanceLock = appImageTaskSmoke || app.requestSingleInstanceLock();
