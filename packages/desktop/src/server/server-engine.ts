@@ -28,6 +28,7 @@ import {
 import { serverAgentPreview } from "./server-agent-preview.ts";
 import { DeviceCredentialStore } from "../main/device-credentials/device-credential-store.ts";
 import { fileSecretStorage } from "./file-secret-storage.ts";
+import type { ProjectMirrors } from "./project-mirrors.ts";
 
 export type ServerEngineOptions = {
   /** packages/desktop: where the engine binaries of this checkout are found. */
@@ -38,6 +39,14 @@ export type ServerEngineOptions = {
   emit(event: EngineHostEvent): void;
   onApproval?(change: EngineApprovalChange): void;
   log(line: string): void;
+  /**
+   * The machine this host is for the stories that name one: this server's
+   * `server:<id>` while it works for an app's API, none while it works for
+   * its own.
+   */
+  storyRunner?(): string | undefined;
+  /** The copies of the projects whose stories an app placed here. */
+  mirrors?: ProjectMirrors;
 };
 
 export type ServerEngine = ReturnType<typeof startServerEngine>;
@@ -84,6 +93,7 @@ export function startServerEngine(options: ServerEngineOptions) {
         join(options.dataDirectory, "device-credentials"),
         fileSecretStorage(options.dataDirectory),
       ),
+      mirrors: options.mirrors,
     }),
   );
   const environment = {
@@ -101,6 +111,7 @@ export function startServerEngine(options: ServerEngineOptions) {
     binary: binary.path,
     dataDir: join(options.dataDirectory, "engine"),
     storyLedgerFile: join(options.dataDirectory, "story-turns.json"),
+    storyRunner: options.storyRunner,
     orchestratorStateFile: join(
       options.dataDirectory,
       "orchestrator-epics.json",
