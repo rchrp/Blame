@@ -61,6 +61,7 @@ import {
 import { pauseStory, sendStoryMessage } from "./turns.js";
 import type { StoryServiceHost, StoryServiceOptions } from "./service-host.js";
 import { StoryWindows } from "./windows.js";
+import { commitTurn, inCloudSandbox } from "./cloud-commits.js";
 
 export type { StoryServiceHost, StoryServiceOptions } from "./service-host.js";
 
@@ -106,6 +107,12 @@ export class StoryService {
       within: (work, what) => this.within(work, what),
       runtimeReady: () => this.windows.preferences()?.runtimePhase === "ready",
     });
+    // In a Cloud Sandbox, each turn ends in a commit on the story's branch.
+    if (inCloudSandbox(host.runner))
+      this.onTurnEnded((event) => {
+        const worktree = this.stories.record(event.storyId)?.story.worktree;
+        if (worktree) void commitTurn(worktree, event);
+      });
     this.reconciler = new ReconcileScheduler(
       (storyId) => this.exclusive(storyId, () => this.reconcile(storyId)),
       options.retryMs,

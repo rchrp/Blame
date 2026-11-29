@@ -4,6 +4,7 @@
 // the story back in the queue. Whatever it leaves when it is cut short (a
 // quit, a write that failed twice) the service's reconcile settles.
 
+import { inCloudSandbox } from "./cloud-commits.js";
 import { randomUUID } from "node:crypto";
 import {
   startsAfterBriefing,
@@ -95,7 +96,10 @@ export async function startStory(
   // theirs: its story always gets a worktree of its own there, with its
   // preview in the server's Docker, or none until the project has one.
   const onServer = Boolean(context.runner);
-  if (onServer) mode = "local-container";
+  // In its own Cloud Sandbox, a story works in the sandbox's folder of it
+  // (its project, cloned on the story's branch), next to its preview.
+  const inSandbox = inCloudSandbox(context.runner);
+  if (onServer) mode = inSandbox ? "direct" : "local-container";
   const gate = initializationDecision(
     snapshot.initialization,
     mode,
@@ -174,12 +178,15 @@ export async function startStory(
         baseCommit: baseCommit ?? null,
         branch: worktree.branch,
         // Kept from the first run on: the story merges back where it started.
-        // Direct works on the project folder's branch, whatever was chosen.
-        targetBranch: direct
-          ? worktree.targetBranch
-          : (story.targetBranch ?? worktree.targetBranch),
+        // Direct works on the project folder's branch, whatever was chosen;
+        // a Cloud Sandbox's folder is on the story's own branch.
+        targetBranch:
+          direct && !inSandbox
+            ? worktree.targetBranch
+            : (story.targetBranch ?? worktree.targetBranch),
         status: "in-progress",
-        workspaceMode: worktree.workspaceMode,
+        // Its preview is the sandbox's: the windows show it as a cloud one.
+        workspaceMode: inSandbox ? "cloud-mirror" : worktree.workspaceMode,
         worktree: worktree.worktree,
         ifStatus: "ready",
       },
