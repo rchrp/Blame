@@ -14,8 +14,9 @@ export function StoryServerPlacementSync() {
   const placements = useBacklogSelector((backlog) =>
     backlog.loading
       ? undefined
-      : JSON.stringify(
-          backlog.stories.flatMap((story) =>
+      : JSON.stringify({
+          projectId: backlog.projectId ?? null,
+          stories: backlog.stories.flatMap((story) =>
             story.runnerId
               ? [
                   {
@@ -28,12 +29,16 @@ export function StoryServerPlacementSync() {
                   },
                 ]
               : []
-          )
-        )
+          ),
+        })
   )
   React.useEffect(() => {
     if (!client || placements === undefined) return
-    void client.place(JSON.parse(placements)).catch(() => undefined)
+    const { projectId, stories } = JSON.parse(placements) as {
+      projectId: string | null
+      stories: Parameters<typeof client.place>[0]
+    }
+    void client.place(stories, projectId).catch(() => undefined)
   }, [client, placements])
   return null
 }

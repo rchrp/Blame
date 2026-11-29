@@ -380,10 +380,13 @@ export function registerEngineIpcHandlers(
       throw new Error("Untrusted story servers request");
     return stories?.removeServer(String(host ?? "")) ?? [];
   });
-  ipcMain.handle("story-servers:place", (event, placements: unknown) => {
+  ipcMain.handle("story-servers:place", (event, placements: unknown, projectId: unknown) => {
     if (!registration.isAppWindow(event.sender))
       throw new Error("Untrusted story servers request");
-    stories?.place(Array.isArray(placements) ? (placements as StoryPlacement[]) : []);
+    stories?.place(
+      Array.isArray(placements) ? (placements as StoryPlacement[]) : [],
+      typeof projectId === "string" ? projectId : undefined,
+    );
     return null;
   });
   const known = new Set<number>();
@@ -397,6 +400,14 @@ export function registerEngineIpcHandlers(
     if (stories?.any && sessionMethods.has(String(method)))
       await stories.placementsKnown(5_000);
     const target = stories?.engineTarget(method as EngineHostMethod, input);
+    if (target === "split") {
+      if (!engine.router.observe(viewer, "status", input as never))
+        throw new Error("status cannot be called from a window");
+      watchViewer(viewer);
+      return stories!.splitStatus(viewer, input as { sessions: string[] }, (part) =>
+        engine.call("status", part),
+      );
+    }
     if (target && target !== "all") {
       watchViewer(viewer);
       return stories!.callServer(target, viewer, method as EngineHostMethod, input);
@@ -476,6 +487,12 @@ function tellStoryServers(views: StoryServerView[]) {
 /** The Blame server a worktree or folder is on, if a story server has it. */
 export function storyServerForPath(path: string | undefined) {
   return stories?.forPath(path)?.view();
+}
+
+/** A port of the server a worktree is on, as this computer reaches it (SSH). */
+export function storyServerPort(path: string, port: number) {
+  const server = stories?.forPath(path);
+  return server ? server.forwards.forward(port) : undefined;
 }
 
 export function closeStoryServers() {

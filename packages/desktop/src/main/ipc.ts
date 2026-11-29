@@ -14,7 +14,11 @@ import { registerAgentIpcHandlers } from "./agent-ipc";
 import { agentOwnsWorkspace, engineGitFlowCall } from "./agent-workspaces";
 import { engineBinary, harnessBinary } from "./engine/engine-binary";
 import { engineDesktopServices } from "./engine/engine-desktop-services";
-import { registerEngineIpcHandlers } from "./engine/engine-host-ipc";
+import {
+  registerEngineIpcHandlers,
+  storyServerForPath,
+  storyServerPort,
+} from "./engine/engine-host-ipc";
 import { registerAppearanceIpcHandlers } from "./appearance-ipc";
 import { registerAgentScreenshotIpcHandlers } from "./ipc/agent-screenshots-ipc";
 import { registerPreviewServingIpcHandlers } from "./ipc/preview-serving-ipc";
@@ -199,7 +203,7 @@ export function registerDesktopIpcHandlers(options: DesktopIpcOptions) {
         ? previews.bridgeGrant(source.sessionId)
         : callWorkspace("workspace.localPreviewBridgeGrant", {
             worktree: source.worktree,
-          }).then(throughServerPorts),
+          }).then((grant) => throughServerPorts(grant, source.worktree)),
   });
   registerAgentScreenshotIpcHandlers({ isAppWindow: options.isAppWindow });
   registerProjectAppIpcHandlers({ isAppWindow: options.isAppWindow });
@@ -277,12 +281,18 @@ function serveAppStoryParts(previews: PreviewService) {
 
 // A preview on another computer is reached through SSH: each route's own
 // port, forwarded here. The page keeps the server's localhost port.
-async function throughServerPorts(grant: DesktopBridgeGrant) {
-  if (!blameServerRemote()) return grant;
+async function throughServerPorts(grant: DesktopBridgeGrant, worktree: string) {
+  // The whole app on a server, or one story on a server the person added.
+  const forward = blameServerRemote()
+    ? serverPort
+    : storyServerForPath(worktree)
+      ? (port: number) => storyServerPort(worktree, port)!
+      : undefined;
+  if (!forward) return grant;
   const routes = await Promise.all(
     grant.routes.map(async (route) => {
       const url = new URL(route.providerUrl);
-      url.port = String(await serverPort(Number(url.port)));
+      url.port = String(await forward(Number(url.port)));
       return { ...route, providerUrl: url.toString() };
     }),
   );

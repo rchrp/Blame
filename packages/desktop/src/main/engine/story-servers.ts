@@ -27,6 +27,7 @@ import {
 } from "../../server/server-dial.ts";
 import { ServerCallError } from "../../server/server-protocol.ts";
 import { readGitIdentity } from "../git-identity.ts";
+import { hostGitCommand } from "../host-git.ts";
 import { EngineHostRouter, type EngineViewer } from "./engine-host-router.ts";
 import { remoteAppServices } from "./remote-app-services.ts";
 
@@ -255,7 +256,16 @@ export class StoryServers {
   }
 
   /** What the windows know of the stories placed on servers. */
-  place(placements: StoryPlacement[]) {
+  place(placements: StoryPlacement[], projectId?: string) {
+    // A window tells every story of its project placed on a server: one it
+    // no longer names runs on this computer again.
+    if (projectId)
+      for (const [storyId, placement] of this.stories)
+        if (
+          placement.projectId === projectId &&
+          !placements.some((each) => each.storyId === storyId)
+        )
+          this.stories.delete(storyId);
     if (!this.placed) {
       this.placed = true;
       for (const resolve of this.waitingForPlacements.splice(0)) resolve();
@@ -316,7 +326,7 @@ export class StoryServers {
   engineTarget(
     method: EngineHostMethod,
     input: unknown,
-  ): StoryServer | "all" | undefined {
+  ): StoryServer | "all" | "split" | undefined {
     if (!this.servers.size) return undefined;
     const value = (input ?? {}) as Record<string, unknown>;
     if (
@@ -333,10 +343,46 @@ export class StoryServers {
       return this.byRunner(this.subscriptions.get(value.subscription));
     if (typeof value.session === "string")
       return this.forSession(value.session);
+    // A status of several sessions: each machine answers for its own.
+    if (Array.isArray(value.sessions)) {
+      const owners = new Set(
+        (value.sessions as unknown[]).map((session) =>
+          this.forSession(typeof session === "string" ? session : undefined),
+        ),
+      );
+      return owners.size > 1 ? "split" : [...owners][0];
+    }
     for (const key of ["worktree", "root", "cwd", "repositoryRoot"])
       if (typeof value[key] === "string")
         return this.forPath(value[key] as string);
     return undefined;
+  }
+
+  /** A status of sessions on several machines, asked of each and put back in order. */
+  async splitStatus(
+    viewer: EngineViewer,
+    input: { sessions: string[] },
+    local: (input: unknown) => Promise<unknown>,
+  ) {
+    const groups = new Map<StoryServer | undefined, string[]>();
+    for (const session of input.sessions) {
+      const owner = this.forSession(session);
+      groups.set(owner, [...(groups.get(owner) ?? []), session]);
+    }
+    const answers = new Map<string, unknown>();
+    await Promise.all(
+      [...groups].map(async ([owner, sessions]) => {
+        const part = { ...input, sessions };
+        const statuses = (await (owner
+          ? this.callServer(owner, viewer, "status", part)
+          : local(part))) as Array<{ session: string }> | undefined;
+        for (const status of statuses ?? [])
+          answers.set(status.session, status);
+      }),
+    );
+    return input.sessions.flatMap((session) =>
+      answers.has(session) ? [answers.get(session)] : [],
+    );
   }
 
   /** Every server, for a call that goes to every machine. */
@@ -389,7 +435,13 @@ export class StoryServers {
   mergeQueue(source: string, queue: QueueState): QueueState {
     this.queues.set(source, queue);
     const local = this.queues.get("local");
-    const all = [...this.queues.values()];
+    // This computer's first, then each server's.
+    const all = [
+      ...(local ? [local] : []),
+      ...[...this.queues].flatMap(([key, state]) =>
+        key === "local" ? [] : [state],
+      ),
+    ];
     return {
       waiting: all.flatMap((state) => state.waiting),
       starting: all.flatMap((state) => state.starting),
@@ -485,7 +537,11 @@ export class StoryServers {
     const windows = this.deps.windowsConnection();
     const local = windows?.api ? this.deps.localApi() : undefined;
     const session = await local?.catch(() => undefined);
-    if (!windows?.api || !session || windows.api.url !== session.url) {
+    if (
+      !windows?.api ||
+      !session ||
+      !sameOrigin(windows.api.url, session.url)
+    ) {
       await server.call("connect", { api: null });
       return;
     }
@@ -595,7 +651,7 @@ export class StoryServers {
     const path = this.projectPath(input.projectId);
     if (!path) throw new Error("The project is not open on this computer.");
     const git = (args: string[], env?: NodeJS.ProcessEnv) =>
-      execFileAsync("git", args, {
+      execFileAsync(hostGitCommand(), args, {
         cwd: path,
         timeout: 10 * 60_000,
         maxBuffer: 16 * 1024 * 1024,
@@ -713,6 +769,14 @@ export class StoryServers {
     } catch (error) {
       this.deps.log(`could not save the servers: ${String(error)}`);
     }
+  }
+}
+
+function sameOrigin(left: string, right: string) {
+  try {
+    return new URL(left).origin === new URL(right).origin;
+  } catch {
+    return false;
   }
 }
 

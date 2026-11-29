@@ -26,6 +26,10 @@ export type StoryServersClient = {
   // A host as the person's SSH config names it (`my-vps`, `me@my-vps`).
   add(input: { host: string; name?: string }): Promise<StoryServerView[]>
   remove(host: string): Promise<StoryServerView[]>
-  place(placements: StoryServerPlacement[]): Promise<null>
+  // Every story of the project that names a server: the others no longer do.
+  place(
+    placements: StoryServerPlacement[],
+    projectId?: string | null
+  ): Promise<null>
   onChanged(callback: (servers: StoryServerView[]) => void): () => void
 }

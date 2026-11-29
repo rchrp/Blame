@@ -622,7 +622,8 @@ const api: BlameDesktopApi = {
     list: () => ipcRenderer.invoke("story-servers:list"),
     add: (input) => ipcRenderer.invoke("story-servers:add", input),
     remove: (host) => ipcRenderer.invoke("story-servers:remove", host),
-    place: (placements) => ipcRenderer.invoke("story-servers:place", placements),
+    place: (placements, projectId) =>
+      ipcRenderer.invoke("story-servers:place", placements, projectId),
     onChanged: (callback) => {
       const handler = (_event: IpcRendererEvent, servers: Parameters<typeof callback>[0]) =>
         callback(servers);

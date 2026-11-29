@@ -8,6 +8,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { promisify } from "node:util";
+import { hostGitCommand } from "../main/host-git.ts";
 
 const execFileAsync = promisify(execFile);
 const projectIdPattern = /^[A-Za-z0-9_-]{1,64}$/;
@@ -23,7 +24,7 @@ export function projectMirrors(dataDirectory: string) {
     return join(directory, projectId);
   };
   const git = (cwd: string, args: string[]) =>
-    execFileAsync("git", args, { cwd, timeout: 60_000 });
+    execFileAsync(hostGitCommand(), args, { cwd, timeout: 60_000 });
   return {
     directory,
     pathOf,
