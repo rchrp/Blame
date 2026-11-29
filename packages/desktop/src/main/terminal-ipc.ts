@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { BrowserWindow, ipcMain } from "electron";
 import { spawn as spawnPty, type IPty } from "node-pty";
 import { blameServerRemote } from "./blame-server-link.ts";
+import { storyServerForPath } from "./engine/engine-host-ipc.ts";
 import { pathExists, spawnRuntime } from "./workspace-runtime.ts";
 import { terminalDirectory, terminalShell } from "./terminal-shell.ts";
 
@@ -46,6 +47,11 @@ async function startTerminal(cwd: string) {
   if (blameServerRemote())
     throw new Error(
       "Terminals are not available yet for a project on a Blame server.",
+    );
+  const storyServer = storyServerForPath(cwd);
+  if (storyServer)
+    throw new Error(
+      `This story runs on ${storyServer.name}: terminals are not available there yet.`,
     );
   const directory = terminalDirectory(cwd);
   if (!(await pathExists(directory)))

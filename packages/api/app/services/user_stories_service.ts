@@ -15,6 +15,7 @@ import type {
   listUserStoriesValidator,
   updateUserStoryValidator,
 } from '#validators/user_story'
+import { Exception } from '@adonisjs/core/exceptions'
 import db from '@adonisjs/lucid/services/db'
 import FileAttachmentsService from '#services/file_attachments_service'
 import type FileAttachment from '#models/file_attachment'
@@ -78,7 +79,7 @@ export default class UserStoriesService {
     }
     if (input.engineSessionId) await assertSessionNotForeign(userId, input.engineSessionId)
 
-    const { fileAttachments, ...update } = input
+    const { fileAttachments, ifStatus, ...update } = input
     const attachments =
       fileAttachments === undefined
         ? undefined
@@ -88,6 +89,11 @@ export default class UserStoriesService {
         .where('id', id)
         .forUpdate()
         .firstOrFail()
+      if (ifStatus && userStory.status !== ifStatus)
+        throw new Exception(`The story is ${userStory.status}, not ${ifStatus}.`, {
+          code: 'E_USER_STORY_STATUS_CHANGED',
+          status: 409,
+        })
       const moved = Boolean(input.projectId && input.projectId !== userStory.projectId)
       const storyNumber = moved
         ? await this.nextStoryNumber(userId, input.projectId!, transaction)
@@ -248,6 +254,7 @@ function nullableStoryAttributes(input: CreateUserStoryInput) {
     worktree: input.worktree ?? null,
     workspaceMode: input.workspaceMode ?? null,
     runMode: input.runMode ?? null,
+    runnerId: input.runnerId ?? null,
     ambition: input.ambition ?? null,
   }
 }

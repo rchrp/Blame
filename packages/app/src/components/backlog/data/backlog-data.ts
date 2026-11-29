@@ -138,6 +138,9 @@ export type UserStory = {
   // Where the person chose to run it (kept across requeues). Null on
   // stories made before the choice was per story: the account default.
   runMode?: "local-container" | "vercel-compose" | "direct" | null
+  // The Blame server that runs it entirely (`server:<id>`); null runs it on
+  // this computer.
+  runnerId?: string | null
   // How far the agent goes on this story, as chosen from the composer menu.
   // Null follows the ambition set in Settings.
   ambition?: "quick" | "standard" | "ambitious" | null
@@ -182,6 +185,7 @@ export type UserStoryDraft = {
   priority?: UserStoryPriority
   owner?: string
   runMode?: UserStory["runMode"]
+  runnerId?: UserStory["runnerId"]
   targetBranch?: UserStory["targetBranch"]
   ambition?: UserStory["ambition"]
   startsAfter?: UserStory["startsAfter"]
@@ -207,6 +211,7 @@ export type UserStoryUpdate = Partial<
     | "worktree"
     | "workspaceMode"
     | "runMode"
+    | "runnerId"
     | "ambition"
     | "startsAfter"
     | "agentStatus"

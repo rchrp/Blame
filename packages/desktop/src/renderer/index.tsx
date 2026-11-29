@@ -37,6 +37,7 @@ mountApp(root, {
     appStatus: window.blame.appStatus,
     terminal: window.blame.terminal,
     runLogs: window.blame.runLogs,
+    storyServers: window.blame.storyServers,
     updates: window.blame.updates,
     workspace: window.blame.workspace,
     windowControls: window.blame.windowControls,

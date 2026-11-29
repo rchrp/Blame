@@ -47,6 +47,7 @@ import {
 } from "../main/workspace-runtime.ts";
 import { ServerCallError } from "./server-protocol.ts";
 import type { ServerAgentPreview } from "./server-agent-preview.ts";
+import type { ProjectMirrors } from "./project-mirrors.ts";
 import { previewDevtoolsService } from "../main/preview-runtime/preview-devtools-service.ts";
 
 const execFileAsync = promisify(execFile);
@@ -82,6 +83,8 @@ export type ServerDesktopOptions = {
   applicationPath: string;
   /** The keys kept on this server, used when no app on its computer gives one. */
   deviceKeys: DeviceCredentialStore;
+  /** The copies of the projects whose stories an app placed here. */
+  mirrors?: ProjectMirrors;
 };
 
 /** The services, as `desktopServices` of the engine host takes them. */
@@ -115,6 +118,7 @@ function serverServices({
   ask,
   agentPreview,
   applicationPath,
+  mirrors,
 }: ServerDesktopOptions): Served {
   // A local preview's tools run here; a Direct story's app and a cloud
   // preview are the app's.
@@ -149,6 +153,11 @@ function serverServices({
     checkHostDependencies: async (input) =>
       (await checkWorkspaceHostDependencies(input)) as { ok: boolean },
     gitIdentity: async ({ root }) => {
+      // A story placed here is about to start: the app pushes its
+      // project's branch to the copy first, with the identity it commits
+      // with. With no app attached, the copy serves as it is.
+      const projectId = root ? mirrors?.projectOf(root) : undefined;
+      if (projectId) await askApp("app.syncProject", { projectId, root });
       const identity = await readGitIdentity({ root });
       return { available: identity.available, configured: identity.configured };
     },
@@ -303,10 +312,14 @@ function deviceKeyId(input: unknown) {
   return `${providerId ?? ""}\u0000${label ?? ""}`;
 }
 
+// No app to ask, or one that does not serve this (a probe, an older app):
+// the server does without it.
 function appAway(error: unknown) {
   return (
     error instanceof ServerCallError &&
-    (error.code === "client_away" || error.code === "disconnected")
+    (error.code === "client_away" ||
+      error.code === "disconnected" ||
+      error.code === "unknown_method")
   );
 }
 

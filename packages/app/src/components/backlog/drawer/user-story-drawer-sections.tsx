@@ -99,6 +99,7 @@ export const UserStoryContent = React.memo(function UserStoryContent({
   onChangedFileClick,
   onRunModeChange,
   onTargetBranchChange,
+  runner,
   onStartsAfterChange,
   loadChangedFileDiffs,
   runMode,
@@ -120,7 +121,9 @@ export const UserStoryContent = React.memo(function UserStoryContent({
   onAmbitionChange?: (ambition: Ambition | null) => void
   // Where this story runs (Local Container, Cloud Preview or Direct).
   runMode?: StoryRunMode | null
-  onRunModeChange?: (mode: StoryRunMode) => void
+  // The Blame server it runs on (`runnerId`), chosen with the run mode.
+  runner?: string | null
+  onRunModeChange?: (mode: StoryRunMode, runner: string | null) => void
   // The branch the story starts from and merges into.
   targetBranch?: string | null
   onTargetBranchChange?: (branch: string) => void
@@ -202,6 +205,7 @@ export const UserStoryContent = React.memo(function UserStoryContent({
               <SelectorGroup>
                 <RuntimeProfileSelector
                   value={runMode}
+                  runner={runner}
                   onChange={onRunModeChange}
                 />
                 <StoryBranchSelector

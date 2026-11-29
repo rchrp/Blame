@@ -58,6 +58,18 @@ export type SshTarget = {
 
 export const defaultRemoteCommand = "~/.local/bin/blame-server attach";
 
+/**
+ * The ssh command that goes through a server's master connection, for
+ * another program that runs ssh itself (Git's `GIT_SSH_COMMAND`).
+ */
+export function sshCommand(target: SshTarget) {
+  return [target.ssh ?? "ssh", ...sshOptions(target)]
+    .map((part) =>
+      /^[\w@%+=:,./-]+$/.test(part) ? part : `'${part.replace(/'/g, "'\\''")}'`,
+    )
+    .join(" ");
+}
+
 function sshOptions(target: SshTarget) {
   return [
     ...(target.configFile ? ["-F", target.configFile] : []),
@@ -136,6 +148,7 @@ export function sshDial(target: SshTarget): ServerDial {
 export class SshForwards {
   private readonly target: SshTarget;
   private readonly ports = new Map<number | string, Promise<number>>();
+  private readonly reverses = new Map<number, Promise<number>>();
 
   constructor(target: SshTarget) {
     this.target = target;
@@ -157,9 +170,40 @@ export class SshForwards {
     return local;
   }
 
+  /**
+   * The port of the server's loopback that reaches `local` on this
+   * computer (`ssh -R`), chosen by the server: an app's API, for a story
+   * placed there.
+   */
+  reverse(local: number): Promise<number> {
+    let remote = this.reverses.get(local);
+    if (!remote) {
+      remote = this.openReverse(local).catch((error: unknown) => {
+        this.reverses.delete(local);
+        throw error;
+      });
+      this.reverses.set(local, remote);
+    }
+    return remote;
+  }
+
   /** The master connection changed: forwards are opened again on demand. */
   reset() {
     this.ports.clear();
+    this.reverses.clear();
+  }
+
+  private async openReverse(local: number) {
+    const answer = await this.control([
+      "-O",
+      "forward",
+      "-R",
+      `127.0.0.1:0:127.0.0.1:${local}`,
+    ]);
+    const port = Number(answer.trim());
+    if (!Number.isInteger(port) || port <= 0 || port > 65535)
+      throw new Error(`SSH did not say which port it forwards: ${answer}`);
+    return port;
   }
 
   private async open(remote: number | string) {
@@ -176,18 +220,20 @@ export class SshForwards {
   }
 
   private control(args: string[]) {
-    return new Promise<void>((resolve, reject) => {
+    return new Promise<string>((resolve, reject) => {
       const child = spawn(
         this.target.ssh ?? "ssh",
         [...sshOptions(this.target), ...args, this.target.host],
-        { stdio: ["ignore", "ignore", "pipe"] },
+        { stdio: ["ignore", "pipe", "pipe"] },
       );
+      let stdout = "";
       let stderr = "";
+      child.stdout!.on("data", (chunk) => (stdout += String(chunk)));
       child.stderr!.on("data", (chunk) => (stderr += String(chunk)));
       child.once("error", reject);
-      child.once("exit", (code) =>
+      child.once("close", (code) =>
         code === 0
-          ? resolve()
+          ? resolve(stdout)
           : reject(
               new Error(
                 `SSH could not forward a port: ${stderr.trim() || `exit ${code}`}`,

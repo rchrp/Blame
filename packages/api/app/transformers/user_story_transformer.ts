@@ -21,6 +21,7 @@ export default class UserStoryTransformer extends BaseTransformer<UserStory> {
       worktree: story.worktree,
       workspaceMode: story.workspaceMode,
       runMode: story.runMode,
+      runnerId: story.runnerId,
       ambition: story.ambition,
       startsAfter: story.startsAfter,
       modelIntent: story.modelIntent,

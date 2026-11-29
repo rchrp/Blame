@@ -6,6 +6,9 @@ import {
   CloudOffIcon,
   ContainerIcon,
   FolderGit2Icon,
+  PlusIcon,
+  ServerIcon,
+  Trash2Icon,
   type LucideIcon,
 } from "lucide-react"
 import * as React from "react"
@@ -37,6 +40,12 @@ import {
   useStoryRunMode,
   type StoryRunMode,
 } from "@/lib/runtime-preference"
+import {
+  readStoryRunner,
+  saveStoryRunner,
+  useStoryServers,
+} from "@/lib/story-servers"
+import type { StoryServerView } from "@/context/platform-story-servers"
 import { cn } from "@/lib/utils"
 
 type RuntimeOption = {
@@ -98,23 +107,43 @@ const runtimeOptions = [
   },
 ] as const satisfies readonly RuntimeOption[]
 
+// A Blame server the person added: the whole story runs there, over SSH.
+const serverOption = {
+  iconClassName:
+    "bg-violet-500/12 text-violet-600 ring-1 ring-violet-500/25 dark:bg-violet-400/20 dark:text-violet-300 dark:ring-violet-400/40",
+  selectedClassName: "text-violet-600 dark:text-violet-300",
+  triggerClassName:
+    "bg-violet-500/10 hover:bg-violet-500/15 aria-expanded:bg-violet-500/15 dark:bg-violet-400/15 dark:hover:bg-violet-400/20",
+  triggerIconClassName: "text-violet-600 dark:text-violet-300",
+}
+
 export const RuntimeProfileSelector = React.memo(
   function RuntimeProfileSelector({
     onChange,
+    runner,
     value,
   }: {
     // The story's own choice; without it, the account default is shown and
     // changed.
     value?: StoryRunMode | null
-    onChange?(mode: StoryRunMode): void
+    // The Blame server the story runs on (`runnerId`), with `value`.
+    runner?: string | null
+    onChange?(mode: StoryRunMode, runner: string | null): void
   }) {
     const auth = useCloudAuth()
     const platform = usePlatform()
     const runtime = useOptionalBlameRuntime()
+    const servers = useStoryServers(platform.storyServers)
     const premium = auth.license?.licensed === true
     const accountDefault = useStoryRunMode(premium)
     const savedDefault = useSavedStoryRunMode()
     const current = value ?? accountDefault
+    const currentRunner = value ? (runner ?? null) : readStoryRunner()
+    const currentServer = currentRunner
+      ? servers.find((server) => server.runnerId === currentRunner)
+      : undefined
+    // For now a server works with this computer's own API (no account).
+    const serversUsable = auth.mode === "local"
     // The saved default is Cloud Preview, but without Premium the story runs
     // in a Local Container; say so instead of switching silently.
     const cloudFallback =
@@ -126,14 +155,21 @@ export const RuntimeProfileSelector = React.memo(
     const selected = runtimeOption(current)
 
     // Applies to this story, and becomes the default for the next one.
-    const apply = (mode: StoryRunMode) => {
+    const apply = (mode: StoryRunMode, server: string | null = null) => {
       saveStoryRunMode(mode)
-      onChange?.(mode)
+      saveStoryRunner(server)
+      onChange?.(mode, server)
       setOpen(false)
     }
 
+    const selectServer = (server: StoryServerView) => {
+      if (!server.runnerId || !serversUsable) return
+      // The server's own Docker isolates the story, as on this computer.
+      apply("local-container", server.runnerId)
+    }
+
     const selectProfile = (profile: StoryRunMode) => {
-      if (profile === current) {
+      if (profile === current && !currentRunner) {
         setOpen(false)
         return
       }
@@ -153,22 +189,35 @@ export const RuntimeProfileSelector = React.memo(
       apply(profile)
     }
 
-    const SelectedIcon = selected.icon
+    const SelectedIcon = currentRunner ? ServerIcon : selected.icon
+    const selectedLabel = currentRunner
+      ? (currentServer?.name ?? "Blame server")
+      : selected.label
 
     return (
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <Button
             type="button"
-            aria-label={`Preview runtime: ${selected.label}`}
+            aria-label={`Preview runtime: ${selectedLabel}${currentRunner ? " (SSH)" : ""}`}
             title={cloudFallback ? cloudFallbackNote : undefined}
-            className={cn(selectorSegmentClassName, selected.triggerClassName)}
+            className={cn(
+              selectorSegmentClassName,
+              currentRunner
+                ? serverOption.triggerClassName
+                : selected.triggerClassName
+            )}
           >
             <span className="flex min-w-0 items-center gap-2">
               <SelectedIcon
-                className={cn("size-4 shrink-0", selected.triggerIconClassName)}
+                className={cn(
+                  "size-4 shrink-0",
+                  currentRunner
+                    ? serverOption.triggerIconClassName
+                    : selected.triggerIconClassName
+                )}
               />
-              <span className="truncate">{selected.label}</span>
+              <span className="truncate">{selectedLabel}</span>
               {cloudFallback && (
                 <CloudOffIcon
                   aria-label={cloudFallbackNote}
@@ -218,11 +267,20 @@ export const RuntimeProfileSelector = React.memo(
                     ? runtimeNote(runtime?.phase, runtime?.progress)
                     : undefined
                 }
-                selected={option.profile === current}
+                selected={option.profile === current && !currentRunner}
                 onSelect={selectProfile}
               />
             ))}
           </div>
+          {platform.storyServers && (
+            <StoryServerOptions
+              client={platform.storyServers}
+              current={currentRunner}
+              servers={servers}
+              usable={serversUsable}
+              onSelect={selectServer}
+            />
+          )}
         </PopoverContent>
       </Popover>
     )
@@ -279,6 +337,141 @@ function RuntimeProfileOption({
       ) : null}
     </button>
   )
+}
+
+// The Blame servers the person added, then a way to add one.
+function StoryServerOptions({
+  client,
+  current,
+  onSelect,
+  servers,
+  usable,
+}: {
+  client: NonNullable<ReturnType<typeof usePlatform>["storyServers"]>
+  current: string | null
+  onSelect(server: StoryServerView): void
+  servers: StoryServerView[]
+  usable: boolean
+}) {
+  const [adding, setAdding] = React.useState(false)
+  const [host, setHost] = React.useState("")
+  const [error, setError] = React.useState<string>()
+
+  const add = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setError(undefined)
+    try {
+      await client.add({ host })
+      setHost("")
+      setAdding(false)
+    } catch (failure) {
+      setError(errorText(failure))
+    }
+  }
+
+  return (
+    <div className="mt-1 space-y-0.5 border-t border-border/60 pt-1">
+      {servers.map((server) => {
+        const disabled = !server.runnerId || !usable
+        return (
+          <div className="group relative" key={server.host}>
+            <button
+              type="button"
+              className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors hover:bg-foreground/10 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent"
+              disabled={disabled}
+              onClick={() => onSelect(server)}
+            >
+              <span
+                className={cn(
+                  "flex size-8 shrink-0 items-center justify-center rounded-lg",
+                  serverOption.iconClassName
+                )}
+              >
+                <ServerIcon className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1.5 text-sm font-medium">
+                  <span className="truncate">{server.name}</span>
+                  <span className="shrink-0 text-xs font-normal text-muted-foreground">
+                    SSH
+                  </span>
+                </span>
+                <span className="block text-xs text-muted-foreground">
+                  {serverNote(server, usable)}
+                </span>
+              </span>
+              {server.runnerId && server.runnerId === current ? (
+                <CheckIcon
+                  className={cn("size-4 shrink-0", serverOption.selectedClassName)}
+                />
+              ) : null}
+            </button>
+            <button
+              type="button"
+              aria-label={`Remove ${server.name}`}
+              title="Remove this server"
+              className="absolute top-2 right-2 hidden rounded-md p-1 text-muted-foreground hover:bg-foreground/10 hover:text-foreground group-hover:block focus-visible:block"
+              onClick={() => void client.remove(server.host)}
+            >
+              <Trash2Icon className="size-3.5" />
+            </button>
+          </div>
+        )
+      })}
+      {adding ? (
+        <form className="space-y-1.5 px-2 py-2" onSubmit={add}>
+          <label className="block text-xs text-muted-foreground" htmlFor="story-server-host">
+            The server as your SSH config names it. Blame must be installed there.
+          </label>
+          <div className="flex gap-1.5">
+            <input
+              autoFocus
+              id="story-server-host"
+              className="h-8 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
+              placeholder="my-vps or me@my-vps"
+              spellCheck={false}
+              value={host}
+              onChange={(event) => setHost(event.target.value)}
+            />
+            <Button disabled={!host.trim()} size="sm" type="submit">
+              Add
+            </Button>
+          </div>
+          {error && <p className="text-xs text-destructive">{error}</p>}
+        </form>
+      ) : (
+        <button
+          type="button"
+          className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+          onClick={() => setAdding(true)}
+        >
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-foreground/10">
+            <PlusIcon className="size-4" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-medium">Add a server (SSH)</span>
+            <span className="block text-xs">
+              Run a story on your own Linux server.
+            </span>
+          </span>
+        </button>
+      )}
+    </div>
+  )
+}
+
+function serverNote(server: StoryServerView, usable: boolean) {
+  if (server.state === "connecting") return "Connecting over SSH…"
+  if (server.state === "unreachable")
+    return server.reason ?? "Unreachable over SSH."
+  if (!usable) return "Not available with a Blame account yet."
+  return "Runs the whole story there. It keeps going while this computer sleeps."
+}
+
+function errorText(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error)
+  // What Electron adds to an error thrown in the main process.
+  return message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "")
 }
 
 const cloudFallbackNote =

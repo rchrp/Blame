@@ -4,6 +4,7 @@ import type { Authenticators } from '@adonisjs/auth/types'
 import AccountClosureLedgerService from '#services/account_closure_ledger_service'
 import { authenticateBetterAuthSession } from '#lib/authenticate_better_auth_session'
 import { deployment } from '#lib/deployment'
+import { serverMayUse, serverTokenAbility } from '#lib/server_token_scope'
 
 /**
  * Auth middleware is used authenticate HTTP requests and deny
@@ -25,6 +26,21 @@ export default class AuthMiddleware {
         if (!authenticated) {
           return ctx.response.unauthorized({ message: 'Authentication required' })
         }
+      }
+    }
+    // A Blame server's token opens only what an agent's turn needs.
+    const token = ctx.auth.user?.currentAccessToken
+    if (token && !token.abilities.includes('*')) {
+      const path = ctx.request.url()
+      if (
+        !token.abilities.includes(serverTokenAbility) ||
+        !serverMayUse(ctx.request.method(), path)
+      ) {
+        ctx.logger.warn({ method: ctx.request.method(), path }, 'refused for a server token')
+        return ctx.response.forbidden({
+          code: 'SERVER_TOKEN_SCOPE',
+          message: 'A Blame server cannot do this on this computer.',
+        })
       }
     }
     // The local API has a single user and no account to close.

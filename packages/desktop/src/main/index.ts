@@ -17,7 +17,11 @@ import {
   type IpcMainInvokeEvent,
   type WebContents,
 } from "electron";
-import { shutdownEngineHost } from "./engine/engine-host-ipc";
+import {
+  closeStoryServers,
+  shutdownEngineHost,
+  storyServerForPath,
+} from "./engine/engine-host-ipc";
 import { desktopAppIdentity } from "./desktop-app-identity";
 import { desktopRuntimeEnvironment } from "./desktop-runtime-environment";
 import { DesktopAuthCallbackDeliveryQueue } from "./desktop-auth-callback-delivery";
@@ -612,6 +616,9 @@ function registerIpcHandlers() {
   ipcMain.handle("shell:open-path", (_event, path: string) => {
     if (blameServerRemote())
       return "This worktree is on the Blame server. Open it from Blame's Files view.";
+    const storyServer = storyServerForPath(path);
+    if (storyServer)
+      return `This story runs on ${storyServer.name}. Open it from Blame's Files view.`;
     if (
       process.platform === "darwin" &&
       runtimeVmInternalPath(path, "darwin")
@@ -724,6 +731,7 @@ function shutdownApplication() {
 async function cleanupApplication() {
   // A Blame server's agents and previews go on: the app only leaves it.
   closeBlameServerLink();
+  closeStoryServers();
   destroyAllPreviewBrowsers();
   const runtimeShutdown = Promise.allSettled([
     suspendStartedCloudPreviews(),

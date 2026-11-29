@@ -38,6 +38,9 @@ import { configurePreviewVariables } from "../main/preview-environment/variables
 import { ServerCallError } from "./server-protocol.ts";
 import { ingressConfig, ingressRefusal } from "./ingress/ingress-config.ts";
 import { startIngress, type ServerIngress } from "./ingress/server-ingress.ts";
+import { serverIdentity, serverRunner } from "./server-identity.ts";
+import { ClientApiRelay } from "./client-api-relay.ts";
+import { projectMirrors } from "./project-mirrors.ts";
 
 const serverVersion = process.env.BLAME_SERVER_VERSION?.trim() || "development";
 // packages/desktop, from src/server/ or out/server/.
@@ -65,6 +68,23 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   // comes back.
   const follows = new Map<string, Set<string>>();
   let engine: ServerEngine | undefined;
+  // The stories an app places on this server name it; their project's copy
+  // lives here, and the app's API is reached through a relay.
+  const id = serverIdentity(paths.dataDirectory);
+  const mirrors = projectMirrors(paths.dataDirectory);
+  const clientApi = await new ClientApiRelay(
+    join(paths.dataDirectory, "client-api.json"),
+  ).start();
+  let clientApiBy: string | undefined;
+  // Working for an app's API, the host runs the stories that name this
+  // server; working for its own API (the whole app on this server), those
+  // that name no machine.
+  let runner: string | undefined;
+  const learnRunner = (connect: unknown) => {
+    const url = (connect as { api?: { url?: string } | null } | undefined)?.api
+      ?.url;
+    runner = clientApi.carries(url) ? serverRunner(id) : undefined;
+  };
   const gateway = new ServerGateway({
     info: { version: serverVersion, startedAt: new Date().toISOString() },
     log: (line) => log.info(line),
@@ -72,6 +92,8 @@ export async function serve(paths: ServerPaths = serverPaths()) {
       for (const subscription of follows.get(client.id) ?? [])
         void engine?.call("unfollow", { subscription }).catch(() => undefined);
       follows.delete(client.id);
+      // Its SSH session, and the API it forwarded, are gone.
+      if (clientApiBy === client.id) clientApi.point(undefined);
     },
   });
   // A call waiting for Allow or Deny: listed for the apps that attach later.
@@ -92,6 +114,8 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     emit: (event) => gateway.broadcast("engine", event),
     onApproval: (change) => approvals.change(change),
     log: (line) => log.info(line),
+    storyRunner: () => runner,
+    mirrors,
   });
   const host = engine;
   watchAgentWorkspaces(host.activeWorkspaces);
@@ -110,6 +134,21 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     log: (line) => log.info(line),
   });
   gateway.serve("server.localApi", () => localApi.session());
+  // The app's API, forwarded by its SSH session to this port of the loopback.
+  gateway.serve("server.clientApi", (value, { client }) => {
+    const port = Number((value as { port?: unknown } | undefined)?.port);
+    if (!Number.isInteger(port) || port <= 0 || port > 65535)
+      throw new ServerCallError({ message: "The port is not valid." });
+    clientApi.point(port);
+    clientApiBy = client.id;
+    return { url: clientApi.url() };
+  });
+  gateway.serve("server.projectMirror", (value) =>
+    mirrors.prepare(value as Parameters<typeof mirrors.prepare>[0]),
+  );
+  gateway.serve("server.projectMirrorCheckout", (value) =>
+    mirrors.checkout(value as Parameters<typeof mirrors.checkout>[0]),
+  );
   gateway.serve("engine.call", async (value, { client }) => {
     let { method, input } = (value ?? {}) as {
       method?: EngineHostMethod;
@@ -129,7 +168,10 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     if (method === "unfollow") follows.get(client.id)?.delete(subscription);
     // An app reaches this server's API through its own forward: the host
     // reaches it on this computer's loopback.
-    if (method === "connect") input = await ownApi(input, localApi);
+    if (method === "connect") {
+      input = await ownApi(input, localApi);
+      learnRunner(input);
+    }
     if (method === "connect" || method === "storySync") appSpoke = true;
     // What a restarted server tells its host again; windows of apps that
     // left, which a newer window replaces, are let go.
@@ -195,6 +237,8 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     version: serverVersion,
     pid: process.pid,
     clients: gateway.attached,
+    id,
+    projectsDirectory: mirrors.directory,
   }));
   startWorkspaceServer((channel, payload) =>
     gateway.broadcast(channel, payload),
@@ -213,6 +257,7 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   // socket back. An app that already spoke knows better.
   void (async () => {
     const told = await clientState.load();
+    if (told.connect && !appSpoke) learnRunner(told.connect);
     if (told.connect && !appSpoke)
       await host
         .call("connect", told.connect)
@@ -232,6 +277,7 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     await shutdown(server, gateway, host, paths, log);
     await ingress?.close();
     await localApi.close();
+    await clientApi.close();
   });
   process.once("SIGTERM", stop);
   process.once("SIGINT", stop);

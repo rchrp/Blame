@@ -65,6 +65,8 @@ export class StoryOwnership {
       host: OwnershipHost;
       /** The story's project folder on this computer, if it has one. */
       projectPath(story: HostStory): string | undefined;
+      /** Whether the story names this machine as its runner (`runnerId`). */
+      runsHere?(story: HostStory): boolean;
       /** What a check waits for, it waits for this long at most. */
       within<T>(work: Promise<T>, what: string): Promise<T>;
       /** Whether the runtime VM runs now (the windows' Blame Runtime phase). */
@@ -79,6 +81,9 @@ export class StoryOwnership {
   async adopt(story: HostStory, checks = hereChecks()) {
     const { ledger } = this.deps;
     if (await ledger.owns(story.id)) return true;
+    // A story that names another machine is never this one's, whatever is
+    // found here: a server's worktree path can be a path here too.
+    if (this.deps.runsHere && !this.deps.runsHere(story)) return false;
     const path = this.deps.projectPath(story);
     if (!path) return false;
     const verdict = await this.here(story, path, checks);

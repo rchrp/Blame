@@ -170,11 +170,20 @@ test("a client works in a project through the server, hears its events, and leav
         { streamId, type: "exit", data: "" },
       ],
     );
-    assert.deepEqual(await client.request("server.status", undefined), {
+    const status = await client.request<{
+      id: string;
+      projectsDirectory: string;
+    }>("server.status", undefined);
+    assert.deepEqual(status, {
       version: "development",
       pid: daemon.child.pid,
       clients: 1,
+      // The name the stories it runs give it, kept across restarts.
+      id: status.id,
+      projectsDirectory: status.projectsDirectory,
     });
+    assert.match(status.id, /^[a-z0-9]{12}$/);
+    assert.ok(status.projectsDirectory.endsWith("/projects"));
   } finally {
     client.close();
   }

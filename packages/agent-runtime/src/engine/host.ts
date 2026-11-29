@@ -122,6 +122,12 @@ export type EngineHostOptions = {
    * Without it, that is kept in memory only.
    */
   storyLedgerFile?: string;
+  /**
+   * The machine this host is, for the stories that name one (`runnerId`):
+   * a Blame server's `server:<id>`. Without it, it is the app's own
+   * computer, which runs the stories that name none.
+   */
+  storyRunner?: () => string | undefined;
   /** Where the epics whose conversation runs here are kept (`orchestrator/state.ts`). */
   orchestratorStateFile?: string;
   /** For tests: the ranking stories' models are chosen from (the providers list's by default). */
@@ -282,6 +288,10 @@ export class EngineHost {
           return sessions.map(({ session }) => session);
         },
         holds: (story) => this.orchestrator.holds(story),
+        // Read at each look: a server learns which API it works for.
+        get runner() {
+          return options.storyRunner?.() ?? null;
+        },
       },
       { ledgerFile: options.storyLedgerFile },
     );

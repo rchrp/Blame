@@ -200,7 +200,10 @@ export async function apiRequest<T>(
     headers,
   });
 
-  if (!response.ok) throw new Error(await responseMessage(response));
+  if (!response.ok)
+    throw Object.assign(new Error(await responseMessage(response)), {
+      status: response.status,
+    });
   if (response.status === 204) return undefined as T;
   const json = (await response.json()) as ApiResponse<T> | T;
   return transformerValue(responseData(json)) as T;
