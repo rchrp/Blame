@@ -16,6 +16,13 @@
 // cuts its SSH session. Use a throwaway server: the drive starts it again
 // with its data (API, sessions, stories' ledger) wiped.
 //
+// With --story-on <host> [--ssh-config file] the app runs as without a
+// server, and that Linux computer is one the person added: one story of the
+// project is placed there (`runnerId`), another stays here. The server's
+// story runs there from the project's copy the app pushed, writes to this
+// computer's API through SSH, ends while the app is closed, and is found in
+// review when it comes back; this computer's story never reaches the server.
+//
 // The server is out/server/blame-server.mjs with its own socket and data;
 // nothing reaches a real runtime VM or the app's own data.
 import { execFile, spawn } from "node:child_process";
@@ -91,7 +98,7 @@ function sseOf({ pieces, tool, input }) {
   return out.join("");
 }
 
-async function startModel() {
+async function startModel({ agentWaitMs } = {}) {
   const requests = [];
   const server = createServer(async (request, response) => {
     const chunks = [];
@@ -103,6 +110,7 @@ async function startModel() {
       // Not a model request.
     }
     const plan = decide(body);
+    if (plan.agent && agentWaitMs !== undefined) plan.wait = agentWaitMs;
     const entry = { agent: Boolean(plan.agent), receivedAt: Date.now(), answeredAt: undefined, firstUser: userText((body.messages ?? []).find?.((message) => message.role === "user")) };
     requests.push(entry);
     await delay(plan.wait);
@@ -120,6 +128,7 @@ async function drive() {
   const options = parseOptions(process.argv.slice(2));
   if (options.local) return driveLocal(options);
   if (options.ssh) return driveSsh(options);
+  if (options.storyOn) return driveStoryOnServer(options);
   const { BlameServerClient } = await import("../src/server/server-client.ts");
   // A short path: a Unix socket's is limited to about a hundred bytes.
   const scratch = await mkdtemp("/tmp/bsd-");
@@ -309,7 +318,7 @@ async function driveSsh(options) {
     if (!ok) process.exitCode = 1;
   };
   // A test server, started again with no data.
-  await remote("systemctl --user stop blame-server && rm -rf ~/.local/share/blame-server/api ~/.local/share/blame-server/engine ~/.local/share/blame-server/*.json && systemctl --user start blame-server");
+  await remote("systemctl --user stop blame-server && rm -rf ~/.local/share/blame-server/api ~/.local/share/blame-server/engine ~/.local/share/blame-server/device-credentials ~/.local/share/blame-server/*.json && systemctl --user start blame-server");
   const home = await remote("echo $HOME");
   const project = `${home}/blame-drive/project`;
   // Commits are signed with the server's own Git identity.
@@ -412,6 +421,162 @@ async function driveSsh(options) {
   }
 }
 
+async function driveStoryOnServer(options) {
+  const { BlameServerClient } = await import("../src/server/server-client.ts");
+  const { sshDial } = await import("../src/server/server-dial.ts");
+  const target = { host: options.storyOn, config: options.sshConfig };
+  const sshArgs = [...(target.config ? ["-F", target.config] : []), "-o", "BatchMode=yes", "-T", target.host];
+  const remote = (command, input) =>
+    new Promise((done, fail) => {
+      const child = spawn("ssh", [...sshArgs, command], { stdio: ["pipe", "pipe", "pipe"] });
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (data) => (out += data));
+      child.stderr.on("data", (data) => (err += data));
+      child.stdin.end(input ?? "");
+      child.once("exit", (code) => (code === 0 ? done(out.trim()) : fail(new Error(`${command}: ${err || out}`))));
+    });
+  const scratch = await mkdtemp("/tmp/bsd-");
+  await mkdir(options.out, { recursive: true });
+  const checks = [];
+  const check = (what, ok, detail = "") => {
+    checks.push({ what, ok });
+    console.log(`${ok ? "PASS" : "FAIL"} ${what}${detail ? `: ${detail}` : ""}`);
+    if (!ok) process.exitCode = 1;
+  };
+  // A test server, started again with no data but its name.
+  const data = "~/.local/share/blame-server";
+  await remote(`systemctl --user stop blame-server && rm -rf ${data}/api ${data}/engine ${data}/projects ${data}/device-credentials ${data}/*.json && systemctl --user start blame-server`);
+  await remote("rm -rf ~/blame-drive && mkdir -p ~/blame-drive && cat > ~/blame-drive/model.mjs", remoteModel);
+  const model = spawn("ssh", [...sshArgs, "exec node ~/blame-drive/model.mjs"], { stdio: ["pipe", "pipe", "pipe"] });
+  const modelEvents = [];
+  let modelPort;
+  model.stdout.on("data", (chunk) => {
+    for (const line of String(chunk).split("\n").filter(Boolean)) {
+      if (line.startsWith("MOCK_READY ")) modelPort = Number(line.slice(11));
+      else modelEvents.push({ line, at: Date.now() });
+    }
+  });
+  // This computer's story ends at once; the server's waits for its model.
+  const localModel = await startModel({ agentWaitMs: 500 });
+  const project = join(scratch, "project");
+  await prepareProject(project);
+  let probe;
+  let app;
+  try {
+    await until(() => Boolean(modelPort), 30_000, "the model on the server");
+    probe = new BlameServerClient({
+      dial: sshDial({ host: target.host, configFile: target.config, controlPath: "/tmp/bssh-drive-%C" }),
+      client: { name: "server drive", version: "1" },
+      callWaitMs: 15_000,
+    }).start();
+    const server = await probe.request("server.status");
+    check("the Blame server answers through SSH and names itself", /^[a-z0-9]{12}$/.test(server.id ?? ""), `${server.version}, ${server.id}`);
+    const runnerId = `server:${server.id}`;
+    // The key the server's agent uses: its own, kept on the server.
+    await probe.request("engine.call", {
+      method: "saveCredential",
+      input: { storage: "device", providerId: "anthropic", label: "default", apiKey: "sk-ant-mock", baseUrl: `http://127.0.0.1:${modelPort}` },
+    });
+    // The app keeps its data in a folder of its name inside the profile.
+    const userData = join(scratch, "profile", "dev.blame.desktop.development");
+    await mkdir(userData, { recursive: true });
+    await writeFile(join(userData, "servers.json"), JSON.stringify({ servers: [{ host: target.host, ...(target.config ? { sshConfig: target.config } : {}) }] }));
+    const debugPort = 9300 + Math.floor(Math.random() * 400);
+    app = launch({ scratch, model: localModel, project, debugPort, relaunch: false });
+    await until(() => app.output().includes("SERVER_DRIVE_READY"), 120_000, "the app to open the project");
+    let cdp = await connect(debugPort);
+    let servers = [];
+    await until(async () => {
+      servers = await cdp.evaluate("window.blame.storyServers.list()");
+      return servers.some((item) => item.state === "connected" && item.runnerId === runnerId);
+    }, 60_000, "the app to connect to the server").catch(() => undefined);
+    check("the app lists the server, connected, by the name it gave itself", servers.some((item) => item.state === "connected" && item.runnerId === runnerId), JSON.stringify(servers));
+
+    const projects = ((await api(cdp, "/projects")) ?? []).map((item) => item.transformerData?.[0] ?? item);
+    const projectId = projects.find((item) => item.name === "project")?.id;
+    check("the project is known to this computer's API", Boolean(projectId));
+    await dismissPreviewSetup(cdp);
+    const here = await api(cdp, "/projects/user-stories", "POST", { projectId, title: "Here", summary: "Stay on this computer.", status: "ready", runMode: "direct" });
+    const there = await api(cdp, "/projects/user-stories", "POST", { projectId, title: "There", summary: "Take your time on the server.", status: "ready", runMode: "direct", runnerId });
+    await cdp.evaluate(`window.blame.engine.call("storyRefresh", {})`);
+    let hereStory;
+    let thereStory;
+    await until(async () => {
+      hereStory = await storyOf(cdp, { ...here, projectId });
+      thereStory = await storyOf(cdp, { ...there, projectId });
+      return Boolean(hereStory?.engineSessionId && thereStory?.status === "in-progress" && thereStory.agentStatus === "Running" && thereStory.engineSessionId);
+    }, 120_000, "both stories to start").catch(() => undefined);
+    check("the server's story starts there, from its copy of the project", thereStory?.status === "in-progress" && String(thereStory?.worktree ?? "").includes("/blame-server/projects/"), JSON.stringify({ status: thereStory?.status, worktree: thereStory?.worktree, error: thereStory?.agentLastError }));
+    const copied = thereStory?.worktree ? await remote(`git -C ${thereStory.worktree} log --format=%s -1 && git -C ${thereStory.worktree} config user.email`).catch((error) => String(error)) : "";
+    check("the app pushed the project's branch and its Git identity to the server", copied.includes("Initial commit") && copied.includes("demo@example.com"), copied.replace(/\n/g, " | "));
+    await until(() => modelEvents.some((event) => event.line === "MOCK_AGENT_ASKED"), 60_000, "the agent's model request on the server").catch(() => undefined);
+    check("the server's agent asks its model there, with the server's own key", modelEvents.some((event) => event.line === "MOCK_AGENT_ASKED"));
+    await until(() => localModel.requests.some((request) => request.agent && request.firstUser.includes("Stay on this computer")), 60_000, "this computer's agent to ask its model").catch(() => undefined);
+    const running = await probe.request("engine.call", { method: "running", input: undefined });
+    check("this computer's story runs here, never on the server", Boolean(hereStory?.engineSessionId) && !running.includes(hereStory.engineSessionId) && localModel.requests.some((request) => request.agent && request.firstUser.includes("Stay on this computer")), JSON.stringify({ here: hereStory?.engineSessionId, serverRuns: running }));
+    await until(async () => (await storyOf(cdp, { ...here, projectId }))?.status === "in-review", 90_000, "this computer's story to reach review").catch(() => undefined);
+    hereStory = await storyOf(cdp, { ...here, projectId });
+    check("this computer's story reaches review here", hereStory?.status === "in-review", hereStory?.status);
+    check("the app's own model never saw the server's story", !localModel.requests.some((request) => request.firstUser.includes("Take your time on the server")));
+    await cdp.shot(options.out, "story-on-01-running");
+
+    const quitAt = Date.now();
+    await app.quit();
+    check("the app quit while the server's agent waited for its model", !modelEvents.some((event) => event.line === "MOCK_AGENT_ANSWERED"), `${((Date.now() - quitAt) / 1000).toFixed(1)} s to quit`);
+    const stillRunning = await probe.request("engine.call", { method: "running", input: undefined });
+    check("the server's turn still runs with no app attached", stillRunning.includes(thereStory?.engineSessionId), JSON.stringify(stillRunning));
+    await until(async () => !(await probe.request("engine.call", { method: "running", input: undefined })).includes(thereStory?.engineSessionId), 90_000, "the turn to end on the server").catch(() => undefined);
+    const answered = modelEvents.find((event) => event.line === "MOCK_AGENT_ANSWERED");
+    check("the model answered while the app was closed", Boolean(answered) && answered.at > quitAt, answered ? `${((answered.at - quitAt) / 1000).toFixed(1)} s after the quit` : "never");
+
+    app = launch({ scratch, model: localModel, project, debugPort: debugPort + 1, relaunch: true });
+    await until(() => app.output().includes("SERVER_DRIVE_READY"), 120_000, "the app to open the project again");
+    cdp = await connect(debugPort + 1);
+    await until(async () => (await storyOf(cdp, { ...there, projectId }))?.status === "in-review", 150_000, "the server's story in review").catch(() => undefined);
+    thereStory = await storyOf(cdp, { ...there, projectId });
+    check("the app, back, finds the server's story in review", thereStory?.status === "in-review" && !thereStory.agentStatus, JSON.stringify({ status: thereStory?.status, agentStatus: thereStory?.agentStatus }));
+    const records = await api(cdp, `/engine/sessions/${thereStory?.engineSessionId}/records?after=0`).catch((error) => String(error));
+    check("its conversation reached this computer's API", JSON.stringify(records).includes(finalReply), JSON.stringify(records).slice(0, 120));
+    const files = await cdp.evaluate(`window.blame.workspace.listDirectory({ root: ${JSON.stringify(thereStory?.worktree ?? "")} })`).catch((error) => String(error));
+    check("the app lists the story's files on the server", JSON.stringify(files).includes("package.json"), JSON.stringify(files).slice(0, 120));
+    const terminal = await cdp.evaluate(`window.blame.terminal.start({ cwd: ${JSON.stringify(thereStory?.worktree ?? "")} }).then(() => "started", (error) => String(error))`);
+    check("a terminal in the server's story is refused here", terminal.includes("runs on"), terminal);
+    await dismissPreviewSetup(cdp);
+    await delay(1500);
+    await cdp.shot(options.out, "story-on-02-in-review-after-reopen");
+    // A new story: its run-mode menu lists the server, and picking it places the story there.
+    await cdp.evaluate(`[...document.querySelectorAll("button")].find((button) => button.innerText.trim() === "New User Story")?.click()`);
+    await until(() => cdp.evaluate(`Boolean(document.querySelector('[aria-label^="Preview runtime"]'))`), 15_000, "the new story's composer").catch(() => undefined);
+    await cdp.evaluate(`document.querySelector('[aria-label^="Preview runtime"]')?.click()`);
+    await delay(800);
+    const menu = await cdp.evaluate(`document.body.innerText`);
+    check("the run-mode menu lists the server and a way to add one", menu.includes(target.host) && menu.includes("Add a server (SSH)") && menu.includes("keeps going while this computer sleeps"));
+    await cdp.shot(options.out, "story-on-03-selector");
+    await cdp.evaluate(`[...document.querySelectorAll("button")].find((button) => button.innerText.includes(${JSON.stringify(target.host)}) && button.innerText.includes("SSH"))?.click()`);
+    await delay(500);
+    const trigger = await cdp.evaluate(`document.querySelector('[aria-label^="Preview runtime"]')?.getAttribute("aria-label")`);
+    check("picking the server makes it the story's runtime", String(trigger).includes(`${target.host} (SSH)`), trigger);
+    await cdp.shot(options.out, "story-on-04-server-picked");
+  } catch (error) {
+    console.error(app?.output().slice(-6000));
+    console.error(error);
+    process.exitCode = 1;
+  } finally {
+    probe?.close();
+    await app?.quit().catch(() => undefined);
+    model.stdin.end();
+    model.kill();
+    localModel.close();
+    // The key given to the server pointed at this drive's model.
+    await remote(`rm -rf ~/blame-drive ${data}/device-credentials`).catch(() => undefined);
+    console.log(`checks: ${checks.filter((item) => item.ok).length}/${checks.length}`);
+    if (process.exitCode) console.log(`scratch kept at ${scratch}`);
+    else await rm(scratch, { force: true, recursive: true });
+    process.exit(process.exitCode ?? 0);
+  }
+}
+
 function launch({ scratch, model, socket, ssh, project, debugPort, relaunch }) {
   const electron = createRequire(import.meta.url)("electron");
   const environment = { ...process.env };
@@ -507,6 +672,7 @@ function parseOptions(argv) {
     else if (argv[index] === "--keep") options.keep = true;
     else if (argv[index] === "--local") options.local = true;
     else if (argv[index] === "--ssh") options.ssh = argv[++index];
+    else if (argv[index] === "--story-on") options.storyOn = argv[++index];
     else if (argv[index] === "--ssh-config") options.sshConfig = resolve(argv[++index]);
   }
   return options;
