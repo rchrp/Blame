@@ -218,7 +218,9 @@ export const UserStoryContent = React.memo(function UserStoryContent({
           }
           toolbarEnd={
             editable ? (
-              <MarkdownEditorModelSelector onServer={Boolean(runner)} />
+              <MarkdownEditorModelSelector
+                onServer={Boolean(runner) || runMode === "vercel-compose"}
+              />
             ) : undefined
           }
           placeholder="Describe the user story, expected behavior, and acceptance criteria."
@@ -414,7 +416,9 @@ const StoryCommentModelSelector = React.memo(
     return (
       <ModelSelector
         appearance="composer"
-        onServer={Boolean(userStory.runnerId)}
+        onServer={
+          Boolean(userStory.runnerId) || userStory.runMode === "vercel-compose"
+        }
         role="agent"
         scope={scope}
         ultra={{ checked: ultra, onCheckedChange: setUltra }}
