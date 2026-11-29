@@ -27,6 +27,17 @@ test.group('preview runtime security', () => {
     assert.properties(policy.allow, ['github.com', 'api.github.com'])
   })
 
+  test('reaches the model providers and the API only for a sandbox that runs its agent', ({
+    assert,
+  }) => {
+    const { egressAllowlist, agentEgressAllowlist } = previewRuntimeConfig().sandbox
+    assert.notInclude(egressAllowlist, 'api.anthropic.com')
+    assert.notInclude(egressAllowlist, 'api.openai.com')
+    assert.includeMembers(agentEgressAllowlist, ['api.anthropic.com', 'api.openai.com'])
+    // Every host is one the policy accepts.
+    assert.doesNotThrow(() => vercelNetworkPolicy([...egressAllowlist, ...agentEgressAllowlist]))
+  })
+
   test('lets pip fetch both the PyPI index and its distributions', ({ assert }) => {
     const policy = vercelNetworkPolicy(previewRuntimeConfig().sandbox.egressAllowlist)
     assert.properties(policy.allow, ['pypi.org', 'files.pythonhosted.org'])

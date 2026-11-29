@@ -1,3 +1,4 @@
+import { isIP } from 'node:net'
 import env from '#start/env'
 import { sandboxRunnerPin } from '#config/sandbox_runner_pin'
 import {
@@ -88,6 +89,22 @@ export function previewRuntimeConfig() {
           ...csv(env.get('BLAME_SANDBOX_EGRESS_ALLOWLIST')),
         ])
       ),
+      // What a sandbox running its story's agent reaches besides: the model
+      // providers and this API (Cloud Sandbox stories).
+      agentEgressAllowlist: Array.from(
+        new Set([
+          'api.anthropic.com',
+          'api.openai.com',
+          'generativelanguage.googleapis.com',
+          'openrouter.ai',
+          'api.mistral.ai',
+          'api.x.ai',
+          'api.deepseek.com',
+          'api.groq.com',
+          ...apiHost(env.get('APP_URL')),
+          ...csv(env.get('BLAME_SANDBOX_AGENT_EGRESS_ALLOWLIST')),
+        ])
+      ),
       accessToken: env.get('VERCEL_ACCESS_TOKEN')?.release(),
       projectId: env.get('VERCEL_PROJECT_ID'),
       teamId: env.get('VERCEL_TEAM_ID'),
@@ -105,6 +122,16 @@ function positiveNumber(value: number | undefined, fallback: number) {
 
 function nonNegativeInteger(value: number | undefined, fallback: number) {
   return value !== undefined && Number.isSafeInteger(value) && value >= 0 ? value : fallback
+}
+
+// This API's public host; none for a local one (a sandbox cannot reach it).
+function apiHost(value: string | undefined) {
+  try {
+    const host = value ? new URL(value).hostname : ''
+    return host.includes('.') && !isIP(host) ? [host] : []
+  } catch {
+    return []
+  }
 }
 
 function csv(value: string | undefined) {

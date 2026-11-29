@@ -65,3 +65,11 @@ export function parseAgentServerSandboxStart(
     return { ok: false, message: "The agent server's token is invalid." };
   return { ok: true, value: { api: { url, token } } };
 }
+
+// The sandbox's published ports with the agent server's, when the
+// provider's limit (15) leaves room for it.
+export function withAgentServerGatewayPort(ports: readonly number[]) {
+  if (ports.includes(agentServerSandbox.gatewayPort)) return [...ports];
+  if (ports.length >= 15) return [...ports];
+  return [...ports, agentServerSandbox.gatewayPort];
+}
