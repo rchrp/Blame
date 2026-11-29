@@ -57,5 +57,7 @@ export function saveStoryRunner(runner: string | null) {
   try {
     if (runner) localStorage.setItem(runnerKey, runner)
     else localStorage.removeItem(runnerKey)
-  } catch {}
+  } catch {
+    // No storage (a private window): new stories stay on this computer.
+  }
 }
