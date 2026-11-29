@@ -52,6 +52,8 @@ export type HostStory = {
   worktree?: string | null;
   workspaceMode?: StoryWorkspaceMode | null;
   runMode?: StoryRunMode | null;
+  /** The machine that runs it: null for the app's own computer, or `server:<id>`. */
+  runnerId?: string | null;
   runConfigurationId?: string | null;
   ambition?: AgentPersonalization["ambition"] | null;
   agentStatus?: "Running" | "Paused" | null;
@@ -106,6 +108,8 @@ export type StoryUpdate = StoryBriefUpdate &
       mergedAt: string | null;
       discardedReason: string | null;
       pullRequestUrl: string | null;
+      /** The write applies only while the story still has this status (409 otherwise). */
+      ifStatus: StoryStatus;
     }
   >;
 
@@ -144,6 +148,11 @@ function requestedModel(value: unknown): StoryRequestedModel | null {
       ? { reasoningEffort: model.reasoningEffort }
       : {}),
   };
+}
+
+/** Whether the story is this machine's to run (`runner`: this host's, null for the app's computer). */
+export function runsOn(story: HostStory, runner: string | null | undefined) {
+  return (story.runnerId ?? null) === (runner ?? null);
 }
 
 /** Its files are uploaded (or it has some to read): its agent can start. */

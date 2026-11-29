@@ -554,3 +554,89 @@ test("a story that starts after nothing gets its request alone", async () => {
     api.restore();
   }
 });
+
+test("each machine starts only the stories that name it, and never takes another's", async () => {
+  const api = fakeApi([
+    row("here", "a"),
+    row("there", "a", { runnerId: "server:vps" }),
+    row("running-there", "a", {
+      ...working("server-session", {
+        workspaceMode: "cloud-mirror",
+        worktree: "/worktrees/running-there",
+      }),
+      runnerId: "server:vps",
+    }),
+  ]);
+  const mac = fakeHost();
+  const server = fakeHost();
+  // Both find a worktree at the story's path: the runner still decides.
+  mac.worktrees.add("/worktrees/running-there");
+  const macStories = await service(mac.host, null);
+  const serverStories = await service(
+    { ...server.host, runner: "server:vps" } as never,
+    {},
+  );
+  try {
+    await sync(macStories.service, [{ id: "a", path: "/a" }]);
+    await sync(serverStories.service, [{ id: "a", path: "/srv/a" }]);
+    await settle(
+      () =>
+        mac.calls.some(({ method }) => method === "send") &&
+        server.calls.some(({ method }) => method === "send"),
+    );
+    const sent = (fake: ReturnType<typeof fakeHost>) =>
+      fake.calls
+        .filter(({ method }) => method === "createSession")
+        .map(({ input }) => (input as { session: string }).session);
+    assert.deepEqual(sent(mac), [api.stories.get("here")!.engineSessionId]);
+    assert.deepEqual(sent(server), [api.stories.get("there")!.engineSessionId]);
+    // The Mac never asked about the server's running session.
+    for (const { method, input } of mac.calls)
+      if (method === "status")
+        assert.ok(
+          !(input as { sessions: string[] }).sessions.includes(
+            "server-session",
+          ),
+        );
+    const queue = (events: typeof mac.events) =>
+      events.filter((event) => event.type === "story-queue").at(-1);
+    assert.ok(
+      !JSON.stringify(queue(mac.events) ?? {}).includes('"there"'),
+      "the server's story is not in the Mac's queue",
+    );
+  } finally {
+    await macStories.close();
+    await serverStories.close();
+    api.restore();
+  }
+});
+
+test("a story another machine took first is left to it", async () => {
+  const api = fakeApi([row("contested", "a")]);
+  const fake = fakeHost();
+  // The other machine takes it while this one makes its worktree.
+  const release = api.hold(
+    ({ method, path }) =>
+      method === "PATCH" && path === "/projects/user-stories/contested",
+  );
+  const { service: stories, close } = await service(fake.host);
+  try {
+    await sync(stories, [{ id: "a", path: "/a" }]);
+    await settle(() =>
+      api.requests.some(
+        ({ method, path }) =>
+          method === "PATCH" && path === "/projects/user-stories/contested",
+      ),
+    );
+    api.stories.get("contested")!.status = "in-progress";
+    api.stories.get("contested")!.worktree = "/elsewhere";
+    release();
+    await pause(100);
+    assert.equal(api.stories.get("contested")!.worktree, "/elsewhere");
+    assert.ok(!fake.calls.some(({ method }) => method === "send"));
+    assert.ok(!fake.calls.some(({ method }) => method === "createSession"));
+  } finally {
+    await close();
+    api.restore();
+  }
+});

@@ -68,10 +68,19 @@ export function fakeApi(rows: Row[]) {
         stories.delete(row.id);
         return new Response(null, { status: 204 });
       }
-      if (method === "PATCH")
-        Object.assign(row, JSON.parse(String(init!.body)), {
-          updatedAt: new Date().toISOString(),
-        });
+      if (method === "PATCH") {
+        // A write made on a status the story no longer has is refused, as
+        // the API does.
+        const { ifStatus, ...update } = JSON.parse(String(init!.body)) as {
+          ifStatus?: string;
+        };
+        if (ifStatus && row.status !== ifStatus)
+          return new Response(
+            JSON.stringify({ message: `The story is ${row.status}.` }),
+            { status: 409 },
+          );
+        Object.assign(row, update, { updatedAt: new Date().toISOString() });
+      }
       return json({ ...row });
     }
     if (/^\/projects\/[^/]+\/initialization$/.test(path))

@@ -25,6 +25,12 @@ export type StoryServiceHost = {
   storedSessions?(location: EngineLocation): Promise<string[]>;
   /** Why a queued story is held back by its epic (paused, spent…), if it is. */
   holds?(story: HostStory): StoryWaitReason | undefined;
+  /**
+   * The machine this host is: a Blame server's `server:<id>`, or none for
+   * the app's own computer. It starts and settles only the stories that
+   * name it (`runnerId`); the others are another machine's.
+   */
+  runner?: string | null;
 };
 
 export type StoryServiceOptions = {

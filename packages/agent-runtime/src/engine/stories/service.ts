@@ -51,6 +51,7 @@ import {
 import {
   definedFields,
   inactiveStoryFields,
+  runsOn,
   storyLocation,
   storyResumeMessage,
   type HostStory,
@@ -101,6 +102,7 @@ export class StoryService {
       ledger: this.ledger,
       host,
       projectPath: (story) => this.projectPath(story),
+      runsHere: (story) => runsOn(story, host.runner),
       within: (work, what) => this.within(work, what),
       runtimeReady: () => this.windows.preferences()?.runtimePhase === "ready",
     });
@@ -643,6 +645,8 @@ export class StoryService {
     for (const [projectId, projectStories] of this.stories.projects()) {
       const path = startable.get(projectId);
       for (const story of queuedStories(projectStories)) {
+        // Another machine's story: it neither starts nor waits here.
+        if (!runsOn(story, this.host.runner)) continue;
         queued.add(story.id);
         if (this.starting.has(story.id)) continue;
         if ((this.retryAt.get(story.id) ?? 0) > now) continue;

@@ -154,29 +154,38 @@ export async function startStory(
     targetBranch: story.targetBranch,
     title: story.title,
   });
-  // This computer runs it from now: a quit from here on is settled here.
-  await context.own(story, projectPath);
   const baseCommit = await desktop
     .git?.({ cwd: worktree.worktree, args: ["rev-parse", "HEAD"] })
     .then((hash) => hash.trim() || null)
     .catch(() => null);
-  const working = await context.patch(
-    story,
-    {
-      baseCommit: baseCommit ?? null,
-      branch: worktree.branch,
-      // Kept from the first run on: the story merges back where it started.
-      // Direct works on the project folder's branch, whatever was chosen.
-      targetBranch: direct
-        ? worktree.targetBranch
-        : (story.targetBranch ?? worktree.targetBranch),
-      status: "in-progress",
-      workspaceMode: worktree.workspaceMode,
-      worktree: worktree.worktree,
-    },
-    // Its preview waits for the environment to be checked; its agent starts.
-    direct ? {} : { started: { environment: snapshot.initialization } },
-  );
+  // Taken only while still queued: another machine of the account that
+  // started it first keeps it, and this one leaves it alone.
+  const working = await context
+    .patch(
+      story,
+      {
+        baseCommit: baseCommit ?? null,
+        branch: worktree.branch,
+        // Kept from the first run on: the story merges back where it started.
+        // Direct works on the project folder's branch, whatever was chosen.
+        targetBranch: direct
+          ? worktree.targetBranch
+          : (story.targetBranch ?? worktree.targetBranch),
+        status: "in-progress",
+        workspaceMode: worktree.workspaceMode,
+        worktree: worktree.worktree,
+        ifStatus: "ready",
+      },
+      // Its preview waits for the environment to be checked; its agent starts.
+      direct ? {} : { started: { environment: snapshot.initialization } },
+    )
+    .catch((error: unknown) => {
+      if ((error as { status?: unknown }).status === 409) return undefined;
+      throw error;
+    });
+  if (!working) return { notReady: true };
+  // This computer runs it from now: a quit from here on is settled here.
+  await context.own(story, projectPath);
   let session: string | undefined;
   try {
     const settings = storySessionSettings({
