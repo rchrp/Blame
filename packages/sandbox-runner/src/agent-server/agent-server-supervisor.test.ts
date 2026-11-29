@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { agentServerSandbox } from "@blame/preview-runtime";
 import type { GatewayRoute } from "../gateway/http-forwarder.js";
-import { AgentServerSupervisor } from "./agent-server-supervisor.js";
+import {
+  AgentServerSupervisor,
+  agentServerBrowser,
+} from "./agent-server-supervisor.js";
 
 const routeId = "b".repeat(40);
 const state = { generation: 3, sessionId: "preview-session" };
@@ -150,4 +154,27 @@ test("the agent's server refuses an API that is not HTTPS, an empty token or a b
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+test("the agent's server is given the headless Chromium the image pins", () => {
+  const dockerfile = readFileSync(
+    new URL("../../Dockerfile", import.meta.url),
+    "utf8",
+  );
+  const lines = dockerfile.split("\n");
+  for (const [name, value] of Object.entries(agentServerBrowser))
+    assert.ok(lines.includes(`ENV ${name}=${value}`), `ENV ${name}=${value}`);
+  assert.ok(
+    dockerfile.includes(
+      `mv /tmp/chrome-headless-shell-linux64 ${dirname(agentServerBrowser.BLAME_HEADLESS_CHROME)} `,
+    ),
+    "The image installs the browser where the server looks for it",
+  );
+  // Like every download of the image, the browser is pinned by checksum.
+  assert.match(dockerfile, /^ARG CHROMIUM_SHA256=[a-f0-9]{64}$/m);
+  assert.ok(
+    dockerfile.includes(
+      'echo "${CHROMIUM_SHA256}  /tmp/chromium.zip" | sha256sum --check --strict',
+    ),
+  );
 });

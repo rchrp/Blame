@@ -31,6 +31,16 @@ export const agentServerGatewayInstance: GatewayInstance = {
 
 const logPath = "/var/log/blame/agent-server.log";
 
+// The browser of the agent's DevTools: the headless Chromium the image pins
+// (its ENV says the same). The server gets nothing else from the image's
+// environment, so it is named here. Chrome runs without its own sandbox,
+// which needs user namespaces a sandbox may not give: the story's sandbox is
+// the boundary, and the browser opens only the story's preview.
+export const agentServerBrowser = {
+  BLAME_HEADLESS_CHROME: "/opt/blame/tools/chromium/chrome-headless-shell",
+  BLAME_HEADLESS_CHROME_NO_SANDBOX: "1",
+} as const;
+
 type Identity = { uid: number; gid: number };
 
 type AgentServerPaths = {
@@ -245,6 +255,7 @@ async function spawnAgentServer(identity: Identity) {
         BLAME_SERVER_CLOUD_CONFIG: agentServerSandbox.configPath,
         BLAME_SERVER_DATA_DIR: join(home, "data"),
         BLAME_SERVER_STATE_DIR: join(home, "state"),
+        ...agentServerBrowser,
       },
       stdio: ["ignore", log.fd, log.fd],
     },
