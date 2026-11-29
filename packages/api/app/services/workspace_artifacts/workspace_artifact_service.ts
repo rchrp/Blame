@@ -99,6 +99,82 @@ export default class WorkspaceArtifactService {
     return this.sourceArtifact(artifact)
   }
 
+  /**
+   * A Cloud Sandbox story's project: a Git bundle of its target branch,
+   * with its history, which the sandbox clones for the story's agent.
+   */
+  async prepareProjectUpload(input: {
+    sessionId: string
+    ownerUserId: string
+    sha256: string
+    size: number
+  }) {
+    await ownedSession(input.sessionId, input.ownerUserId)
+    validateMetadata(input.sha256, input.size)
+    const artifact = await PreviewWorkspaceArtifact.create({
+      sessionId: input.sessionId,
+      kind: 'project',
+      mode: 'full',
+      status: 'uploading',
+      objectKey: pendingObjectKey(input.sessionId),
+      sha256: input.sha256,
+      size: input.size,
+      sourceRevision: null,
+      sanitizedTreeHash: null,
+      lockfileHash: null,
+      workspaceHash: null,
+      baseHash: null,
+      finalHash: null,
+      generation: null,
+      durableAt: null,
+      appliedAt: null,
+      discardedAt: null,
+      expiresAt: DateTime.utc().plus({ hours: artifactRetentionHours }),
+    })
+    artifact.objectKey = artifactObjectKey(input.sessionId, artifact.id, 'project')
+    await artifact.save()
+    const upload = await workspaceArtifactObjectStorage().presignUpload(artifact.objectKey, {
+      checksumSha256: artifact.sha256,
+      contentType: 'application/octet-stream',
+      encryptionScope: input.sessionId,
+      size: artifact.size,
+    })
+    return { artifactId: artifact.id, ...upload }
+  }
+
+  /** The uploaded bundle, checked against its declaration, for the runner. */
+  async projectDownload(artifactId: string, ownerUserId: string, sessionId: string) {
+    const artifact = await PreviewWorkspaceArtifact.query()
+      .where('id', artifactId)
+      .where('kind', 'project')
+      .where('sessionId', sessionId)
+      .whereIn('sessionId', PreviewSession.query().select('id').where('ownerUserId', ownerUserId))
+      .firstOrFail()
+    if (artifact.status === 'uploading') {
+      const metadata = await workspaceArtifactObjectStorage().head(artifact.objectKey)
+      if (
+        metadata.size !== artifact.size ||
+        metadata.checksumSha256 !== artifact.sha256 ||
+        metadata.encryptionScope !== artifact.sessionId
+      ) {
+        await markInvalid(artifact)
+        throw new Error('Uploaded project bundle does not match its declaration.')
+      }
+      artifact.status = 'durable'
+      artifact.durableAt = DateTime.utc()
+      await artifact.save()
+    }
+    if (artifact.status !== 'durable') throw new Error('The project bundle is not available.')
+    return {
+      downloadUrl: await workspaceArtifactObjectStorage().presignDownload(
+        artifact.objectKey,
+        `${artifact.id}.bundle`
+      ),
+      sha256: artifact.sha256,
+      size: artifact.size,
+    }
+  }
+
   async source(artifactId: string, ownerUserId: string) {
     const artifact = await sourceArtifact(artifactId, ownerUserId)
     if (artifact.status !== 'durable') throw new Error('Source artifact is not durable.')

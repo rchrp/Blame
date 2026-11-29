@@ -22,6 +22,16 @@ function harness(options: { running?: boolean; host?: string; owner?: string } =
   } as unknown as RuntimeHandle & { gatewayPorts: number[] }
   const calls: Array<[string, unknown]> = []
   const service = new PreviewAgentServerService({
+    artifacts: {
+      prepareProjectUpload: async (input) => {
+        calls.push(['prepare', input])
+        return { artifactId: 'artifact-1', url: 'https://s3.example.test/put' } as never
+      },
+      projectDownload: async (artifactId, owner, session) => {
+        calls.push(['download', { artifactId, owner, session }])
+        return { downloadUrl: 'https://s3.example.test/get', sha256: 'a'.repeat(64), size: 10 }
+      },
+    },
     capabilities: {
       issue: (route, ttlSeconds) => {
         calls.push(['issue', { route, ttlSeconds }])
@@ -29,6 +39,17 @@ function harness(options: { running?: boolean; host?: string; owner?: string } =
       },
     },
     driver: {
+      agentProjectStatus: async () => null,
+      importAgentProject: async (_runtime, input) => {
+        calls.push(['import', input])
+        return {
+          storyId: input.storyId,
+          branch: input.branch,
+          targetBranch: input.targetBranch,
+          head: 'abc',
+          imported: true,
+        }
+      },
       agentServerStatus: async () => ({ running: options.running ?? false }),
       startAgentServer: async (runtime, input) => {
         calls.push(['start', input])
@@ -137,6 +158,44 @@ test.group('Cloud Sandbox agent server', () => {
     await assert.rejects(
       () => harness({ host: 'suspended' }).service.start('user-1', sessionId),
       /Wake the cloud sandbox/
+    )
+  })
+
+  test("uploads the story's project and clones it on its branch, for this session's story only", async ({
+    assert,
+  }) => {
+    const { calls, service } = harness()
+    await service.prepareProject('user-1', sessionId, { sha256: 'b'.repeat(64), size: 42 })
+    assert.deepEqual(calls.at(-1), [
+      'prepare',
+      { sessionId, ownerUserId: 'user-1', sha256: 'b'.repeat(64), size: 42 },
+    ])
+    const imported = await service.importProject('user-1', sessionId, {
+      artifactId: 'artifact-1',
+      targetBranch: 'main',
+      branch: 'blame/story-US-001-greeting',
+    })
+    assert.deepEqual(
+      calls.find(([kind]) => kind === 'download'),
+      ['download', { artifactId: 'artifact-1', owner: 'user-1', session: sessionId }]
+    )
+    assert.deepEqual(calls.find(([kind]) => kind === 'import')?.[1], {
+      downloadUrl: 'https://s3.example.test/get',
+      sha256: 'a'.repeat(64),
+      size: 10,
+      storyId,
+      targetBranch: 'main',
+      branch: 'blame/story-US-001-greeting',
+    })
+    assert.isTrue(imported.imported)
+    assert.deepEqual(await service.projectStatus('user-1', sessionId), { project: null })
+    await assert.rejects(
+      () =>
+        harness({ owner: 'user-2' }).service.prepareProject('user-1', sessionId, {
+          sha256: 'b'.repeat(64),
+          size: 1,
+        }),
+      /unavailable/
     )
   })
 

@@ -143,9 +143,28 @@ export default class PreviewSessionsController {
     try {
       const ownerUserId = context.auth.getUserOrFail().id
       const body = objectBody(context.request.all())
-      if (body.action === 'start') return await agentServers.start(ownerUserId, context.params.id)
-      if (body.action === 'stop') return await agentServers.stop(ownerUserId, context.params.id)
-      throw invalidRequest('action is invalid.')
+      const sessionId = context.params.id
+      switch (body.action) {
+        case 'start':
+          return await agentServers.start(ownerUserId, sessionId)
+        case 'stop':
+          return await agentServers.stop(ownerUserId, sessionId)
+        case 'project-status':
+          return await agentServers.projectStatus(ownerUserId, sessionId)
+        case 'project-prepare':
+          return await agentServers.prepareProject(ownerUserId, sessionId, {
+            sha256: requiredSha256(body.sha256),
+            size: positiveInteger(body.size, 'size'),
+          })
+        case 'project-import':
+          return await agentServers.importProject(ownerUserId, sessionId, {
+            artifactId: requiredString(body.artifactId, 'artifactId'),
+            targetBranch: requiredString(body.targetBranch, 'targetBranch'),
+            branch: requiredString(body.branch, 'branch'),
+          })
+        default:
+          throw invalidRequest('action is invalid.')
+      }
     } catch (error) {
       return runtimeErrorResponse(context, error)
     }

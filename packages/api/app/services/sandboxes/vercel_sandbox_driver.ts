@@ -15,10 +15,7 @@ import {
   resolveCapabilities,
   runtimeCapabilities,
   runtimeHandle,
-  withAgentServerGatewayPort,
   withComponentPreviewGatewayPort,
-  type AgentServerSandboxStart,
-  type AgentServerSandboxStatus,
   type ComponentPreviewSandboxCursor,
   type ComponentPreviewSandboxOutput,
   type ComponentPreviewSandboxStart,
@@ -90,9 +87,6 @@ export type ComponentPreviewProviderRoute = {
   providerUrl: string
   sessionId: string
 }
-
-export type AgentServerProviderRoute = ComponentPreviewProviderRoute &
-  AgentServerSandboxStatus & { started: boolean }
 
 const runnerBinary = '/opt/blame/bin/blame-sandbox-runner'
 const runnerControlBinary = '/opt/blame/bin/blame-runnerctl'
@@ -442,53 +436,6 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     }
   }
 
-  // The agent of a Cloud Sandbox story: the Blame server in the story's
-  // sandbox, started (again only if its token changed or it stopped) with
-  // the API and the token given, behind a route of its own on a port
-  // declared now if it was not yet. The caller saves the handle.
-  async startAgentServer(
-    handle: RuntimeHandle,
-    input: AgentServerSandboxStart & { routeId: string }
-  ): Promise<AgentServerProviderRoute> {
-    const payload = vercelHandle(handle)
-    const sandbox = await this.agentServerSandbox(payload)
-    const started = await this.runnerCallWithSandbox<
-      AgentServerSandboxStatus & { started: boolean }
-    >(sandbox, handle, {
-      operation: 'agent-server-start',
-      api: input.api,
-      storyId: input.storyId,
-      routeId: input.routeId,
-    })
-    return {
-      ...started,
-      generation: payload.generation,
-      providerUrl: sandbox.domain(agentServerSandbox.gatewayPort),
-      sessionId: payload.sessionId,
-    }
-  }
-
-  async agentServerStatus(handle: RuntimeHandle): Promise<AgentServerSandboxStatus> {
-    const payload = vercelHandle(handle)
-    const sandbox = await this.findSandbox(payload, false)
-    if (sandbox?.status !== 'running') return { running: false }
-    return this.runnerCallWithSandbox<AgentServerSandboxStatus>(
-      sandbox,
-      handle,
-      { operation: 'agent-server-status' },
-      backgroundRunnerCallOptions(true)
-    )
-  }
-
-  async stopAgentServer(handle: RuntimeHandle) {
-    const payload = vercelHandle(handle)
-    const sandbox = await this.findSandbox(payload, false)
-    if (sandbox?.status !== 'running') return { stopped: false }
-    return this.runnerCallWithSandbox<{ stopped: boolean }>(sandbox, handle, {
-      operation: 'agent-server-stop',
-    })
-  }
-
   async componentPreviewRoute(handle: RuntimeHandle): Promise<ComponentPreviewProviderRoute> {
     const payload = vercelHandle(handle)
     if (!payload.gatewayPorts.includes(componentPreviewSandbox.gatewayPort)) {
@@ -759,7 +706,8 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     await this.providerCall(operation, () => sandbox.delete())
   }
 
-  private async runnerCall<T>(
+  /** @internal also the agent server's (vercel_agent_server_driver.ts). */
+  async runnerCall<T>(
     handle: RuntimeHandle,
     request: Record<string, unknown>,
     options?: RunnerCallOptions
@@ -769,7 +717,8 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     return this.runnerCallWithSandbox<T>(sandbox, handle, request, options)
   }
 
-  private async runnerCallWithSandbox<T>(
+  /** @internal also the agent server's (vercel_agent_server_driver.ts). */
+  async runnerCallWithSandbox<T>(
     sandbox: Sandbox,
     handle: RuntimeHandle,
     request: Record<string, unknown>,
@@ -895,36 +844,11 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     return response
   }
 
-  private sandbox(handle: VercelRuntimeHandle, resume: boolean) {
+  /** @internal also the agent server's (vercel_agent_server_driver.ts). */
+  sandbox(handle: VercelRuntimeHandle, resume: boolean) {
     return this.providerCall('get', () =>
       Sandbox.get({ ...this.credentials(), name: handle.sandboxName, resume })
     )
-  }
-
-  // The running sandbox, with the agent server's port declared.
-  private async agentServerSandbox(payload: VercelRuntimeHandle) {
-    const sandbox = await this.findSandbox(payload, false)
-    if (sandbox?.status !== 'running') {
-      throw new PreviewRuntimeError({
-        code: 'ENDPOINT_NOT_LISTENING',
-        message: 'Start the cloud sandbox before its agent.',
-        retryable: true,
-      })
-    }
-    if (payload.gatewayPorts.includes(agentServerSandbox.gatewayPort)) return sandbox
-    const ports = withAgentServerGatewayPort(payload.gatewayPorts)
-    if (!ports.includes(agentServerSandbox.gatewayPort)) {
-      throw new PreviewRuntimeError({
-        code: 'UNSUPPORTED_CAPABILITY',
-        message: `This cloud sandbox publishes ${payload.gatewayPorts.length} ports, the most a sandbox allows: none is left for its agent.`,
-        retryable: false,
-      })
-    }
-    await this.providerCall('update', () =>
-      sandbox.update({ ports, networkPolicy: this.networkPolicy(ports) })
-    )
-    payload.gatewayPorts = ports
-    return this.sandbox(payload, false)
   }
 
   // The running sandbox, with the component preview port declared.
@@ -953,7 +877,8 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     return this.sandbox(payload, false)
   }
 
-  private async findSandbox(handle: VercelRuntimeHandle, resume: boolean) {
+  /** @internal also the agent server's (vercel_agent_server_driver.ts). */
+  async findSandbox(handle: VercelRuntimeHandle, resume: boolean) {
     try {
       return await this.sandbox(handle, resume)
     } catch (error) {
@@ -979,7 +904,8 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
   }
 
   // A sandbox with its agent also reaches the model providers and the API.
-  private networkPolicy(ports: readonly number[]): NetworkPolicy {
+  /** @internal also the agent server's (vercel_agent_server_driver.ts). */
+  networkPolicy(ports: readonly number[]): NetworkPolicy {
     return vercelNetworkPolicy([
       ...this.config.sandbox.egressAllowlist,
       ...this.config.artifactTransferHosts,
@@ -1018,7 +944,8 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     }
   }
 
-  private async providerCall<T>(operation: string, callback: () => Promise<T>) {
+  /** @internal also the agent server's (vercel_agent_server_driver.ts). */
+  async providerCall<T>(operation: string, callback: () => Promise<T>) {
     let lastError: unknown
     for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
@@ -1041,7 +968,7 @@ function componentPreviewNotStarted() {
   })
 }
 
-async function measureRuntimePhase<T>(phase: string, operation: () => Promise<T>) {
+export async function measureRuntimePhase<T>(phase: string, operation: () => Promise<T>) {
   const startedAt = performance.now()
   let outcome = 'succeeded'
   try {

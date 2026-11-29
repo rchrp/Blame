@@ -4,9 +4,10 @@ import PreviewLeaseService from '#services/preview_sessions/preview_lease_servic
 import PreviewCapabilityService from '#services/preview_gateway/preview_capability_service'
 import { opaqueRouteId } from '#services/preview_gateway/preview_edge_route_service'
 import ServerTokensService from '#services/server_tokens_service'
-import VercelSandboxDriver, {
+import WorkspaceArtifactService from '#services/workspace_artifacts/workspace_artifact_service'
+import VercelAgentServerDriver, {
   type AgentServerProviderRoute,
-} from '#services/sandboxes/vercel_sandbox_driver'
+} from '#services/sandboxes/vercel_agent_server_driver'
 import User from '#models/user'
 import env from '#start/env'
 import {
@@ -25,11 +26,18 @@ import {
 // as for every preview route.
 
 type Driver = Pick<
-  VercelSandboxDriver,
-  'agentServerStatus' | 'startAgentServer' | 'stopAgentServer'
+  VercelAgentServerDriver,
+  | 'agentProjectStatus'
+  | 'agentServerStatus'
+  | 'importAgentProject'
+  | 'startAgentServer'
+  | 'stopAgentServer'
 >
 
+type Artifacts = Pick<WorkspaceArtifactService, 'prepareProjectUpload' | 'projectDownload'>
+
 export type PreviewAgentServerDependencies = {
+  artifacts?: Artifacts
   capabilities?: Pick<PreviewCapabilityService, 'issue'>
   driver?: Driver
   lease?: Pick<PreviewLeaseService, 'renew'>
@@ -56,6 +64,7 @@ export type AgentServerGrant = {
 }
 
 export default class PreviewAgentServerService {
+  private readonly artifacts: Artifacts
   private readonly capabilities: Pick<PreviewCapabilityService, 'issue'>
   private readonly driver: Driver
   private readonly lease: Pick<PreviewLeaseService, 'renew'>
@@ -66,8 +75,9 @@ export default class PreviewAgentServerService {
   private readonly apiUrl: () => string
 
   constructor(dependencies: PreviewAgentServerDependencies = {}) {
+    this.artifacts = dependencies.artifacts ?? new WorkspaceArtifactService()
     this.capabilities = dependencies.capabilities ?? new PreviewCapabilityService()
-    this.driver = dependencies.driver ?? new VercelSandboxDriver()
+    this.driver = dependencies.driver ?? new VercelAgentServerDriver()
     this.lease = dependencies.lease ?? new PreviewLeaseService()
     this.lock = dependencies.lock ?? new PreviewDistributedLock()
     this.repository = dependencies.repository ?? new PreviewSessionRepository()
@@ -100,6 +110,50 @@ export default class PreviewAgentServerService {
       await this.lease.renew(sessionId, ownerUserId)
       return this.grant(route)
     })
+  }
+
+  /**
+   * Where the app uploads the story's project: a Git bundle of its target
+   * branch, with its history.
+   */
+  async prepareProject(
+    ownerUserId: string,
+    sessionId: string,
+    input: { sha256: string; size: number }
+  ) {
+    await this.runningHandle(ownerUserId, sessionId)
+    return this.artifacts.prepareProjectUpload({ sessionId, ownerUserId, ...input })
+  }
+
+  /**
+   * Clones the uploaded project into the workspace on the story's branch;
+   * a workspace that holds the story already is kept (its agent's work).
+   */
+  async importProject(
+    ownerUserId: string,
+    sessionId: string,
+    input: { artifactId: string; targetBranch: string; branch: string }
+  ) {
+    return this.lock.withLock(sessionId, async ({ fencingToken }) => {
+      const { handle, storyId } = await this.runningHandle(ownerUserId, sessionId)
+      fenceRuntimeHandle(handle, fencingToken)
+      await this.repository.setRuntimeHandle(sessionId, handle)
+      const bundle = await this.artifacts.projectDownload(input.artifactId, ownerUserId, sessionId)
+      const imported = await this.driver.importAgentProject(handle, {
+        ...bundle,
+        storyId,
+        targetBranch: input.targetBranch,
+        branch: input.branch,
+      })
+      await this.lease.renew(sessionId, ownerUserId)
+      return imported
+    })
+  }
+
+  /** The story whose Git the sandbox holds, if its project was imported. */
+  async projectStatus(ownerUserId: string, sessionId: string) {
+    const { handle } = await this.runningHandle(ownerUserId, sessionId)
+    return { project: await this.driver.agentProjectStatus(handle) }
   }
 
   /** Keeps the sandbox awake while its agent works: its server's own call. */

@@ -14,7 +14,7 @@ export default class PreviewWorkspaceArtifact extends BaseModel {
   @column()
   declare sessionId: string
   @column()
-  declare kind: 'source' | 'delta'
+  declare kind: 'source' | 'delta' | 'project'
   @column()
   declare mode: 'full' | 'delta' | null
   @column()
