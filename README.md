@@ -73,7 +73,7 @@ On macOS, you can also install it with [Homebrew](https://brew.sh):
 brew install --cask rchrp/tap/blame
 ```
 
-**Coming soon:** winget on Windows, once its package is merged, and the AUR package (`blame-bin`) on Arch, once AUR account registration reopens. I use Arch, btw: it is coming.
+**Coming soon:** winget on Windows, once its package is merged, and the AUR package (`blame-bin`) on Arch, once AUR account registration reopens.
 
 Then follow the [Quick start](#quick-start).
 
@@ -253,7 +253,7 @@ No. Blame keeps each task's app apart: its ports, services, and database. It is 
 <details>
 <summary><strong>Which AI providers can I use?</strong></summary>
 
-Seven: Anthropic, OpenAI, Google Gemini, and OpenRouter with an API key; any OpenAI-compatible endpoint, local models included; a **ChatGPT** sign-in; and **Claude Code**, which runs your installed Claude Code on your computer, signed in with your own Claude account. You can connect several and use a different model for each task. Your provider bills its own usage.
+Seven: Anthropic, OpenAI, Google Gemini, and OpenRouter with an API key; any OpenAI-compatible endpoint, local models included; a **ChatGPT** sign-in; and **Claude Code**, which runs your installed Claude Code on your computer, signed in with your own Claude account. Claude Code works for tasks that run on your computer (Local Container and Direct), not yet for Cloud Preview tasks. You can connect several and use a different model for each task. Your provider bills its own usage.
 
 </details>
 
