@@ -5,7 +5,16 @@
 import { randomUUID } from "node:crypto";
 import { runHostGh, type GhRunner } from "../../pull-request.js";
 import type { GitAgent } from "../git/agent.js";
-import { generateCommitMessage } from "../git/commit-message.js";
+import {
+  commitStoryWork,
+  generateCommitMessage,
+} from "../git/commit-message.js";
+import {
+  assertGitRepository,
+  assertRepositoryPath,
+  currentGitBranch,
+  git,
+} from "../../runtime-git.js";
 import { resolveMergeConflicts } from "../git/merge-conflicts.js";
 import { openPullRequest } from "../git/pull-request.js";
 import { approveAndMerge } from "../git/story-merge.js";
@@ -15,6 +24,7 @@ import type { TaskHost } from "./handlers.js";
 type GitMethod =
   | "approveAndMerge"
   | "openPullRequest"
+  | "commitStoryWork"
   | "generateCommitMessage"
   | "resolveMergeConflicts";
 
@@ -37,6 +47,17 @@ export function gitTaskHandlers(
   return {
     approveAndMerge: (input) => approveAndMerge(input, agent),
     openPullRequest: (input) => openPullRequest(input, { agent, gh }),
+    commitStoryWork: async (input) => {
+      assertRepositoryPath(input.worktree, "worktree");
+      await assertGitRepository(input.worktree);
+      // Only the story's own branch: never the project folder's.
+      if ((await currentGitBranch(input.worktree)) !== input.storyBranch)
+        throw new Error(`The worktree is not on ${input.storyBranch}.`);
+      await commitStoryWork(input, agent);
+      return {
+        head: (await git(input.worktree, ["rev-parse", "HEAD"])).trim(),
+      };
+    },
     generateCommitMessage: (input) => generateCommitMessage(input, agent),
     resolveMergeConflicts: (input) => resolveMergeConflicts(input, agent),
   };

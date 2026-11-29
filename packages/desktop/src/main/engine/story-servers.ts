@@ -10,9 +10,7 @@
 //
 // With no server added nothing here runs: every call stays on this computer.
 
-import { execFile } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { promisify } from "node:util";
 import type {
   EngineHostEvent,
   EngineHostInput,
@@ -20,18 +18,22 @@ import type {
 } from "@blame/agent-runtime/engine-protocol";
 import { BlameServerClient } from "../../server/server-client.ts";
 import {
-  sshCommand,
   sshDial,
   SshForwards,
   type SshTarget,
 } from "../../server/server-dial.ts";
 import { ServerCallError } from "../../server/server-protocol.ts";
-import { readGitIdentity } from "../git-identity.ts";
-import { hostGitCommand } from "../host-git.ts";
 import { EngineHostRouter, type EngineViewer } from "./engine-host-router.ts";
 import { remoteAppServices } from "./remote-app-services.ts";
-
-const execFileAsync = promisify(execFile);
+import {
+  approveHere,
+  pullRequestHere,
+  pushProject,
+  type ApproveInput,
+  type GitHere,
+  type GitServer,
+  type PullRequestInput,
+} from "./story-server-git.ts";
 
 /** A server as the person added it (`servers.json` in the app's data). */
 export type StoryServerEntry = {
@@ -84,6 +86,10 @@ export type StoryServersDeps = {
   windowsConnection(): EngineHostInput<"connect"> | undefined;
   /** This computer's API without an account, when the windows use it. */
   localApi(): Promise<{ url: string; token: string }> | undefined;
+  /** A workspace call made on this computer (its own preview variables). */
+  localWorkspace(method: string, input: unknown): Promise<unknown>;
+  /** A call to this computer's own engine host (its git flows). */
+  localCall(method: EngineHostMethod, input: unknown): Promise<unknown>;
   /** Each window's projects and settings, as the app's engine host was told. */
   windowSyncs(): StorySync[];
   /** A window gets an event of a server's engine host. */
@@ -412,6 +418,16 @@ export class StoryServers {
       if (server.runnerId)
         this.subscriptions.set(subscription, server.runnerId);
     }
+    // The story's work joins the project here, with this computer's Git,
+    // remote and GitHub sign-in: the server only commits it.
+    if (method === "storyApprove")
+      return approveHere(this.git(server), this.here(), input as ApproveInput);
+    if (method === "openPullRequest")
+      return pullRequestHere(
+        this.git(server),
+        this.here(),
+        input as PullRequestInput,
+      );
     return server.call(method, input);
   }
 
@@ -617,8 +633,17 @@ export class StoryServers {
     input: unknown,
     signal: AbortSignal,
   ) {
-    if (method === "app.syncProject")
-      return this.syncProject(server, input as { projectId: string });
+    if (method === "app.syncProject") {
+      const { projectId } = input as { projectId: string };
+      return pushProject(this.git(server), this.here(), {
+        projectId,
+        targetBranches: [...this.stories.values()].flatMap((story) =>
+          story.projectId === projectId && story.targetBranch
+            ? [story.targetBranch]
+            : [],
+        ),
+      });
+    }
     // This computer's parts of a story's step: none for a story there.
     if (
       method === "app.prepareStoryTurn" ||
@@ -642,74 +667,25 @@ export class StoryServers {
     );
   }
 
-  /**
-   * Before a story starts on a server: the project's branch (and those the
-   * stories placed there start from) pushed to its copy there, with the
-   * identity this computer commits with. Git and SSH are the person's own.
-   */
-  private async syncProject(server: StoryServer, input: { projectId: string }) {
-    const path = this.projectPath(input.projectId);
-    if (!path) throw new Error("The project is not open on this computer.");
-    const git = (args: string[], env?: NodeJS.ProcessEnv) =>
-      execFileAsync(hostGitCommand(), args, {
-        cwd: path,
-        timeout: 10 * 60_000,
-        maxBuffer: 16 * 1024 * 1024,
-        env: { ...process.env, ...env },
-      }).then(({ stdout }) => String(stdout).trim());
-    const current = await git(["branch", "--show-current"]);
-    if (!current)
-      throw new Error(
-        "The project folder is on no branch: Blame pushes a branch to the server.",
-      );
-    const wanted = new Set([current]);
-    for (const story of this.stories.values())
-      if (story.projectId === input.projectId && story.targetBranch)
-        wanted.add(story.targetBranch);
-    const branches: string[] = [];
-    for (const branch of wanted)
-      if (
-        await git([
-          "rev-parse",
-          "--verify",
-          "--quiet",
-          `refs/heads/${branch}`,
-        ]).then(
-          () => true,
-          () => false,
-        )
-      )
-        branches.push(branch);
-    const identity = await readGitIdentity({ root: path });
-    const { path: copy } = await server.request<{ path: string }>(
-      "server.projectMirror",
-      {
-        projectId: input.projectId,
-        identity: identity.configured
-          ? { name: identity.name, email: identity.email }
-          : null,
-      },
-    );
-    await git(
-      [
-        "push",
-        "--quiet",
-        "--force",
-        `${server.entry.host}:${copy}`,
-        ...branches.map(
-          (branch) => `refs/heads/${branch}:refs/heads/${branch}`,
-        ),
-      ],
-      { GIT_SSH_COMMAND: sshCommand(server.target) },
-    );
-    await server.request("server.projectMirrorCheckout", {
-      projectId: input.projectId,
-      branch: current,
-    });
-    this.deps.log(
-      `${server.entry.host}: pushed ${branches.join(", ")} of ${input.projectId}`,
-    );
-    return { branches };
+  /** A server, as the Git flows use it. */
+  private git(server: StoryServer): GitServer {
+    return {
+      host: server.entry.host,
+      target: server.target,
+      projectsDirectory: server.info?.projectsDirectory,
+      call: (method, input) => server.call(method, input),
+      request: (method, input) => server.request(method, input),
+    };
+  }
+
+  /** This computer, as the Git flows use it. */
+  private here(): GitHere {
+    return {
+      projectPath: (projectId) => this.projectPath(projectId),
+      localCall: (method, input) => this.deps.localCall(method, input),
+      localApi: () => this.deps.localApi(),
+      log: (line) => this.deps.log(line),
+    };
   }
 
   private projectPath(projectId: string) {
@@ -721,7 +697,21 @@ export class StoryServers {
 
   /** A workspace call to a server: its log streams are remembered there. */
   async workspaceCall(server: StoryServer, method: string, input: unknown) {
-    const value = (input ?? {}) as { streamId?: unknown };
+    const value = (input ?? {}) as {
+      streamId?: unknown;
+      scope?: unknown;
+      worktree?: unknown;
+    };
+    // A project's variable set from a server story: this computer keeps
+    // the project's variables, and sends them with the project.
+    if (method === "preview-environment:set" && value.scope === "project") {
+      const home = this.projectPathOfWorktree(String(value.worktree ?? ""));
+      if (home)
+        await this.deps.localWorkspace("preview-environment:set", {
+          ...(input as object),
+          worktree: home,
+        });
+    }
     const result = await server.request<unknown>(method, input);
     const streamId = (result as { streamId?: unknown } | null)?.streamId;
     if (typeof streamId === "string" && server.runnerId)
@@ -732,6 +722,18 @@ export class StoryServers {
     )
       this.streams.delete(value.streamId);
     return result;
+  }
+
+  /** The project folder here of a story worktree on a server. */
+  private projectPathOfWorktree(worktree: string) {
+    for (const story of this.stories.values())
+      if (
+        story.worktree &&
+        (worktree === story.worktree ||
+          worktree.startsWith(`${story.worktree}/`))
+      )
+        return this.projectPath(story.projectId);
+    return undefined;
   }
 
   /** The server a workspace call is about, if a server has it. */

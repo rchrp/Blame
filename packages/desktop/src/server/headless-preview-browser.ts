@@ -19,7 +19,9 @@ import {
 import { previewNavigationPolicy } from "../main/preview-browser/preview-navigation-policy.ts";
 
 const viewport = { height: 900, width: 1440 };
-const startTimeoutMs = 20_000;
+// A small server, or one busy with previews, can take its time for a
+// first start of Chrome.
+const startTimeoutMs = 60_000;
 
 type Message = {
   id?: number;

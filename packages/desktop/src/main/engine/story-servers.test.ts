@@ -26,6 +26,8 @@ test("each call goes to the machine that has its story, session or worktree", as
     desktop: {},
     windowsConnection: () => undefined,
     localApi: () => undefined,
+    localWorkspace: async () => undefined,
+    localCall: async () => undefined,
     windowSyncs: () => [],
     route: () => undefined,
     changed: () => undefined,

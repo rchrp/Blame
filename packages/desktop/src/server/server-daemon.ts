@@ -34,7 +34,10 @@ import { fileSecretStorage } from "./file-secret-storage.ts";
 import { ApprovalInbox } from "./approval-inbox.ts";
 import { ClientState } from "./client-state.ts";
 import { ServerLocalApi } from "./server-local-api.ts";
-import { configurePreviewVariables } from "../main/preview-environment/variables-store.ts";
+import {
+  configurePreviewVariables,
+  previewVariablesStore,
+} from "../main/preview-environment/variables-store.ts";
 import { ServerCallError } from "./server-protocol.ts";
 import { ingressConfig, ingressRefusal } from "./ingress/ingress-config.ts";
 import { startIngress, type ServerIngress } from "./ingress/server-ingress.ts";
@@ -149,6 +152,37 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   gateway.serve("server.projectMirrorCheckout", (value) =>
     mirrors.checkout(value as Parameters<typeof mirrors.checkout>[0]),
   );
+  // The project's preview variables as the app has them, sealed here with
+  // this server's key: its stories' previews start with them.
+  gateway.serve("server.projectVariables", async (value) => {
+    const { projectId, variables } = (value ?? {}) as {
+      projectId?: string;
+      variables?: Array<{ key: string; value: string; serviceId?: string }>;
+    };
+    const store = previewVariablesStore();
+    if (!store || !projectId || !Array.isArray(variables))
+      throw new ServerCallError({ message: "The variables are not valid." });
+    const root = mirrors.pathOf(projectId);
+    const same = (
+      left: { key: string; serviceId?: string },
+      right: { key: string; serviceId?: string },
+    ) =>
+      left.key === right.key &&
+      (left.serviceId ?? "") === (right.serviceId ?? "");
+    for (const kept of await store.variables("project", root))
+      if (!variables.some((variable) => same(variable, kept)))
+        await store.set("project", root, {
+          key: kept.key,
+          ...(kept.serviceId ? { serviceId: kept.serviceId } : {}),
+        });
+    for (const variable of variables)
+      await store.set("project", root, {
+        key: variable.key,
+        value: String(variable.value),
+        ...(variable.serviceId ? { serviceId: variable.serviceId } : {}),
+      });
+    return { count: variables.length };
+  });
   gateway.serve("engine.call", async (value, { client }) => {
     let { method, input } = (value ?? {}) as {
       method?: EngineHostMethod;

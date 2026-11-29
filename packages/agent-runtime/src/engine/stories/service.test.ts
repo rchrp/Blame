@@ -640,3 +640,46 @@ test("a story another machine took first is left to it", async () => {
     api.restore();
   }
 });
+
+test("a server runs its story in a worktree of its own, never Direct, even with no preview environment", async () => {
+  const api = fakeApi([
+    row("there", "a", { runMode: "direct", runnerId: "server:vps" }),
+  ]);
+  const fake = fakeHost();
+  const made: Array<{ direct?: boolean; runtimeProfile?: string }> = [];
+  const host = {
+    ...fake.host,
+    runner: "server:vps",
+    desktop: {
+      ...fake.host.desktop,
+      createStoryWorktree: async (input: {
+        direct?: boolean;
+        runtimeProfile?: string;
+      }) => {
+        made.push(input);
+        return {
+          branch: "story-there",
+          targetBranch: "main",
+          workspaceMode: "local-container" as const,
+          worktree: "/srv/worktrees/story-there",
+        };
+      },
+    },
+  };
+  const { service: stories, close } = await service(host as never);
+  try {
+    await sync(stories, [{ id: "a", path: "/srv/projects/a" }]);
+    await settle(() => fake.calls.some(({ method }) => method === "send"));
+    assert.deepEqual(
+      made.map(({ direct, runtimeProfile }) => ({ direct, runtimeProfile })),
+      [{ direct: false, runtimeProfile: "local-container" }],
+    );
+    const story = api.stories.get("there")!;
+    assert.equal(story.runMode, "direct", "the person's choice is kept");
+    assert.equal(story.workspaceMode, "local-container");
+    assert.equal(story.worktree, "/srv/worktrees/story-there");
+  } finally {
+    await close();
+    api.restore();
+  }
+});

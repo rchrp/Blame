@@ -745,6 +745,7 @@ export class StoryService {
     const connection = this.host.api();
     if (!connection) throw new Error("Sign in to run user stories.");
     return {
+      runner: this.host.runner ?? null,
       api: storyApi(connection),
       connection,
       preferences: this.windows.preferences(),

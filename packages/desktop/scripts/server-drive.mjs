@@ -498,7 +498,11 @@ async function driveStoryOnServer(options) {
     check("the project is known to this computer's API", Boolean(projectId));
     await dismissPreviewSetup(cdp);
     const here = await api(cdp, "/projects/user-stories", "POST", { projectId, title: "Here", summary: "Stay on this computer.", status: "ready", runMode: "direct" });
-    const there = await api(cdp, "/projects/user-stories", "POST", { projectId, title: "There", summary: "Take your time on the server.", status: "ready", runMode: "direct", runnerId });
+    // A preview variable of the project, set on this computer: it goes to the server sealed.
+    const secret = "drive-secret-value-73";
+    await cdp.evaluate(`window.blame.previewEnvironment.set({ worktree: ${JSON.stringify(project)}, key: "SHOP_NAME", scope: "project", value: ${JSON.stringify(secret)} })`);
+    // As the selector places it: a Local Container on the server.
+    const there = await api(cdp, "/projects/user-stories", "POST", { projectId, title: "There", summary: "Take your time on the server.", status: "ready", runMode: "local-container", runnerId });
     await cdp.evaluate(`window.blame.engine.call("storyRefresh", {})`);
     let hereStory;
     let thereStory;
@@ -507,7 +511,9 @@ async function driveStoryOnServer(options) {
       thereStory = await storyOf(cdp, { ...there, projectId });
       return Boolean(hereStory?.engineSessionId && thereStory?.status === "in-progress" && thereStory.agentStatus === "Running" && thereStory.engineSessionId);
     }, 120_000, "both stories to start").catch(() => undefined);
-    check("the server's story starts there, from its copy of the project", thereStory?.status === "in-progress" && String(thereStory?.worktree ?? "").includes("/blame-server/projects/"), JSON.stringify({ status: thereStory?.status, worktree: thereStory?.worktree, error: thereStory?.agentLastError }));
+    check("the server's story starts there, in a worktree of its own", thereStory?.status === "in-progress" && thereStory?.workspaceMode === "local-container" && String(thereStory?.worktree ?? "").includes("/.local/share/blame/runtime/worktrees/"), JSON.stringify({ status: thereStory?.status, mode: thereStory?.workspaceMode, worktree: thereStory?.worktree, error: thereStory?.agentLastError }));
+    const variables = await remote(`cat ${data}/preview-variables.json 2>/dev/null || true`);
+    check("the project's preview variables reached the server, sealed", variables.includes("SHOP_NAME") && !variables.includes(secret) && !(await remote(`grep -rl ${secret} ${data} 2>/dev/null || true`)));
     const copied = thereStory?.worktree ? await remote(`git -C ${thereStory.worktree} log --format=%s -1 && git -C ${thereStory.worktree} config user.email`).catch((error) => String(error)) : "";
     check("the app pushed the project's branch and its Git identity to the server", copied.includes("Initial commit") && copied.includes("demo@example.com"), copied.replace(/\n/g, " | "));
     await until(() => modelEvents.some((event) => event.line === "MOCK_AGENT_ASKED"), 60_000, "the agent's model request on the server").catch(() => undefined);
@@ -542,6 +548,26 @@ async function driveStoryOnServer(options) {
     check("the app lists the story's files on the server", JSON.stringify(files).includes("package.json"), JSON.stringify(files).slice(0, 120));
     const terminal = await cdp.evaluate(`window.blame.terminal.start({ cwd: ${JSON.stringify(thereStory?.worktree ?? "")} }).then(() => "started", (error) => String(error))`);
     check("a terminal in the server's story is refused here", terminal.includes("runs on"), terminal);
+
+    // The agent's work on the server, as its edit would leave it: reviewed and merged here.
+    const serverWorktree = thereStory.worktree;
+    await remote(`printf '%s\\n' 'export const shop = "Server"' > ${thereStory.worktree}/src/index.js`);
+    const stats = await cdp.evaluate(`window.blame.workspace.gitDiffStats({ root: ${JSON.stringify(thereStory.worktree)} })`).catch((error) => String(error));
+    check("the story's diff is read on the server", JSON.stringify(stats).includes("index.js") || /"(?:additions|insertions|files)":[1-9]/.test(JSON.stringify(stats)), JSON.stringify(stats).slice(0, 160));
+    const outcome = await cdp
+      .evaluate(`window.blame.engine.call("storyApprove", { storyId: ${JSON.stringify(there.id)}, push: false, model: { providerId: "anthropic", modelId: "claude-sonnet-5-5" } })`)
+      .catch((error) => ({ error: String(error) }));
+    const merged = await readFile(join(project, "src/index.js"), "utf8");
+    const log = (await execFileAsync("git", ["log", "--format=%s", "-3"], { cwd: project })).stdout;
+    check("Approve & Merge brings the server's work into the project here", merged.includes("Server") && !outcome?.error, JSON.stringify({ error: outcome?.error, file: merged.trim(), log: log.trim().split("\n") }));
+    thereStory = await storyOf(cdp, { ...there, projectId });
+    check("the story is done, with its merge", thereStory?.status === "done" && Boolean(thereStory?.mergeCommit), JSON.stringify({ status: thereStory?.status, mergeCommit: thereStory?.mergeCommit }));
+    // Its cleanup runs after the story is done.
+    let gone = "";
+    await until(async () => (gone = await remote(`test -e ${JSON.stringify(serverWorktree)} && echo here || echo gone`).catch(() => "?")).includes("gone"), 60_000, "the server's worktree to go").catch(() => undefined);
+    const worktrees = (await execFileAsync("git", ["worktree", "list"], { cwd: project })).stdout.trim().split("\n");
+    check("its worktree is gone from the server", gone.includes("gone"), JSON.stringify({ server: gone, worktree: serverWorktree }));
+    check("no worktree of the merge is left on this computer", worktrees.length === 1, worktrees.join(" | "));
     await dismissPreviewSetup(cdp);
     await delay(1500);
     await cdp.shot(options.out, "story-on-02-in-review-after-reopen");

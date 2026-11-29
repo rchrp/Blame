@@ -45,12 +45,14 @@ export function agentOwnsWorkspace(worktree: string) {
 export const engineGitFlows: ReadonlySet<string> = new Set([
   "approveAndMerge",
   "openPullRequest",
+  "commitStoryWork",
   "generateCommitMessage",
   "resolveMergeConflicts",
 ]);
 const engineDeliveries = new Set([
   "approveAndMerge",
   "openPullRequest",
+  "commitStoryWork",
   "resolveMergeConflicts",
 ]);
 

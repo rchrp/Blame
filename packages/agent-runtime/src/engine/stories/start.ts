@@ -44,6 +44,8 @@ export type StoryEventExtra = Omit<
 
 /** What the service gives a start, a turn or an ending. */
 export type StoryContext = {
+  /** The machine the host is: a Blame server's `server:<id>`, else none. */
+  runner?: string | null;
   api: StoryApi;
   connection: ApiConnection;
   preferences: StoryPreferences | undefined;
@@ -89,6 +91,11 @@ export async function startStory(
   if (!preferences || !turn) return { wait: { kind: "no-model" } };
   const snapshot = await api.initialization(story.projectId);
   let mode = story.runMode ?? preferences.runMode;
+  // A server has no folder of the person's to work in, and no cloud of
+  // theirs: its story always gets a worktree of its own there, with its
+  // preview in the server's Docker, or none until the project has one.
+  const onServer = Boolean(context.runner);
+  if (onServer) mode = "local-container";
   const gate = initializationDecision(
     snapshot.initialization,
     mode,
@@ -98,10 +105,10 @@ export async function startStory(
   if (gate === "wait") return { wait: { kind: "initialization" } };
   // An epic's story never runs Direct (in the person's folder, on its
   // branch): it waits for the preview environment to be fixed.
-  if (story.epicId && (gate === "run-direct" || mode === "direct"))
+  if (story.epicId && !onServer && (gate === "run-direct" || mode === "direct"))
     return { wait: { kind: "epic", epicId: story.epicId, hold: "direct" } };
   // No usable preview environment: run Direct rather than wait for one.
-  if (gate === "run-direct") {
+  if (gate === "run-direct" && !onServer) {
     await context.patch(story, { runMode: "direct" }, { directFallback: true });
     mode = "direct";
   }
