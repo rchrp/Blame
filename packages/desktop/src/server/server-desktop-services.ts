@@ -312,10 +312,14 @@ function deviceKeyId(input: unknown) {
   return `${providerId ?? ""}\u0000${label ?? ""}`;
 }
 
+// No app to ask, or one that does not serve this (a probe, an older app):
+// the server does without it.
 function appAway(error: unknown) {
   return (
     error instanceof ServerCallError &&
-    (error.code === "client_away" || error.code === "disconnected")
+    (error.code === "client_away" ||
+      error.code === "disconnected" ||
+      error.code === "unknown_method")
   );
 }
 
