@@ -36,6 +36,8 @@ type UserStoryData = {
   mergeCommit?: string | null
   runConfigurationId?: string | null
   workspaceMode?: 'local-container' | 'cloud-mirror' | null
+  worktree?: string | null
+  runnerId?: string | null
   ambition?: 'quick' | 'standard' | 'ambitious' | null
   startsAfter: string[]
   modelIntent: 'cheaper' | 'balanced' | 'smarter' | null
@@ -98,6 +100,7 @@ const summaryKeys = [
   'requestedModel',
   'runConfigurationId',
   'runMode',
+  'runnerId',
   'startsAfter',
   'status',
   'storyNumber',
@@ -230,6 +233,54 @@ test.group('user stories', (group) => {
 
     const shown = await client.get(`/api/v1/projects/user-stories/${created.data.id}`).loginAs(user)
     assert.isNull((shown.body() as UserStoryBody).data.ambition)
+  })
+
+  test('keeps the server a story runs on, and only one machine takes it', async ({
+    client,
+    assert,
+  }) => {
+    const user = await createUser()
+    const project = await createProject(user.id, 'Alpha')
+
+    const createdResponse = await client.post('/api/v1/projects/user-stories').loginAs(user).json({
+      projectId: project.id,
+      title: 'On my server',
+      summary: 'Runs there',
+      status: 'ready',
+      runnerId: 'server:vps-1',
+    })
+    const created = createdResponse.body() as UserStoryBody
+    assert.equal(created.data.runnerId, 'server:vps-1')
+
+    const refused = await client
+      .patch(`/api/v1/projects/user-stories/${created.data.id}`)
+      .loginAs(user)
+      .json({ runnerId: '/home/me' })
+    refused.assertStatus(422)
+
+    const taken = await client
+      .patch(`/api/v1/projects/user-stories/${created.data.id}`)
+      .loginAs(user)
+      .json({ status: 'in-progress', ifStatus: 'ready' })
+    taken.assertStatus(200)
+    assert.equal((taken.body() as UserStoryBody).data.status, 'in-progress')
+
+    // The second machine finds it taken, and changes nothing.
+    const late = await client
+      .patch(`/api/v1/projects/user-stories/${created.data.id}`)
+      .loginAs(user)
+      .json({ status: 'in-progress', worktree: '/elsewhere', ifStatus: 'ready' })
+    late.assertStatus(409)
+    const shown = await client.get(`/api/v1/projects/user-stories/${created.data.id}`).loginAs(user)
+    const story = (shown.body() as UserStoryBody).data
+    assert.isNull(story.worktree)
+    assert.equal(story.runnerId, 'server:vps-1')
+
+    const local = await client
+      .patch(`/api/v1/projects/user-stories/${created.data.id}`)
+      .loginAs(user)
+      .json({ runnerId: null })
+    assert.isNull((local.body() as UserStoryBody).data.runnerId)
   })
 
   test('rejects an unknown story ambition', async ({ client }) => {

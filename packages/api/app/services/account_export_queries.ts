@@ -96,6 +96,7 @@ const userStoryColumns = [
   'worktree',
   'workspace_mode',
   'run_mode',
+  'runner_id',
   'ambition',
   'starts_after',
   'model_intent',

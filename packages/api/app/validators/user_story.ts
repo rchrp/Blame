@@ -51,6 +51,14 @@ const requestedModel = vine
   .nullable()
   .optional()
 const epicId = vine.string().trim().minLength(1).maxLength(64).nullable().optional()
+// The machine that runs the story: a Blame server's id, or null for the
+// app's own computer.
+const runnerId = vine
+  .string()
+  .trim()
+  .regex(/^server:[A-Za-z0-9_-]{1,64}$/)
+  .nullable()
+  .optional()
 export const nullableDateTime = vine
   .string()
   .trim()
@@ -89,6 +97,7 @@ export const createUserStoryValidator = vine.create({
   worktree: vine.string().trim().maxLength(2048).nullable().optional(),
   workspaceMode: vine.enum(['local-container', 'cloud-mirror', 'direct']).nullable().optional(),
   runMode: vine.enum(['local-container', 'vercel-compose', 'direct']).nullable().optional(),
+  runnerId,
   ambition: vine.enum(['quick', 'standard', 'ambitious']).nullable().optional(),
   startsAfter,
   modelIntent,
@@ -111,6 +120,9 @@ export const updateUserStoryValidator = vine.withMetaData<{ storyId: string }>()
   fileAttachments: vine.array(fileAttachment).nullable().optional(),
   fileAttachmentUploadPending: vine.boolean().optional(),
   status: status.optional(),
+  // The update applies only while the story still has this status: two
+  // machines cannot both take a queued story.
+  ifStatus: status.optional(),
   priority: priority.optional(),
   owner: vine.string().trim().minLength(1).maxLength(255).optional(),
   branch: vine.string().trim().maxLength(255).nullable().optional(),
@@ -120,6 +132,7 @@ export const updateUserStoryValidator = vine.withMetaData<{ storyId: string }>()
   worktree: vine.string().trim().maxLength(2048).nullable().optional(),
   workspaceMode: vine.enum(['local-container', 'cloud-mirror', 'direct']).nullable().optional(),
   runMode: vine.enum(['local-container', 'vercel-compose', 'direct']).nullable().optional(),
+  runnerId,
   ambition: vine.enum(['quick', 'standard', 'ambitious']).nullable().optional(),
   startsAfter,
   modelIntent,

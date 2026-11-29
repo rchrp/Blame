@@ -205,6 +205,11 @@ export default class UserStory extends BaseModel {
   @column()
   declare runMode: UserStoryRunMode | null
 
+  // The machine that runs the story: null for the app's own computer, or
+  // `server:<id>` for a Blame server. Only that machine starts it.
+  @column()
+  declare runnerId: string | null
+
   @column()
   declare ambition: UserStoryAmbition | null
 
