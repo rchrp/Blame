@@ -126,6 +126,16 @@ export type RunnerRequest = (
     }
   | { operation: "agent-server-status" }
   | { operation: "agent-server-stop" }
+  | {
+      operation: "agent-project-import";
+      downloadUrl: string;
+      sha256: string;
+      size: number;
+      storyId: string;
+      targetBranch: string;
+      branch: string;
+    }
+  | { operation: "agent-project-status" }
 ) & { fencingToken: number };
 
 export type RunnerSuccess<T = unknown> = { ok: true; result: T };

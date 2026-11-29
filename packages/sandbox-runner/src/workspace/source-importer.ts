@@ -97,7 +97,7 @@ export async function importSourceArtifact(source: SourceArtifact) {
   }
 }
 
-async function readBoundedResponse(stream: ReadableStream<Uint8Array>, expectedSize: number) {
+export async function readBoundedResponse(stream: ReadableStream<Uint8Array>, expectedSize: number) {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];
   let received = 0;
@@ -577,7 +577,7 @@ function validateManifest(value: SourceManifest, baseline = false) {
   }
 }
 
-function validatedHttpsUrl(value: string) {
+export function validatedHttpsUrl(value: string) {
   const url = new URL(value);
   if (url.protocol !== "https:" || url.username || url.password || url.hash) {
     throw runnerError("SOURCE_URL_INVALID", "Source URL is invalid.");

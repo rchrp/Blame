@@ -21,6 +21,10 @@ import {
 } from "@blame/preview-runtime";
 import { AgentServerSupervisor } from "./agent-server/agent-server-supervisor.js";
 import {
+  agentProjectState,
+  importAgentProject,
+} from "./agent-server/agent-project.js";
+import {
   addToGroup,
   ensureIdentity,
   identity as systemUserIdentity,
@@ -86,6 +90,13 @@ async function agentServerIdentity() {
   return systemUserIdentity(agentServerSandbox.user);
 }
 
+async function agentIdentities() {
+  return {
+    project: await projectIdentity(),
+    agent: await agentServerIdentity(),
+  };
+}
+
 export class RunnerApplication {
   async dispatch(request: RunnerRequest): Promise<unknown> {
     switch (request.operation) {
@@ -133,6 +144,10 @@ export class RunnerApplication {
         return agentServers.status();
       case "agent-server-stop":
         return agentServers.stop();
+      case "agent-project-import":
+        return importAgentProject(request, { identities: agentIdentities });
+      case "agent-project-status":
+        return agentProjectState();
       case "surface-action": {
         const state = await requiredPreparedState();
         const service = state.plan?.services.find(
@@ -498,6 +513,13 @@ export class RunnerApplication {
   private async importSource(
     request: Extract<RunnerRequest, { operation: "source-import" }>,
   ) {
+    // A Cloud Sandbox story's workspace is its agent's Git: a preview's
+    // snapshot would replace the agent's work.
+    if (await agentProjectState())
+      throw runnerError(
+        "AGENT_OWNS_WORKSPACE",
+        "This sandbox's workspace belongs to its story's agent.",
+      );
     const state = await readRuntimeState();
     if (state.running && !liveSourceImportAllowed(request.source))
       throw runnerError(
