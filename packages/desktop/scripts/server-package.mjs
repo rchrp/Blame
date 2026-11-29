@@ -147,6 +147,10 @@ export async function packageServer(options = {}) {
         `No ${binary} for linux-${arch}: run \`node scripts/build-engine-binaries.mjs linux-${arch}\`.`,
       );
   await cp(engine, join(root, "engine"), { recursive: true });
+  // Executable whatever their source: the release workflow's come from a
+  // downloaded artifact, which keeps no file mode.
+  for (const binary of ["blame-engine", "blame-harness"])
+    await chmod(join(root, "engine", binary), 0o755);
 
   await mkdir(join(root, "bin"), { recursive: true });
   await writeFile(
