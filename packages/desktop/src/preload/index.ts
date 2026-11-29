@@ -622,6 +622,20 @@ const api: BlameDesktopApi = {
     list: () => ipcRenderer.invoke("story-servers:list"),
     add: (input) => ipcRenderer.invoke("story-servers:add", input),
     remove: (host) => ipcRenderer.invoke("story-servers:remove", host),
+    check: (host) => ipcRenderer.invoke("story-servers:check", { host }),
+    install: (host) => ipcRenderer.invoke("story-servers:install", { host }),
+    onInstallProgress: (callback) => {
+      const handler = (
+        _event: IpcRendererEvent,
+        progress: Parameters<typeof callback>[0],
+      ) => callback(progress);
+      ipcRenderer.on("story-servers:install-progress", handler);
+      return () =>
+        ipcRenderer.removeListener("story-servers:install-progress", handler);
+    },
+    keys: (host) => ipcRenderer.invoke("story-servers:keys", { host }),
+    saveKey: (input) => ipcRenderer.invoke("story-servers:save-key", input),
+    removeKey: (input) => ipcRenderer.invoke("story-servers:remove-key", input),
     place: (placements, projectId) =>
       ipcRenderer.invoke("story-servers:place", placements, projectId),
     onChanged: (callback) => {

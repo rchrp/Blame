@@ -22,6 +22,8 @@ export type {
 } from "./context/platform-agent-import"
 export type { RunLogsClient } from "./context/platform-run-logs"
 export type {
+  StoryServerCheck,
+  StoryServerKey,
   StoryServerPlacement,
   StoryServersClient,
   StoryServerView,

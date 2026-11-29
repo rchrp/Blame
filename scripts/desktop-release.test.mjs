@@ -67,6 +67,26 @@ test("collect merges per-platform artifacts into one release with checksums", as
   }
 });
 
+test("collect keeps the Blame server packages, with their checksums", async () => {
+  const root = await mkdtemp(join(tmpdir(), "desktop-release-test-"));
+  try {
+    await artifacts(join(root, "artifacts"), {
+      ...completeArtifacts,
+      "desktop-server/blame-server-1.2.0-linux-x64.tar.gz": "x64",
+      "desktop-server/blame-server-1.2.0-linux-arm64.tar.gz": "arm64",
+      "desktop-server/blame-server-1.2.0.tar": "ignored",
+    });
+    const result = collect(join(root, "artifacts"), join(root, "release"));
+    assert.equal(result.status, 0, result.stderr);
+    const checksums = await readFile(join(root, "release/SHA256SUMS"), "utf8");
+    assert.match(checksums, /^[a-f0-9]{64} {2}blame-server-1\.2\.0-linux-x64\.tar\.gz$/m);
+    assert.match(checksums, /^[a-f0-9]{64} {2}blame-server-1\.2\.0-linux-arm64\.tar\.gz$/m);
+    assert.doesNotMatch(checksums, /blame-server-1\.2\.0\.tar$/m);
+  } finally {
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 test("collect writes the release notes into the update metadata the app reads", async () => {
   const root = await mkdtemp(join(tmpdir(), "desktop-release-test-"));
   try {

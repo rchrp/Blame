@@ -21,11 +21,44 @@ export type StoryServerPlacement = {
   targetBranch?: string | null
 }
 
+// What a server has, and what it lacks to run the Blame server.
+export type StoryServerCheck = {
+  arch: "arm64" | "x64" | null
+  problems: string[]
+  notes: string[]
+  // The Blame server version installed there, and the one this app installs.
+  installed: string | null
+  available: string
+  docker: boolean
+}
+
+// A model key a server keeps for its agents (never its value).
+export type StoryServerKey = {
+  id: string
+  providerId: string
+  label: string
+  baseUrl: string | null
+}
+
 export type StoryServersClient = {
   list(): Promise<StoryServerView[]>
   // A host as the person's SSH config names it (`my-vps`, `me@my-vps`).
   add(input: { host: string; name?: string }): Promise<StoryServerView[]>
   remove(host: string): Promise<StoryServerView[]>
+  check(host: string): Promise<StoryServerCheck>
+  // Installs or updates the Blame server of this app's version there.
+  install(host: string): Promise<{ version: string; notes: string[] }>
+  onInstallProgress(
+    callback: (progress: { host: string; text: string }) => void
+  ): () => void
+  keys(host: string): Promise<StoryServerKey[]>
+  saveKey(input: {
+    host: string
+    providerId: string
+    apiKey: string
+    baseUrl?: string
+  }): Promise<StoryServerKey[]>
+  removeKey(input: { host: string; id: string }): Promise<StoryServerKey[]>
   // Every story of the project that names a server: the others no longer do.
   place(
     placements: StoryServerPlacement[],

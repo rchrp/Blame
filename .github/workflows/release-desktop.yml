@@ -259,9 +259,43 @@ jobs:
             packages/desktop/dist/*.zip
             packages/desktop/dist/latest*.yml
 
+  # The Blame server for a Linux computer, which the app installs over SSH
+  # (packages/desktop/src/server/server-install.ts): one package per
+  # architecture, named with the app's version, so that an app installs its
+  # own and checks it against SHA256SUMS.
+  server:
+    name: Blame server packages
+    needs: [preflight, engine]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.preflight.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+        with:
+          save-cache: "false"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: engine-linux-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/engine-binaries
+      - name: Build the workspace packages it ships
+        run: pnpm exec turbo run build --filter="@blame/desktop^..."
+      - name: Package the Blame server
+        env:
+          BLAME_ENGINE_BINARIES_DIR: ${{ runner.temp }}/engine-binaries
+        run: |
+          node packages/desktop/scripts/server-package.mjs --arch x64 --version "$VERSION"
+          node packages/desktop/scripts/server-package.mjs --arch arm64 --version "$VERSION"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: desktop-server
+          path: packages/desktop/out/server-package/blame-server-*.tar.gz
+          if-no-files-found: error
+
   draft:
     name: GitHub Release
-    needs: [preflight, build]
+    needs: [preflight, build, server]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -70,6 +70,11 @@ export function sshCommand(target: SshTarget) {
     .join(" ");
 }
 
+/** The options of ssh through a server's master connection, for a command of its own. */
+export function sshArguments(target: SshTarget) {
+  return sshOptions(target);
+}
+
 function sshOptions(target: SshTarget) {
   return [
     ...(target.configFile ? ["-F", target.configFile] : []),

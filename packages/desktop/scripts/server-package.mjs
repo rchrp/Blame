@@ -134,8 +134,13 @@ export async function packageServer(options = {}) {
     )}\n`,
   );
 
-  // The engine and its harness, built for Linux (build-engine-binaries.mjs).
-  const engine = join(repository, "target", "engine-binaries", `linux-${arch}`);
+  // The engine and its harness, built for Linux (build-engine-binaries.mjs),
+  // or the release workflow's (BLAME_ENGINE_BINARIES_DIR).
+  const engine = join(
+    process.env.BLAME_ENGINE_BINARIES_DIR?.trim() ||
+      join(repository, "target", "engine-binaries"),
+    `linux-${arch}`,
+  );
   for (const binary of ["blame-engine", "blame-harness"])
     if (!existsSync(join(engine, binary)))
       throw new Error(

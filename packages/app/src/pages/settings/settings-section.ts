@@ -6,6 +6,7 @@ export type SettingsSectionId =
   | "personalization"
   | "mcp"
   | "desktop"
+  | "servers"
   | "account"
 
 // A part of a section that opens expanded, such as an accordion.

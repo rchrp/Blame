@@ -43,15 +43,22 @@ export function StoryRunModeIcon({ story }: { story: UserStory }) {
   const server = story.runnerId
     ? servers.find(({ runnerId }) => runnerId === story.runnerId)
     : undefined
+  // A story placed on a server that does not answer waits for it.
+  const away = Boolean(story.runnerId) && server?.state !== "connected"
   const label = story.runnerId
-    ? `${server?.name ?? modes.server.label}, over SSH`
+    ? away
+      ? `${server?.name ?? modes.server.label} is unreachable: its story waits for it`
+      : `${server?.name ?? modes.server.label}, over SSH`
     : modes[mode].label
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <span
           aria-label={`Runs in ${label}`}
-          className={cn("inline-flex items-center", className)}
+          className={cn(
+            "inline-flex items-center",
+            away ? "text-amber-600 dark:text-amber-400" : className
+          )}
         >
           <Icon className="size-3.5" />
         </span>

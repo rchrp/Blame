@@ -2,8 +2,9 @@ import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { BrowserWindow, ipcMain } from "electron";
 import { spawn as spawnPty, type IPty } from "node-pty";
+import { homedir } from "node:os";
 import { blameServerRemote } from "./blame-server-link.ts";
-import { storyServerForPath } from "./engine/engine-host-ipc.ts";
+import { storyServerTerminal } from "./engine/engine-host-ipc.ts";
 import { pathExists, spawnRuntime } from "./workspace-runtime.ts";
 import { terminalDirectory, terminalShell } from "./terminal-shell.ts";
 
@@ -41,6 +42,33 @@ export function registerTerminalIpcHandlers() {
   ipcMain.handle("terminal:stop", (_event, id: string) => stopTerminal(id));
 }
 
+function startRemoteTerminal(
+  cwd: string,
+  remote: { command: string; args: string[] },
+) {
+  const id = randomUUID();
+  const pty = spawnPty(remote.command, remote.args, {
+    cols: 120,
+    cwd: homedir(),
+    env: terminalEnvironment(process.env),
+    name: "xterm-256color",
+    rows: 32,
+  });
+  const session: Extract<TerminalSession, { runtime: false }> = {
+    id,
+    cwd,
+    process: pty,
+    runtime: false,
+  };
+  sessions.set(id, session);
+  pty.onData((data) => emitTerminalEvent(id, "stdout", data));
+  pty.onExit(({ exitCode }) => {
+    sessions.delete(id);
+    emitTerminalEvent(id, "exit", String(exitCode));
+  });
+  return { id, cwd };
+}
+
 async function startTerminal(cwd: string) {
   // A worktree on another computer: its path means nothing here, or the same
   // path in this computer's runtime VM.
@@ -48,11 +76,9 @@ async function startTerminal(cwd: string) {
     throw new Error(
       "Terminals are not available yet for a project on a Blame server.",
     );
-  const storyServer = storyServerForPath(cwd);
-  if (storyServer)
-    throw new Error(
-      `This story runs on ${storyServer.name}: terminals are not available there yet.`,
-    );
+  // A story on a Blame server: its terminal is there, through SSH.
+  const remote = storyServerTerminal(cwd);
+  if (remote) return startRemoteTerminal(cwd, remote);
   const directory = terminalDirectory(cwd);
   if (!(await pathExists(directory)))
     throw new Error("Terminal directory does not exist");
