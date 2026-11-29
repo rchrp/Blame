@@ -53,10 +53,12 @@ test("a cloud configuration names an API, a token and a port", () => {
   assert.deepEqual(
     parseCloudConfig({
       api: { url: "https://api.blame.so/api/v1/", token: " t " },
+      runner: "cloud:story-1",
       websocketPort: 4318,
     }),
     {
       api: { url: "https://api.blame.so/api/v1", token: "t" },
+      runner: "cloud:story-1",
       websocketPort: 4318,
     },
   );
@@ -75,7 +77,15 @@ test("a cloud configuration names an API, a token and a port", () => {
   assert.throws(() =>
     parseCloudConfig({
       api: { url: "https://a.test", token: "t" },
+      runner: "cloud:s",
       websocketPort: 0,
+    }),
+  );
+  assert.throws(() =>
+    parseCloudConfig({
+      api: { url: "https://a.test", token: "t" },
+      runner: "server:vps",
+      websocketPort: 1,
     }),
   );
 });

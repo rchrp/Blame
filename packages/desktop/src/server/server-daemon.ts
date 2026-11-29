@@ -42,7 +42,7 @@ import { ServerCallError } from "./server-protocol.ts";
 import { ingressConfig, ingressRefusal } from "./ingress/ingress-config.ts";
 import { startIngress, type ServerIngress } from "./ingress/server-ingress.ts";
 import { runnerForApi, serverIdentity } from "./server-identity.ts";
-import { cloudRunner, listenForApps, readCloudConfig } from "./server-cloud.ts";
+import { listenForApps, readCloudConfig } from "./server-cloud.ts";
 import { ClientApiRelay } from "./client-api-relay.ts";
 import { projectMirrors } from "./project-mirrors.ts";
 
@@ -88,7 +88,7 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   // name no machine.
   let runner: string | undefined;
   const learnRunner = (connect: unknown) => {
-    if (cloud) return void (runner = cloudRunner);
+    if (cloud) return void (runner = cloud.runner);
     const url = (connect as { api?: { url?: string } | null } | undefined)?.api
       ?.url;
     runner = runnerForApi(id, url, (value) => clientApi.carries(value));

@@ -121,6 +121,7 @@ export type RunnerRequest = (
   | {
       operation: "agent-server-start";
       api: { url: string; token: string };
+      storyId: string;
       routeId: string;
     }
   | { operation: "agent-server-status" }

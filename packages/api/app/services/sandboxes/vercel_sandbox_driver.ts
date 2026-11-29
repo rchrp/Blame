@@ -457,6 +457,7 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     >(sandbox, handle, {
       operation: 'agent-server-start',
       api: input.api,
+      storyId: input.storyId,
       routeId: input.routeId,
     })
     return {

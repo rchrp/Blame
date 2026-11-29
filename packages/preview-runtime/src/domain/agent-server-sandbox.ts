@@ -24,6 +24,8 @@ export const agentServerSandbox = {
 
 export type AgentServerSandboxStart = {
   api: { url: string; token: string };
+  // The story whose sandbox this is: the only one its agent runs.
+  storyId: string;
 };
 
 export type AgentServerSandboxStatus = {
@@ -63,7 +65,10 @@ export function parseAgentServerSandboxStart(
     return { ok: false, message: "The agent server's API is invalid." };
   if (!token || token.length > 4_096 || /[\s\0]/.test(token))
     return { ok: false, message: "The agent server's token is invalid." };
-  return { ok: true, value: { api: { url, token } } };
+  const storyId = typeof record.storyId === "string" ? record.storyId : "";
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(storyId))
+    return { ok: false, message: "The agent server's story is invalid." };
+  return { ok: true, value: { api: { url, token }, storyId } };
 }
 
 // The sandbox's published ports with the agent server's, when the

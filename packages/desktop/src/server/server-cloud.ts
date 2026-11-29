@@ -10,11 +10,10 @@ import { readFileSync } from "node:fs";
 import type { Duplex } from "node:stream";
 import { createWebSocketStream, WebSocketServer } from "ws";
 
-/** What stories placed in the cloud name (`runnerId`). */
-export const cloudRunner = "cloud";
-
 export type CloudConfig = {
   api: { url: string; token: string };
+  /** `cloud:<story id>`: the one story its sandbox is for. */
+  runner: string;
   /** The loopback port apps reach the server on, behind the gateway. */
   websocketPort: number;
 };
@@ -29,8 +28,9 @@ export function readCloudConfig(
 }
 
 export function parseCloudConfig(value: unknown): CloudConfig {
-  const { api, websocketPort } = (value ?? {}) as {
+  const { api, runner, websocketPort } = (value ?? {}) as {
     api?: { url?: unknown; token?: unknown };
+    runner?: unknown;
     websocketPort?: unknown;
   };
   const url = typeof api?.url === "string" ? api.url.trim() : "";
@@ -44,11 +44,14 @@ export function parseCloudConfig(value: unknown): CloudConfig {
   if (!parsed || (parsed.protocol !== "https:" && parsed.protocol !== "http:"))
     throw new Error("The cloud configuration names no API.");
   if (!token) throw new Error("The cloud configuration has no token.");
+  if (typeof runner !== "string" || !/^cloud:[A-Za-z0-9_-]{1,64}$/.test(runner))
+    throw new Error("The cloud configuration names no story.");
   const port = Number(websocketPort);
   if (!Number.isInteger(port) || port <= 0 || port > 65535)
     throw new Error("The cloud configuration's port is not valid.");
   return {
     api: { url: url.replace(/\/$/, ""), token },
+    runner,
     websocketPort: port,
   };
 }

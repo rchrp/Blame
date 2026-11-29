@@ -197,6 +197,7 @@ export function agentServerGatewayRoute(
 function cloudConfig(start: AgentServerSandboxStart) {
   return `${JSON.stringify({
     api: start.api,
+    runner: `cloud:${start.storyId}`,
     websocketPort: agentServerSandbox.websocketPort,
   })}\n`;
 }
