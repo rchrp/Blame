@@ -116,19 +116,27 @@ export class ServerGateway {
   }
 
   /**
-   * Asks the latest attached client; refused with `client_away` when none
-   * is attached, since nothing here can do it.
+   * Asks the latest attached client that serves it: refused with
+   * `client_away` when none does, since nothing here can do it.
    */
-  ask<Result>(method: string, input: unknown, signal?: AbortSignal) {
-    const client = [...this.clients].at(-1);
-    if (!client)
-      return Promise.reject(
-        new ServerCallError({
-          message: "This needs the Blame app, and none is connected.",
-          code: "client_away",
-        }),
-      );
-    return client.peer.request<Result>(method, input, signal);
+  async ask<Result>(method: string, input: unknown, signal?: AbortSignal) {
+    // The latest first; one that does not serve it (a probe, the installer)
+    // leaves it to the one before.
+    for (const client of [...this.clients].reverse()) {
+      try {
+        return await client.peer.request<Result>(method, input, signal);
+      } catch (error) {
+        if (
+          !(error instanceof ServerCallError) ||
+          error.code !== "unknown_method"
+        )
+          throw error;
+      }
+    }
+    throw new ServerCallError({
+      message: "This needs the Blame app, and none is connected.",
+      code: "client_away",
+    });
   }
 
   closeAll() {
