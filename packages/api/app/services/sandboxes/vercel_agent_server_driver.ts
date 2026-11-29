@@ -70,9 +70,10 @@ export default class VercelAgentServerDriver {
     input: {
       gitName?: string
       gitEmail?: string
-      downloadUrl: string
-      sha256: string
-      size: number
+      downloadUrl?: string
+      sha256?: string
+      size?: number
+      github?: { repository: string; token: string }
       storyId: string
       targetBranch: string
       branch: string

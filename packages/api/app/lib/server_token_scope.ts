@@ -16,19 +16,24 @@ const allowed: Array<[methods: readonly string[], path: RegExp]> = [
   [['GET', 'POST', 'PATCH'], /^\/api\/v1\/projects\/epics(\/.*)?$/],
   // The agent's web search, with an account.
   [['POST'], /^\/api\/v1\/web\/search$/],
-  // A Cloud Sandbox story's server keeps its sandbox awake during a turn.
+]
+
+// What only a Cloud Sandbox story's own server opens more (its token is
+// `server:cloud-<story>`); each controller checks it is its story's.
+const cloudOnly: Array<[methods: readonly string[], path: RegExp]> = [
+  // Its sandbox kept awake during a turn.
   [['POST'], /^\/api\/v1\/preview-sessions\/keep-awake$/],
-  // and pushes its story with the GitHub App's token, for its story's
-  // project only and at the level the person chose (ProjectGithubController).
+  // Its story pushed with the GitHub App's token, for its story's project
+  // only and at the level the person chose (ProjectGithubController).
   [['POST'], /^\/api\/v1\/projects\/[^/]+\/github\/agent-token$/],
-  // and the API key of its story's model, which the account keeps
-  // (ProviderCredentialsController: a cloud server's only, never a
-  // subscription's sign-in).
+  // The API key of its story's model, which the account keeps, never a
+  // subscription's sign-in (ProviderCredentialsController).
   [['POST'], /^\/api\/v1\/providers\/credentials\/resolve$/],
-  // and its own preview's state and logs, for its agent's preview tools
-  // (PreviewSessionsController: its story's only).
+  // Its own preview's state and logs (PreviewSessionsController).
   [['GET'], /^\/api\/v1\/preview-sessions(\?.*)?$/],
   [['GET'], /^\/api\/v1\/preview-sessions\/[^/]+\/logs(\?.*)?$/],
+  // The account's model, for a story started while no app is open.
+  [['GET'], /^\/api\/v1\/account\/ai-preferences$/],
 ]
 
 /** A Cloud Sandbox story's server: its token is `server:cloud-<story>`. */
@@ -38,9 +43,12 @@ export function cloudServerToken(token: { abilities: string[]; name?: string | n
   )
 }
 
-export function serverMayUse(method: string, path: string) {
-  return allowed.some(
-    ([methods, pattern]) => methods.includes(method.toUpperCase()) && pattern.test(path)
+export function serverMayUse(method: string, path: string, tokenName?: string | null) {
+  const matches = ([methods, pattern]: [readonly string[], RegExp]) =>
+    methods.includes(method.toUpperCase()) && pattern.test(path)
+  return (
+    allowed.some(matches) ||
+    (Boolean(tokenName?.startsWith('server:cloud-')) && cloudOnly.some(matches))
   )
 }
 

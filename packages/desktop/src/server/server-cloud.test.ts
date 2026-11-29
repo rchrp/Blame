@@ -299,3 +299,48 @@ test("a Cloud Sandbox's agent finds its preview's page here, and its state and l
   );
   assert.equal(await none.url(), undefined);
 });
+
+test("a cloud sandbox woken with no app open syncs its own story, with the account's model", async () => {
+  const { cloudStorySync } = await import("./server-cloud.ts");
+  const config = {
+    api: { url: "https://api.blame.so/api/v1", token: "server-token" },
+    runner: "cloud:story-1",
+    websocketPort: 1,
+  };
+  const sync = await cloudStorySync(
+    config,
+    (async (url: string) =>
+      new Response(
+        JSON.stringify(
+          url.endsWith("/account/ai-preferences")
+            ? {
+                data: {
+                  agentModel: {
+                    providerId: "anthropic",
+                    modelId: "claude-sonnet-5-5",
+                    credentialLabel: null,
+                    reasoningEffort: "high",
+                  },
+                },
+              }
+            : { data: { projectId: "project-1" } },
+        ),
+      )) as typeof fetch,
+  );
+  assert.deepEqual(sync, {
+    window: "cloud",
+    projects: [
+      { id: "project-1", path: "/var/lib/blame-agent/stories/story-1" },
+    ],
+    preferences: {
+      agentModel: {
+        providerId: "anthropic",
+        modelId: "claude-sonnet-5-5",
+        reasoning: "high",
+      },
+      runMode: "vercel-compose",
+      premium: true,
+      runtimePhase: "ready",
+    },
+  });
+});

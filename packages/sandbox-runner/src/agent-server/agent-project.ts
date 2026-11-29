@@ -23,9 +23,11 @@ export type AgentProjectImport = {
   /** Who the agent's commits are by: the person's Git identity. */
   gitName?: string;
   gitEmail?: string;
-  downloadUrl: string;
-  sha256: string;
-  size: number;
+  /** The bundle the app uploaded; or, with no app, the project on GitHub. */
+  downloadUrl?: string;
+  sha256?: string;
+  size?: number;
+  github?: { repository: string; token: string };
   storyId: string;
   targetBranch: string;
   branch: string;
@@ -95,30 +97,30 @@ export async function importAgentProject(
     // The agent's work since: never replaced.
     return { ...existing, imported: false };
   }
-  const content = await (dependencies.download ?? download)(request);
-  if (createHash("sha256").update(content).digest("hex") !== request.sha256)
-    throw runnerError(
-      "AGENT_PROJECT_HASH_MISMATCH",
-      "The project bundle's checksum does not match.",
-    );
-  await mkdir(dirname(paths.bundle), { recursive: true });
-  await writeFile(paths.bundle, content, { mode: 0o600 });
+  // From the app's bundle, or from GitHub with a read token (no app open).
+  const source = request.github
+    ? githubSource(request.github)
+    : await bundleSource(request, paths, dependencies);
   const next = `${paths.workspace}.agent-${process.pid}`;
   const previous = `${paths.workspace}.previous-${process.pid}`;
   await rm(next, { recursive: true, force: true });
   try {
-    await git([
-      "clone",
-      "--quiet",
-      "--no-hardlinks",
-      "--branch",
-      request.targetBranch,
-      "--single-branch",
-      paths.bundle,
-      next,
-    ]);
+    await git(
+      [
+        "clone",
+        "--quiet",
+        "--no-hardlinks",
+        "--branch",
+        request.targetBranch,
+        "--single-branch",
+        source.url,
+        next,
+      ],
+      source.secret,
+    );
     await git(["-C", next, "checkout", "--quiet", "-B", request.branch]);
-    // The bundle is not a remote: the agent pushes to the project's own.
+    // Neither the bundle nor the token stays: the agent pushes to the
+    // project's remote with a token of its own.
     await git(["-C", next, "remote", "remove", "origin"]);
     const head = (await git(["-C", next, "rev-parse", "HEAD"])).trim();
     const { project, agent } = await dependencies.identities();
@@ -235,15 +237,53 @@ function validateBranch(branch: unknown) {
     throw runnerError("INVALID_AGENT_PROJECT", "A branch name is invalid.");
 }
 
+async function bundleSource(
+  request: AgentProjectImport,
+  paths: AgentProjectPaths,
+  dependencies: AgentProjectDependencies,
+) {
+  const content = await (dependencies.download ?? download)(request);
+  if (createHash("sha256").update(content).digest("hex") !== request.sha256)
+    throw runnerError(
+      "AGENT_PROJECT_HASH_MISMATCH",
+      "The project bundle's checksum does not match.",
+    );
+  await mkdir(dirname(paths.bundle), { recursive: true });
+  await writeFile(paths.bundle, content, { mode: 0o600 });
+  return { url: paths.bundle, secret: undefined };
+}
+
+function githubSource(github: { repository: string; token: string }) {
+  return {
+    url: `https://x-access-token:${github.token}@github.com/${github.repository}.git`,
+    secret: github.token,
+  };
+}
+
 function validate(request: AgentProjectImport) {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(request.storyId)))
     throw runnerError("INVALID_AGENT_PROJECT", "The story is invalid.");
   for (const branch of [request.targetBranch, request.branch])
     validateBranch(branch);
+  if (request.github) {
+    if (
+      // GitHub's own rules: an owner starts with a letter or digit, and a
+      // repository is never "." or "..".
+      !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.\.?$)[A-Za-z0-9_.-]{1,100}$/.test(
+        String(request.github.repository),
+      ) ||
+      !/^[A-Za-z0-9_]{20,255}$/.test(String(request.github.token))
+    )
+      throw runnerError(
+        "INVALID_AGENT_PROJECT",
+        "The project's GitHub repository is invalid.",
+      );
+    return;
+  }
   if (
     !Number.isSafeInteger(request.size) ||
-    request.size < 1 ||
-    request.size > maximumBundleSize
+    (request.size ?? 0) < 1 ||
+    (request.size ?? 0) > maximumBundleSize
   )
     throw runnerError(
       "INVALID_AGENT_PROJECT",
@@ -257,14 +297,14 @@ function validate(request: AgentProjectImport) {
 }
 
 async function download(request: AgentProjectImport) {
-  const url = validatedHttpsUrl(request.downloadUrl);
+  const url = validatedHttpsUrl(String(request.downloadUrl));
   const response = await fetch(url, { redirect: "error" });
   if (!response.ok || !response.body)
     throw runnerError(
       "AGENT_PROJECT_DOWNLOAD_FAILED",
       "Unable to download the project bundle.",
     );
-  return readBoundedResponse(response.body, request.size);
+  return readBoundedResponse(response.body, request.size ?? 0);
 }
 
 // The files: the project's user's, writable by the runtime group (the
@@ -334,15 +374,15 @@ function gitValue(value: string | undefined) {
     : undefined;
 }
 
-function git(args: string[]) {
-  return run("git", args, "AGENT_PROJECT_GIT_FAILED");
+function git(args: string[], secret?: string) {
+  return run("git", args, "AGENT_PROJECT_GIT_FAILED", secret);
 }
 
 function command(program: string, args: string[]) {
   return run(program, args, "AGENT_PROJECT_PERMISSIONS_FAILED");
 }
 
-function run(program: string, args: string[], code: string) {
+function run(program: string, args: string[], code: string, secret?: string) {
   return new Promise<string>((resolve, reject) => {
     const child = spawn(program, args, { stdio: ["ignore", "pipe", "pipe"] });
     let stdout = "";
@@ -356,7 +396,7 @@ function run(program: string, args: string[], code: string) {
         : reject(
             runnerError(
               code,
-              `${program} ${args[0]} failed: ${stderr.trim().slice(0, 500)}`,
+              `${program} ${args[0]} failed: ${(secret ? stderr.replaceAll(secret, "***") : stderr).trim().slice(0, 500)}`,
             ),
           ),
     );

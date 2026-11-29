@@ -194,3 +194,26 @@ test("the story's branch since the import goes back as a small bundle the person
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("with no app, a project on GitHub is cloned with a read token: a bad repository or token is refused first", async () => {
+  const { root, paths, request, dependencies } = await project();
+  try {
+    const { downloadUrl: _url, sha256: _sha, size: _size, ...rest } = request;
+    for (const github of [
+      { repository: "owner/repo; rm -rf /", token: "ghs_" + "a".repeat(36) },
+      { repository: "../repo", token: "ghs_" + "a".repeat(36) },
+      { repository: "owner/repo", token: "short" },
+      {
+        repository: "owner/repo",
+        token: "ghs_with spaces and more characters",
+      },
+    ])
+      await assert.rejects(
+        importAgentProject({ ...rest, github }, dependencies),
+        { runnerCode: "INVALID_AGENT_PROJECT" },
+      );
+    assert.equal(await agentProjectState(paths), null);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

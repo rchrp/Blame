@@ -351,3 +351,63 @@ export function cloudAgentPreview(
     },
   } satisfies import("./server-agent-preview.ts").CloudAgentPreview;
 }
+
+/**
+ * What a window tells a host, made by a cloud sandbox's server itself when
+ * no app has (its story started while no app was open): its story's
+ * project in its folder, the account's model, the cloud's run mode.
+ */
+export async function cloudStorySync(
+  config: CloudConfig,
+  fetchImplementation: typeof fetch = fetch,
+) {
+  const headers = {
+    Accept: "application/json",
+    Authorization: `Bearer ${config.api.token}`,
+  };
+  const read = async <Result>(path: string) => {
+    const response = await fetchImplementation(`${config.api.url}${path}`, {
+      headers,
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    const body = (await response.json()) as { data?: unknown };
+    return (body.data ?? body) as Result;
+  };
+  const storyId = config.runner.slice("cloud:".length);
+  const story = await read<{ projectId: string }>(
+    `/projects/user-stories/${encodeURIComponent(storyId)}`,
+  );
+  const preferences = await read<{
+    agentModel?: {
+      providerId: string;
+      modelId: string;
+      credentialLabel?: string | null;
+      reasoningEffort?: string | null;
+    } | null;
+  } | null>("/account/ai-preferences").catch(() => null);
+  const model = preferences?.agentModel;
+  return {
+    window: "cloud",
+    projects: [{ id: story.projectId, path: cloudStoryPath(config.runner) }],
+    preferences: {
+      ...(model
+        ? {
+            agentModel: {
+              providerId: model.providerId,
+              modelId: model.modelId,
+              ...(model.credentialLabel
+                ? { credentialLabel: model.credentialLabel }
+                : {}),
+              ...(model.reasoningEffort
+                ? { reasoning: model.reasoningEffort }
+                : {}),
+            },
+          }
+        : {}),
+      runMode: "vercel-compose" as const,
+      premium: true,
+      runtimePhase: "ready",
+    },
+  };
+}

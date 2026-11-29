@@ -48,6 +48,7 @@ import { runnerForApi, serverIdentity } from "./server-identity.ts";
 import {
   CloudGithub,
   cloudAgentPreview,
+  cloudStorySync,
   cloudStoryPath,
   keepSandboxAwake,
   listenForApps,
@@ -387,6 +388,13 @@ export async function serve(paths: ServerPaths = serverPaths()) {
           .catch((error: unknown) =>
             log.warn("could not sync a window again", error),
           );
+    // A cloud sandbox woken with no app open: it knows its story itself.
+    if (cloud && !told.syncs.length && !appSpoke)
+      await cloudStorySync(cloud)
+        .then((sync) => host.call("storySync", sync as never))
+        .catch((error: unknown) =>
+          log.warn("could not sync the cloud story", error),
+        );
   })();
   log.info(
     `Blame server ${serverVersion} listens on ${paths.socket} (pid ${process.pid})`,

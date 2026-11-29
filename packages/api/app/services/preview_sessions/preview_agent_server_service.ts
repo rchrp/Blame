@@ -4,6 +4,7 @@ import PreviewLeaseService from '#services/preview_sessions/preview_lease_servic
 import PreviewCapabilityService from '#services/preview_gateway/preview_capability_service'
 import { opaqueRouteId } from '#services/preview_gateway/preview_edge_route_service'
 import ServerTokensService from '#services/server_tokens_service'
+import ProjectGithubService from '#services/github/project_github_service'
 import WorkspaceArtifactService from '#services/workspace_artifacts/workspace_artifact_service'
 import VercelAgentServerDriver, {
   type AgentServerProviderRoute,
@@ -55,6 +56,7 @@ export type PreviewAgentServerDependencies = {
   owner?: (ownerUserId: string) => Promise<User>
   apiUrl?: () => string
   story?: (ownerUserId: string, storyId: string) => Promise<{ projectId: string } | undefined>
+  github?: Pick<ProjectGithubService, 'issueAgentToken'>
 }
 
 // The longest a capability lives; the app asks for a new one before.
@@ -83,6 +85,7 @@ export default class PreviewAgentServerService {
   private readonly tokens: Pick<ServerTokensService, 'mint'>
   private readonly owner: (ownerUserId: string) => Promise<User>
   private readonly apiUrl: () => string
+  private readonly github: Pick<ProjectGithubService, 'issueAgentToken'>
   private readonly story: (
     ownerUserId: string,
     storyId: string
@@ -99,6 +102,7 @@ export default class PreviewAgentServerService {
     this.owner = dependencies.owner ?? ((id) => User.findOrFail(id))
     this.apiUrl = dependencies.apiUrl ?? publicApiUrl
     this.story = dependencies.story ?? ownedStory
+    this.github = dependencies.github ?? new ProjectGithubService()
   }
 
   /**
@@ -175,17 +179,49 @@ export default class PreviewAgentServerService {
           ? { gitName: input.gitName, gitEmail: input.gitEmail }
           : {}),
       })
-      // The workspace is the agent's from now: never sent back, never
-      // replaced by a preview's source.
-      const session = await this.repository.get(sessionId)
-      if (session && (session.state.sync !== 'agent' || !session.sourceRevision)) {
-        session.state.sync = 'agent'
-        session.sourceRevision = `agent:${imported.head}`
-        await this.repository.save(session, session.revision)
-      }
-      await this.lease.renew(sessionId, ownerUserId)
-      return imported
+      return this.imported(ownerUserId, sessionId, imported)
     })
+  }
+
+  /**
+   * With no app open (cloud_agent_scheduler.ts): the project cloned from
+   * GitHub with a read token of the GitHub App, which does not stay.
+   */
+  async importProjectFromGithub(
+    ownerUserId: string,
+    sessionId: string,
+    input: { projectId: string; targetBranch: string; branch: string }
+  ) {
+    return this.lock.withLock(sessionId, async ({ fencingToken }) => {
+      const { handle, storyId } = await this.runningHandle(ownerUserId, sessionId)
+      fenceRuntimeHandle(handle, fencingToken)
+      await this.repository.setRuntimeHandle(sessionId, handle)
+      const issued = await this.github.issueAgentToken(ownerUserId, input.projectId, 'read')
+      const imported = await this.driver.importAgentProject(handle, {
+        github: { repository: issued.repository, token: issued.token },
+        storyId,
+        targetBranch: input.targetBranch,
+        branch: input.branch,
+      })
+      return this.imported(ownerUserId, sessionId, imported)
+    })
+  }
+
+  // The workspace is the agent's from now: never sent back, never replaced
+  // by a preview's source.
+  private async imported<Imported extends { head: string }>(
+    ownerUserId: string,
+    sessionId: string,
+    imported: Imported
+  ) {
+    const session = await this.repository.get(sessionId)
+    if (session && (session.state.sync !== 'agent' || !session.sourceRevision)) {
+      session.state.sync = 'agent'
+      session.sourceRevision = `agent:${imported.head}`
+      await this.repository.save(session, session.revision)
+    }
+    await this.lease.renew(sessionId, ownerUserId)
+    return imported
   }
 
   /**

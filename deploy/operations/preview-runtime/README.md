@@ -74,6 +74,17 @@ per minute:
 node ace.js previews:reap --limit=50
 ```
 
+Run the Cloud Sandbox scheduler on the same schedule. Each run moves each
+Cloud Sandbox story queued while no app is open one step towards its agent:
+- it creates or wakes the story's sandbox;
+- it clones the project from GitHub with a read token of the GitHub App
+  (a project that is not on GitHub waits for the app);
+- it starts the agent's server.
+
+```sh
+node ace.js cloud-agents:start --limit=20
+```
+
 The same invocation releases the provider sandbox and its private snapshot once
 a suspended preview exceeds `BLAME_PREVIEW_SUSPENDED_RETENTION_MINUTES`, or when
 more than `BLAME_PREVIEW_MAX_RETAINED_SUSPENDED` private suspended sandboxes are
