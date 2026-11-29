@@ -19,9 +19,8 @@ import type { RunnerRuntimeState } from "../runtime-state.js";
 
 // The agent of a Cloud Sandbox story: the Blame server, run as a user of
 // its own with the API's address and its token, its WebSocket behind a
-// gateway of its own on the reserved port. Started again only when what the
-// API gives it changed or it stopped: a turn in progress is not cut by a
-// second start.
+// gateway of its own on the reserved port. A running server is kept as it
+// is: a turn in progress is never cut by a second start.
 
 export const agentServerGatewayInstance: GatewayInstance = {
   configPath: "/var/lib/blame/runtime/agent-server-gateway.json",
@@ -107,13 +106,17 @@ export class AgentServerSupervisor {
         "Prepare the sandbox before starting its agent.",
       );
     const identity = await this.identity();
-    const config = cloudConfig(parsed.value);
-    const running = await this.runningPid();
-    const changed = (await readText(this.paths.config)) !== config;
+    // A running server keeps its token and its turn; one that stopped
+    // starts with the API given.
     let started = false;
-    if (!running || changed) {
+    if (!(await this.runningPid())) {
+      if (!parsed.value.api)
+        throw runnerError(
+          "INVALID_AGENT_SERVER",
+          "The agent's server is not running: give it its API to start.",
+        );
       await this.stopServer();
-      await writeConfig(this.paths, config, identity);
+      await writeConfig(this.paths, cloudConfig(parsed.value), identity);
       const pid = await this.spawnServer(identity);
       await writeFile(this.paths.pid, String(pid), {
         mode: 0o600,
@@ -196,7 +199,7 @@ export function agentServerGatewayRoute(
 
 function cloudConfig(start: AgentServerSandboxStart) {
   return `${JSON.stringify({
-    api: start.api,
+    api: start.api!,
     runner: `cloud:${start.storyId}`,
     websocketPort: agentServerSandbox.websocketPort,
   })}\n`;

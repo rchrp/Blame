@@ -1,5 +1,6 @@
 import PreviewSessionService from '#services/preview_sessions/preview_session_service'
 import PreviewComponentPreviewService from '#services/preview_sessions/preview_component_preview_service'
+import PreviewAgentServerService from '#services/preview_sessions/preview_agent_server_service'
 import PremiumService, { previewCommandRequiresPremium } from '#services/premium_service'
 import {
   PreviewRuntimeError,
@@ -14,6 +15,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 
 const service = new PreviewSessionService()
 const componentPreviews = new PreviewComponentPreviewService()
+const agentServers = new PreviewAgentServerService()
 
 export default class PreviewSessionsController {
   async index(context: HttpContext) {
@@ -130,6 +132,31 @@ export default class PreviewSessionsController {
         context.params.id,
         objectBody(context.request.all())
       )
+    } catch (error) {
+      return runtimeErrorResponse(context, error)
+    }
+  }
+
+  // The agent of a Cloud Sandbox story, in its sandbox: started (or found
+  // running) with a capability for the app's WebSocket, or stopped.
+  async agentServer(context: HttpContext) {
+    try {
+      const ownerUserId = context.auth.getUserOrFail().id
+      const body = objectBody(context.request.all())
+      if (body.action === 'start') return await agentServers.start(ownerUserId, context.params.id)
+      if (body.action === 'stop') return await agentServers.stop(ownerUserId, context.params.id)
+      throw invalidRequest('action is invalid.')
+    } catch (error) {
+      return runtimeErrorResponse(context, error)
+    }
+  }
+
+  // A Cloud Sandbox story's own server, while its agent works: the sandbox
+  // stays awake (its server's token).
+  async keepAwake(context: HttpContext) {
+    try {
+      const storyId = requiredString(objectBody(context.request.all()).storyId, 'storyId')
+      return await agentServers.keepAwake(context.auth.getUserOrFail().id, storyId)
     } catch (error) {
       return runtimeErrorResponse(context, error)
     }

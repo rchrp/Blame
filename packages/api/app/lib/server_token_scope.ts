@@ -16,6 +16,8 @@ const allowed: Array<[methods: readonly string[], path: RegExp]> = [
   [['GET', 'POST', 'PATCH'], /^\/api\/v1\/projects\/epics(\/.*)?$/],
   // The agent's web search, with an account.
   [['POST'], /^\/api\/v1\/web\/search$/],
+  // A Cloud Sandbox story's server keeps its sandbox awake during a turn.
+  [['POST'], /^\/api\/v1\/preview-sessions\/keep-awake$/],
 ]
 
 export function serverMayUse(method: string, path: string) {

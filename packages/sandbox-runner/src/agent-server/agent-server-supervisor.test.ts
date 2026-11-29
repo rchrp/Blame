@@ -75,18 +75,29 @@ test("the agent's server starts once, behind its gateway, with its config for it
         targetPort: agentServerSandbox.websocketPort,
       },
     ]);
-    // A second wake with the same token keeps the running server (and its
-    // turn); a new token starts it again.
-    const again = await servers.start(state, { api, storyId, routeId });
-    assert.equal(again.started, false);
-    assert.equal(spawned.length, 1);
-    const renewed = await servers.start(state, {
+    // A second wake keeps the running server and its turn, whatever it
+    // says; without an API, only a running server is reached.
+    const again = await servers.start(state, {
       api: { ...api, token: "new-token" },
       storyId,
       routeId,
     });
-    assert.equal(renewed.started, true);
-    assert.equal(spawned.length, 2);
+    assert.equal(again.started, false);
+    const reached = await servers.start(state, { storyId, routeId });
+    assert.equal(reached.started, false);
+    assert.equal(spawned.length, 1);
+    assert.match(await readFile(paths.config, "utf8"), /server-token/);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a server that is not running needs its API to start", async () => {
+  const { directory, servers } = await supervisor();
+  try {
+    await assert.rejects(servers.start(state, { storyId, routeId }), {
+      runnerCode: "INVALID_AGENT_SERVER",
+    });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

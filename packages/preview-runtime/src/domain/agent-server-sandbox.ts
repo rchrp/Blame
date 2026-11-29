@@ -23,7 +23,8 @@ export const agentServerSandbox = {
 } as const;
 
 export type AgentServerSandboxStart = {
-  api: { url: string; token: string };
+  // What a server started now uses; a running one is kept as it is.
+  api?: { url: string; token: string };
   // The story whose sandbox this is: the only one its agent runs.
   storyId: string;
 };
@@ -43,6 +44,10 @@ export function parseAgentServerSandboxStart(
     value && typeof value === "object" && !Array.isArray(value)
       ? (value as Record<string, unknown>)
       : {};
+  const storyId = typeof record.storyId === "string" ? record.storyId : "";
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(storyId))
+    return { ok: false, message: "The agent server's story is invalid." };
+  if (record.api === undefined) return { ok: true, value: { storyId } };
   const api =
     record.api && typeof record.api === "object"
       ? (record.api as Record<string, unknown>)
@@ -65,9 +70,6 @@ export function parseAgentServerSandboxStart(
     return { ok: false, message: "The agent server's API is invalid." };
   if (!token || token.length > 4_096 || /[\s\0]/.test(token))
     return { ok: false, message: "The agent server's token is invalid." };
-  const storyId = typeof record.storyId === "string" ? record.storyId : "";
-  if (!/^[A-Za-z0-9_-]{1,64}$/.test(storyId))
-    return { ok: false, message: "The agent server's story is invalid." };
   return { ok: true, value: { api: { url, token }, storyId } };
 }
 

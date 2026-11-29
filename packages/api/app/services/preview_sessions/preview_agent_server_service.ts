@@ -1,0 +1,182 @@
+import PreviewSessionRepository from '#services/preview_sessions/preview_session_repository'
+import PreviewDistributedLock from '#services/preview_sessions/preview_distributed_lock'
+import PreviewLeaseService from '#services/preview_sessions/preview_lease_service'
+import PreviewCapabilityService from '#services/preview_gateway/preview_capability_service'
+import { opaqueRouteId } from '#services/preview_gateway/preview_edge_route_service'
+import ServerTokensService from '#services/server_tokens_service'
+import VercelSandboxDriver, {
+  type AgentServerProviderRoute,
+} from '#services/sandboxes/vercel_sandbox_driver'
+import User from '#models/user'
+import env from '#start/env'
+import {
+  agentServerSandbox,
+  fenceRuntimeHandle,
+  PreviewRuntimeError,
+  type RuntimeHandle,
+} from '@blame/preview-runtime'
+
+// The agent of a Cloud Sandbox story (~/Documents/Blame-server/AGENT-CLOUD.md):
+// the Blame server in the story's own sandbox. Woken by the app when the
+// story starts or the person talks to its agent; it gets a token of its own
+// (`server:cloud-<story>`, the scope of every Blame server's) and this API's
+// address, and keeps the sandbox awake while a turn runs (`keepAwake`).
+// Apps reach it by WebSocket through a route of its own, with a capability
+// as for every preview route.
+
+type Driver = Pick<
+  VercelSandboxDriver,
+  'agentServerStatus' | 'startAgentServer' | 'stopAgentServer'
+>
+
+export type PreviewAgentServerDependencies = {
+  capabilities?: Pick<PreviewCapabilityService, 'issue'>
+  driver?: Driver
+  lease?: Pick<PreviewLeaseService, 'renew'>
+  lock?: Pick<PreviewDistributedLock, 'withLock'>
+  repository?: Pick<
+    PreviewSessionRepository,
+    'get' | 'getRuntimeHandle' | 'latestForUserStory' | 'setRuntimeHandle'
+  >
+  tokens?: Pick<ServerTokensService, 'mint'>
+  owner?: (ownerUserId: string) => Promise<User>
+  apiUrl?: () => string
+}
+
+// The longest a capability lives; the app asks for a new one before.
+const capabilityTtlSeconds = 60
+
+export type AgentServerGrant = {
+  sessionId: string
+  url: string
+  capability: string
+  capabilityExpiresAt: string
+  version?: string
+  started: boolean
+}
+
+export default class PreviewAgentServerService {
+  private readonly capabilities: Pick<PreviewCapabilityService, 'issue'>
+  private readonly driver: Driver
+  private readonly lease: Pick<PreviewLeaseService, 'renew'>
+  private readonly lock: Pick<PreviewDistributedLock, 'withLock'>
+  private readonly repository: NonNullable<PreviewAgentServerDependencies['repository']>
+  private readonly tokens: Pick<ServerTokensService, 'mint'>
+  private readonly owner: (ownerUserId: string) => Promise<User>
+  private readonly apiUrl: () => string
+
+  constructor(dependencies: PreviewAgentServerDependencies = {}) {
+    this.capabilities = dependencies.capabilities ?? new PreviewCapabilityService()
+    this.driver = dependencies.driver ?? new VercelSandboxDriver()
+    this.lease = dependencies.lease ?? new PreviewLeaseService()
+    this.lock = dependencies.lock ?? new PreviewDistributedLock()
+    this.repository = dependencies.repository ?? new PreviewSessionRepository()
+    this.tokens = dependencies.tokens ?? new ServerTokensService()
+    this.owner = dependencies.owner ?? ((id) => User.findOrFail(id))
+    this.apiUrl = dependencies.apiUrl ?? publicApiUrl
+  }
+
+  /**
+   * Starts the story's agent in its running sandbox, unless it already runs
+   * there: a running server keeps its token and its turn.
+   */
+  async start(ownerUserId: string, sessionId: string): Promise<AgentServerGrant> {
+    return this.lock.withLock(sessionId, async ({ fencingToken }) => {
+      const { handle, storyId } = await this.runningHandle(ownerUserId, sessionId)
+      fenceRuntimeHandle(handle, fencingToken)
+      await this.repository.setRuntimeHandle(sessionId, handle)
+      const status = await this.driver.agentServerStatus(handle)
+      const token = status.running
+        ? undefined
+        : await this.tokens.mint(await this.owner(ownerUserId), cloudServerId(storyId))
+      // A running server keeps its token and its turn.
+      const route = await this.driver.startAgentServer(handle, {
+        ...(token ? { api: { url: this.apiUrl(), token } } : {}),
+        storyId,
+        routeId: agentServerRouteId(sessionId),
+      })
+      // The handle now declares the reserved port, if it did not yet.
+      await this.repository.setRuntimeHandle(sessionId, handle)
+      await this.lease.renew(sessionId, ownerUserId)
+      return this.grant(route)
+    })
+  }
+
+  /** Keeps the sandbox awake while its agent works: its server's own call. */
+  async keepAwake(ownerUserId: string, storyId: string) {
+    const session = await this.repository.latestForUserStory(ownerUserId, storyId, 'vercel-compose')
+    if (!session) throw denied('This story has no cloud sandbox.')
+    await this.lease.renew(session.id, ownerUserId)
+    return { sessionId: session.id }
+  }
+
+  async stop(ownerUserId: string, sessionId: string) {
+    return this.lock.withLock(sessionId, async ({ fencingToken }) => {
+      const session = await this.repository.get(sessionId)
+      if (!session || session.ownerUserId !== ownerUserId) {
+        throw denied('This cloud sandbox is unavailable.')
+      }
+      const handle = await this.repository.getRuntimeHandle(sessionId)
+      if (!handle) return { stopped: false }
+      fenceRuntimeHandle(handle, fencingToken)
+      await this.repository.setRuntimeHandle(sessionId, handle)
+      return this.driver.stopAgentServer(handle)
+    })
+  }
+
+  private grant(route: AgentServerProviderRoute): AgentServerGrant {
+    const routeId = agentServerRouteId(route.sessionId)
+    const { serviceId, endpointId } = agentServerSandbox
+    const capability = this.capabilities.issue(
+      { sessionId: route.sessionId, routeId, serviceId, endpointId, generation: route.generation },
+      capabilityTtlSeconds
+    )
+    return {
+      sessionId: route.sessionId,
+      url: route.providerUrl.replace(/^http/, 'ws'),
+      capability: capability.token,
+      capabilityExpiresAt: new Date(capability.expiresAt * 1000).toISOString(),
+      ...(route.version ? { version: route.version } : {}),
+      started: route.started,
+    }
+  }
+
+  private async runningHandle(
+    ownerUserId: string,
+    sessionId: string
+  ): Promise<{ handle: RuntimeHandle; storyId: string }> {
+    const session = await this.repository.get(sessionId)
+    if (!session || session.ownerUserId !== ownerUserId) {
+      throw denied('This cloud sandbox is unavailable.')
+    }
+    const handle =
+      session.state.host === 'running'
+        ? await this.repository.getRuntimeHandle(sessionId)
+        : undefined
+    if (!handle) {
+      throw new PreviewRuntimeError({
+        code: 'ENDPOINT_NOT_LISTENING',
+        message: 'Wake the cloud sandbox first: its agent runs there.',
+        retryable: true,
+      })
+    }
+    return { handle, storyId: session.userStoryId }
+  }
+}
+
+/** The name of a Cloud Sandbox story's server token: one per story. */
+export function cloudServerId(storyId: string) {
+  return `cloud-${storyId}`.slice(0, 64)
+}
+
+export function agentServerRouteId(sessionId: string) {
+  return opaqueRouteId(sessionId, agentServerSandbox.serviceId, agentServerSandbox.endpointId)
+}
+
+function publicApiUrl() {
+  return `${env.get('APP_URL').replace(/\/$/, '')}/api/v1`
+}
+
+function denied(message: string) {
+  return new PreviewRuntimeError({ code: 'PREVIEW_ACCESS_DENIED', message, retryable: false })
+}
