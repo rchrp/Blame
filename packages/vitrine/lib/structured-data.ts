@@ -62,7 +62,7 @@ const websiteStructuredData = {
 };
 
 const premiumOfferDescription =
-  "Managed Cloud Previews, cloud voice transcription, and hosted file uploads";
+  "Cloud Sandboxes for agents and apps, cloud voice transcription, and hosted file uploads";
 
 function premiumOffer(cycle: PricingBillingCycle) {
   const option = pricingBillingOptions[cycle];
@@ -109,7 +109,7 @@ const softwareApplicationStructuredData = {
     "Works with your Claude or ChatGPT plan, or your own key for OpenAI, Anthropic, Gemini, OpenRouter, or any OpenAI-compatible API",
     "No account needed: projects, stories, and provider connections stay on your computer",
     "Code Practices: coding style, unit tests, architecture, and commit messages, matched to the codebase or to a stricter standard",
-    "Managed Cloud Previews with Blame Cloud",
+    "Cloud Sandboxes with Blame Cloud: the agent and the app run in the cloud and keep going while your computer sleeps",
     "Specialist agents for codebase context, story, frontend design, verification, and risk",
     "MCP servers for every agent",
     "Project creation from an empty folder",

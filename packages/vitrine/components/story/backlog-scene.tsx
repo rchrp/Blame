@@ -502,7 +502,7 @@ function Composer() {
               </div>
               <span className={`${styles.sel} ${styles.selOn}`}>
                 <Icon name="cloud" />
-                Cloud Preview
+                Cloud Sandbox
                 <Icon name="chevron" />
               </span>
               <span className={styles.sel}>

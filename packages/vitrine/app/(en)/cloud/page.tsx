@@ -13,7 +13,7 @@ const { monthly, yearly } = pricingBillingOptions;
 
 export const metadata = createIndexablePageMetadata({
   title: `Blame Cloud — Free and Open Source, Hosted Services $${monthly.price}/month`,
-  description: `Blame is free and open source. Blame Cloud adds managed Cloud Previews, cloud voice transcription, and hosted file uploads for $${monthly.price}/month or $${yearly.price}/year.`,
+  description: `Blame is free and open source. Blame Cloud adds Cloud Sandboxes for agents and apps, cloud voice transcription, and hosted file uploads for $${monthly.price}/month or $${yearly.price}/year.`,
   canonicalPath: "/cloud",
 });
 
