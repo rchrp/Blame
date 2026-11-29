@@ -1,0 +1,308 @@
+// What a story on a Blame server needs of Git, done with this computer's
+// own Git, SSH and GitHub sign-in (~/Documents/Blame-server/
+// STORY-SUR-SERVEUR.md). Before it starts: the project's branch pushed to
+// the server's copy of the project, with the identity this computer commits
+// with and the project's preview variables. At its end: its work committed
+// on the server, its branch brought here, then merged or opened as a pull
+// request here, as a story of this computer is. No token of this computer
+// goes to the server.
+
+import { execFile } from "node:child_process";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { promisify } from "node:util";
+import type {
+  EngineHostInput,
+  EngineHostMethod,
+} from "@blame/agent-runtime/engine-protocol";
+import { sshCommand, type SshTarget } from "../../server/server-dial.ts";
+import { readGitIdentity } from "../git-identity.ts";
+import { hostGitCommand } from "../host-git.ts";
+import { previewVariablesStore } from "../preview-environment/variables-store.ts";
+
+const execFileAsync = promisify(execFile);
+
+/** A server, as these flows use it. */
+export type GitServer = {
+  host: string;
+  target: SshTarget;
+  /** Where its copies of the projects are; unknown while it is not connected. */
+  projectsDirectory: string | undefined;
+  call(method: EngineHostMethod, input: unknown): Promise<unknown>;
+  request<Result>(method: string, input: unknown): Promise<Result>;
+};
+
+/** This computer, as these flows use it. */
+export type GitHere = {
+  projectPath(projectId: string): string | undefined;
+  /** A call to this computer's engine host, with what main adds to its git flows. */
+  localCall(method: EngineHostMethod, input: unknown): Promise<unknown>;
+  localApi(): Promise<{ url: string; token: string }> | undefined;
+  log(line: string): void;
+};
+
+export type ApproveInput = EngineHostInput<"storyApprove">;
+export type PullRequestInput = EngineHostInput<"openPullRequest">;
+
+/**
+ * Before a story starts on a server: the project folder's branch, and the
+ * branches stories placed there start from, pushed to its copy there with
+ * the identity this computer commits with, then its preview variables,
+ * which the server seals with its own key.
+ */
+export async function pushProject(
+  server: GitServer,
+  here: GitHere,
+  input: { projectId: string; targetBranches: Iterable<string> },
+) {
+  const path = here.projectPath(input.projectId);
+  if (!path) throw new Error("The project is not open on this computer.");
+  const current = await localGit(path, ["branch", "--show-current"]);
+  if (!current)
+    throw new Error(
+      "The project folder is on no branch: Blame pushes a branch to the server.",
+    );
+  const branches: string[] = [];
+  for (const branch of new Set([current, ...input.targetBranches]))
+    if (
+      validBranch(branch) &&
+      (await localGit(path, [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        `refs/heads/${branch}`,
+      ]).then(
+        () => true,
+        () => false,
+      ))
+    )
+      branches.push(branch);
+  const identity = await readGitIdentity({ root: path });
+  const { path: copy } = await server.request<{ path: string }>(
+    "server.projectMirror",
+    {
+      projectId: input.projectId,
+      identity: identity.configured
+        ? { name: identity.name, email: identity.email }
+        : null,
+    },
+  );
+  await localGit(
+    path,
+    [
+      "push",
+      "--quiet",
+      "--force",
+      `${server.host}:${copy}`,
+      ...branches.map((branch) => `refs/heads/${branch}:refs/heads/${branch}`),
+    ],
+    { GIT_SSH_COMMAND: sshCommand(server.target) },
+  );
+  await server.request("server.projectMirrorCheckout", {
+    projectId: input.projectId,
+    branch: current,
+  });
+  // Kept under the project folder's real path, which a link may hide.
+  const store = previewVariablesStore();
+  const owners = new Set([path, await realpath(path).catch(() => path)]);
+  const variables = new Map<string, { key: string; value: string }>();
+  for (const owner of owners)
+    for (const variable of (await store
+      ?.variables("project", owner)
+      .catch(() => undefined)) ?? [])
+      variables.set(`${variable.key}\0${variable.serviceId ?? ""}`, variable);
+  await server.request("server.projectVariables", {
+    projectId: input.projectId,
+    variables: [...variables.values()],
+  });
+  here.log(
+    `${server.host}: pushed ${branches.join(", ")} of ${input.projectId}`,
+  );
+  return { branches };
+}
+
+/**
+ * Approve & Merge of a story on a server: its remaining work committed
+ * there, its branch brought here, merged into the project's branch here as
+ * a story of this computer is (its agent resolves conflicts, the project
+ * folder's own changes are kept, the push is this computer's), then the
+ * story done on the server, which removes its worktree.
+ */
+export async function approveHere(
+  server: GitServer,
+  here: GitHere,
+  input: ApproveInput,
+) {
+  const story = await readStory(here, input.storyId);
+  if (story.status !== "in-review")
+    throw new Error("Only a story in review can be approved and merged.");
+  if (!story.worktree || !story.branch)
+    throw new Error("This user story has no worktree or branch.");
+  const root = here.projectPath(story.projectId);
+  if (!root)
+    throw new Error("Open the story's project on this computer to merge it.");
+  const branch = story.branch;
+  await bringBranch(server, root, {
+    model: input.model,
+    projectId: story.projectId,
+    worktree: story.worktree,
+    storyBranch: branch,
+    targetBranch: story.targetBranch ?? undefined,
+    title: story.title,
+    summary: story.summary,
+  });
+  const merge = (await inLocalWorktree(root, branch, (worktree) =>
+    here.localCall("approveAndMerge", {
+      model: input.model,
+      projectId: story.projectId,
+      repositoryRoot: root,
+      worktree,
+      storyBranch: branch,
+      targetBranch: story.targetBranch ?? undefined,
+      push: input.push,
+      ...(story.epicId ? { conflicts: "refuse" } : {}),
+      title: story.title,
+      summary: story.summary,
+    }),
+  )) as { baseCommit?: string | null; mergeCommit?: string | null };
+  const done = await server.call("storyComplete", {
+    storyId: story.id,
+    baseCommit: merge.baseCommit ?? null,
+    mergeCommit: merge.mergeCommit ?? null,
+    mergedAt: new Date().toISOString(),
+  });
+  return { story: done, merge, repositoryRoot: root };
+}
+
+/**
+ * Open PR of a story on a server: its work committed there, its branch
+ * brought here, then pushed and opened from here, where the project's
+ * remote and the GitHub sign-in are.
+ */
+export async function pullRequestHere(
+  server: GitServer,
+  here: GitHere,
+  input: PullRequestInput,
+) {
+  const projectId = input.projectId;
+  const root = projectId ? here.projectPath(projectId) : undefined;
+  if (!projectId || !root || root !== input.repositoryRoot)
+    throw new Error(
+      "Open the story's project on this computer to open its pull request.",
+    );
+  await bringBranch(server, root, { ...input, projectId });
+  return inLocalWorktree(root, input.storyBranch, (worktree) =>
+    here.localCall("openPullRequest", { ...input, worktree }),
+  );
+}
+
+/** The story's work, committed on the server, then its branch here. */
+async function bringBranch(
+  server: GitServer,
+  root: string,
+  story: {
+    model: unknown;
+    projectId: string;
+    worktree: string;
+    storyBranch: string;
+    targetBranch?: string;
+    title: string;
+    summary: string;
+  },
+) {
+  if (!validBranch(story.storyBranch))
+    throw new Error("The story's branch name is not valid.");
+  const copy = copyOf(server, story.projectId);
+  await server.call("commitStoryWork", {
+    model: story.model,
+    projectId: story.projectId,
+    repositoryRoot: copy,
+    worktree: story.worktree,
+    storyBranch: story.storyBranch,
+    targetBranch: story.targetBranch,
+    title: story.title,
+    summary: story.summary,
+  });
+  // Its own branch, which nothing on this computer has checked out.
+  await localGit(
+    root,
+    [
+      "fetch",
+      "--quiet",
+      "--no-tags",
+      `${server.host}:${copy}`,
+      `+refs/heads/${story.storyBranch}:refs/heads/${story.storyBranch}`,
+    ],
+    { GIT_SSH_COMMAND: sshCommand(server.target) },
+  );
+}
+
+/** Runs a git flow of this computer in a worktree of the branch, then removes it. */
+async function inLocalWorktree<Result>(
+  root: string,
+  branch: string,
+  run: (worktree: string) => Promise<Result>,
+) {
+  const worktree = await mkdtemp(
+    join(await realpath(tmpdir()), "blame-server-story-"),
+  );
+  await localGit(root, ["worktree", "add", "--quiet", worktree, branch]);
+  try {
+    return await run(worktree);
+  } finally {
+    await localGit(root, ["worktree", "remove", "--force", worktree]).catch(
+      () => undefined,
+    );
+    await rm(worktree, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+function copyOf(server: GitServer, projectId: string) {
+  if (!server.projectsDirectory)
+    throw new Error(`${server.host} is not connected.`);
+  return `${server.projectsDirectory}/${projectId}`;
+}
+
+/** A story as this computer's API keeps it. */
+async function readStory(here: GitHere, storyId: string) {
+  const session = await here.localApi();
+  if (!session) throw new Error("This computer's API is not available.");
+  const response = await fetch(
+    `${session.url}/projects/user-stories/${encodeURIComponent(storyId)}`,
+    {
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${session.token}`,
+      },
+    },
+  );
+  if (!response.ok)
+    throw new Error(`The story could not be read (${response.status}).`);
+  const body = (await response.json()) as { data?: unknown };
+  return (body.data ?? body) as {
+    id: string;
+    projectId: string;
+    status: string;
+    title: string;
+    summary: string;
+    branch?: string | null;
+    targetBranch?: string | null;
+    worktree?: string | null;
+    epicId?: string | null;
+  };
+}
+
+/** Git on this computer, in a folder of it. */
+function localGit(cwd: string, args: string[], env?: NodeJS.ProcessEnv) {
+  return execFileAsync(hostGitCommand(), args, {
+    cwd,
+    timeout: 10 * 60_000,
+    maxBuffer: 16 * 1024 * 1024,
+    env: { ...process.env, ...env },
+  }).then(({ stdout }) => String(stdout).trim());
+}
+
+function validBranch(branch: string) {
+  return /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,255}$/.test(branch);
+}

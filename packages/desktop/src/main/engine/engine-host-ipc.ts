@@ -342,6 +342,13 @@ export function registerEngineIpcHandlers(
       desktop: registration.desktop as Record<string, unknown>,
       windowsConnection: () => engine.router.windowsConnection(),
       localApi: registration.storyServers.localApi,
+      // Its git flows go through what main adds to them, as a window's do.
+      localCall: (method, input) => {
+        const call = (prepared: unknown) => engine.call(method, prepared);
+        return registration.prepareCall
+          ? registration.prepareCall(method, input, call)
+          : call(input);
+      },
       windowSyncs: () => engine.router.windowSyncs(),
       route: (event, router) =>
         event.type === "follow"
