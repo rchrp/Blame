@@ -12,9 +12,10 @@ Blame runs a story preview in one of three modes:
 
 - **Local Container**: the story worktree lives in the Blame Runtime VM (Lima on
   macOS, WSL2 on Windows) and its services run with `nerdctl compose` there.
-- **Cloud Preview**: the worktree stays on the host, its source is synchronized
-  to a Vercel sandbox, and the sandbox runner (`packages/sandbox-runner`) runs
-  the services with Docker.
+- **Cloud Sandbox** (called Cloud Preview when this was written): the worktree
+  stays on the host, its source is synchronized to a Vercel sandbox, and the
+  sandbox runner (`packages/sandbox-runner`) runs the services with Docker.
+  The story's agent has since moved into that sandbox too.
 - **Direct**: the project runs its own command in the project folder.
 
 Local and cloud previews start from the same `previewManifest`, but they
@@ -27,7 +28,7 @@ reaches it.
 
 ## Today
 
-| Stage | Local Container | Cloud Preview |
+| Stage | Local Container | Cloud Sandbox |
 | --- | --- | --- |
 | Manifest normalization | `agent-runtime/preview-manifest.ts` | same file, through the manifest written in the worktree |
 | Compilation | `agent-runtime/preview-compose-yaml.ts` writes `docker-compose.yml` directly from the manifest | `preview-runtime/compilation/manifest-compiler.ts` builds a typed `PreviewExecutionPlan` |
@@ -88,7 +89,7 @@ reaches a service (local host port versus the preview edge and gateway).
   and a *target* into a compose model. Targets differ only in workspace source,
   port publication and cache naming.
 - **One engine.** The sandbox runner runs wherever containers run: in a Vercel
-  sandbox for Cloud Preview, in the Blame Runtime VM for Local Container.
+  sandbox for Cloud Sandbox, in the Blame Runtime VM for Local Container.
 - **One orchestration.** `PreviewOrchestrator` and `PreviewReconciler` drive
   every containerized preview through the `PreviewRuntimeDriver` port:
   `VercelSandboxDriver` in the API, a new `LocalVmDriver` in the desktop.
