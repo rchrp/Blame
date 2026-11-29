@@ -23,10 +23,6 @@ import {
   type SshTarget,
 } from "../../server/server-dial.ts";
 import { ServerCallError } from "../../server/server-protocol.ts";
-import {
-  callWorkspaceMethod,
-  type WorkspaceInput,
-} from "../workspace-methods.ts";
 import { EngineHostRouter, type EngineViewer } from "./engine-host-router.ts";
 import { remoteAppServices } from "./remote-app-services.ts";
 import {
@@ -90,6 +86,8 @@ export type StoryServersDeps = {
   windowsConnection(): EngineHostInput<"connect"> | undefined;
   /** This computer's API without an account, when the windows use it. */
   localApi(): Promise<{ url: string; token: string }> | undefined;
+  /** A workspace call made on this computer (its own preview variables). */
+  localWorkspace(method: string, input: unknown): Promise<unknown>;
   /** A call to this computer's own engine host (its git flows). */
   localCall(method: EngineHostMethod, input: unknown): Promise<unknown>;
   /** Each window's projects and settings, as the app's engine host was told. */
@@ -709,8 +707,8 @@ export class StoryServers {
     if (method === "preview-environment:set" && value.scope === "project") {
       const home = this.projectPathOfWorktree(String(value.worktree ?? ""));
       if (home)
-        await callWorkspaceMethod("preview-environment:set", {
-          ...(input as WorkspaceInput<"preview-environment:set">),
+        await this.deps.localWorkspace("preview-environment:set", {
+          ...(input as object),
           worktree: home,
         });
     }
