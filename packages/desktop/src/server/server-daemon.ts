@@ -42,6 +42,7 @@ import { ServerCallError } from "./server-protocol.ts";
 import { ingressConfig, ingressRefusal } from "./ingress/ingress-config.ts";
 import { startIngress, type ServerIngress } from "./ingress/server-ingress.ts";
 import { runnerForApi, serverIdentity } from "./server-identity.ts";
+import { cloudRunner, listenForApps, readCloudConfig } from "./server-cloud.ts";
 import { ClientApiRelay } from "./client-api-relay.ts";
 import { projectMirrors } from "./project-mirrors.ts";
 
@@ -58,6 +59,8 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   }
   const log = fileLog(paths.log);
   setServerLogger(log);
+  // In a story's cloud sandbox: its API and token come from the runner.
+  const cloud = readCloudConfig();
   // The preview variables people set on this server, sealed with its key.
   configurePreviewVariables(
     join(paths.dataDirectory, "preview-variables.json"),
@@ -85,6 +88,7 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   // name no machine.
   let runner: string | undefined;
   const learnRunner = (connect: unknown) => {
+    if (cloud) return void (runner = cloudRunner);
     const url = (connect as { api?: { url?: string } | null } | undefined)?.api
       ?.url;
     runner = runnerForApi(id, url, (value) => clientApi.carries(value));
@@ -204,6 +208,8 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     if (method === "unfollow") follows.get(client.id)?.delete(subscription);
     // An app reaches this server's API through its own forward: the host
     // reaches it on this computer's loopback.
+    // In the cloud, the API is the one the runner gave: no app changes it.
+    if (method === "connect" && cloud) return null;
     if (method === "connect") {
       input = await ownApi(input, localApi);
       learnRunner(input);
@@ -289,10 +295,22 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     server.listen(paths.socket, () => resolve());
   });
   chmodSync(paths.socket, 0o600);
+  const apps = cloud
+    ? await listenForApps(cloud.websocketPort, (stream) =>
+        gateway.accept(stream),
+      )
+    : undefined;
+  if (cloud) {
+    learnRunner(undefined);
+    void host
+      .call("connect", { api: cloud.api })
+      .catch((error: unknown) => log.warn("could not reach the API", error));
+  }
   // Told in the background: an API that does not answer never holds the
   // socket back. An app that already spoke knows better.
   void (async () => {
     const told = await clientState.load();
+    if (cloud) told.connect = undefined;
     if (told.connect && !appSpoke) learnRunner(told.connect);
     if (told.connect && !appSpoke)
       await host
@@ -312,6 +330,7 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   const stop = once(async () => {
     await shutdown(server, gateway, host, paths, log);
     await ingress?.close();
+    await apps?.close();
     await localApi.close();
     await clientApi.close();
   });
