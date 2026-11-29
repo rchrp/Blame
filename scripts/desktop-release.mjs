@@ -241,6 +241,8 @@ async function mergeMacosMetadata(files, outputDirectory) {
 
 function isReleaseFile(file) {
   if (isUpdateMetadata(file)) return true;
+  // The Blame server for a Linux computer, which the app installs over SSH.
+  if (/^blame-server-.+-linux-(?:arm64|x64)\.tar\.gz$/.test(file)) return true;
   if (file.endsWith(".blockmap")) return true;
   return [".AppImage", ".deb", ".dmg", ".exe", ".rpm", ".zip"].includes(
     extname(file),
