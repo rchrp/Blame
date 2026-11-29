@@ -68,6 +68,8 @@ export default class VercelAgentServerDriver {
   async importAgentProject(
     handle: RuntimeHandle,
     input: {
+      gitName?: string
+      gitEmail?: string
       downloadUrl: string
       sha256: string
       size: number

@@ -132,7 +132,13 @@ export default class PreviewAgentServerService {
   async importProject(
     ownerUserId: string,
     sessionId: string,
-    input: { artifactId: string; targetBranch: string; branch: string }
+    input: {
+      artifactId: string
+      targetBranch: string
+      branch: string
+      gitName?: string
+      gitEmail?: string
+    }
   ) {
     return this.lock.withLock(sessionId, async ({ fencingToken }) => {
       const { handle, storyId } = await this.runningHandle(ownerUserId, sessionId)
@@ -144,6 +150,9 @@ export default class PreviewAgentServerService {
         storyId,
         targetBranch: input.targetBranch,
         branch: input.branch,
+        ...(input.gitName && input.gitEmail
+          ? { gitName: input.gitName, gitEmail: input.gitEmail }
+          : {}),
       })
       await this.lease.renew(sessionId, ownerUserId)
       return imported

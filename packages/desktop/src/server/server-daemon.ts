@@ -44,6 +44,7 @@ import { ingressConfig, ingressRefusal } from "./ingress/ingress-config.ts";
 import { startIngress, type ServerIngress } from "./ingress/server-ingress.ts";
 import { runnerForApi, serverIdentity } from "./server-identity.ts";
 import {
+  cloudStoryPath,
   keepSandboxAwake,
   listenForApps,
   readCloudConfig,
@@ -60,17 +61,19 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   // and log) are the user's alone, whatever is written in them. Worktrees
   // are not: a preview's containers run some steps as root without any
   // capability, which reads only what others may read, as in the app's
-  // runtime VM.
-  process.umask(0o022);
+  // runtime VM. In a story's cloud sandbox, its agent and the project's
+  // code share the workspace through their group: what one writes, the
+  // other may change.
+  // In a story's cloud sandbox: its API and token come from the runner.
+  const cloud = readCloudConfig();
+  process.umask(cloud ? 0o002 : 0o022);
   for (const directory of [paths.stateDirectory, paths.dataDirectory]) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     chmodSync(directory, 0o700);
   }
   const log = fileLog(paths.log);
   setServerLogger(log);
-  void openWorktrees(log);
-  // In a story's cloud sandbox: its API and token come from the runner.
-  const cloud = readCloudConfig();
+  if (!cloud) void openWorktrees(log);
   // The preview variables people set on this server, sealed with its key.
   configurePreviewVariables(
     join(paths.dataDirectory, "preview-variables.json"),
@@ -291,6 +294,8 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     clients: gateway.attached,
     id,
     projectsDirectory: mirrors.directory,
+    // A story's cloud sandbox: the path its agent works in.
+    ...(cloud ? { workspace: cloudStoryPath(cloud.runner) } : {}),
   }));
   startWorkspaceServer((channel, payload) =>
     gateway.broadcast(channel, payload),

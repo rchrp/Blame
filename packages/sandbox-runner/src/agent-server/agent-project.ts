@@ -20,6 +20,9 @@ import {
 // refused (it would replace the agent's work).
 
 export type AgentProjectImport = {
+  /** Who the agent's commits are by: the person's Git identity. */
+  gitName?: string;
+  gitEmail?: string;
   downloadUrl: string;
   sha256: string;
   size: number;
@@ -124,7 +127,7 @@ export async function importAgentProject(
     });
     await rename(next, paths.workspace);
     await rm(previous, { recursive: true, force: true });
-    await trustWorkspace(paths, agent);
+    await configureAgentGit(paths, agent, request);
     const state: AgentProjectState = {
       storyId: request.storyId,
       branch: request.branch,
@@ -218,15 +221,38 @@ async function giveGitTo(gitDirectory: string, agent: Identity) {
   ]);
 }
 
-// The work tree belongs to the project's user: the agent's Git trusts it.
-async function trustWorkspace(paths: AgentProjectPaths, agent: Identity) {
+// The work tree belongs to the project's user: the agent's Git trusts it,
+// and commits as the person.
+async function configureAgentGit(
+  paths: AgentProjectPaths,
+  agent: Identity,
+  request: Pick<AgentProjectImport, "gitName" | "gitEmail">,
+) {
+  const name = gitValue(request.gitName);
+  const email = gitValue(request.gitEmail);
   await mkdir(dirname(paths.agentGitConfig), { recursive: true });
   await writeFile(
     paths.agentGitConfig,
-    `[safe]\n\tdirectory = ${paths.workspace}\n`,
+    [
+      "[safe]",
+      `\tdirectory = ${paths.workspace}`,
+      `\tdirectory = ${agentServerSandbox.storiesRoot}/*`,
+      ...(name && email
+        ? ["[user]", `\tname = ${name}`, `\temail = ${email}`]
+        : []),
+      "",
+    ].join("\n"),
     { mode: 0o644 },
   );
   await command("chown", [`${agent.uid}:${agent.gid}`, paths.agentGitConfig]);
+}
+
+// A value Git's configuration file takes as it is.
+function gitValue(value: string | undefined) {
+  const trimmed = value?.trim() ?? "";
+  return trimmed && trimmed.length <= 200 && !/["\\\n\r;#]/.test(trimmed)
+    ? trimmed
+    : undefined;
 }
 
 function git(args: string[]) {

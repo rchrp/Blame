@@ -128,6 +128,8 @@ export type RunnerRequest = (
   | { operation: "agent-server-stop" }
   | {
       operation: "agent-project-import";
+      gitName?: string;
+      gitEmail?: string;
       downloadUrl: string;
       sha256: string;
       size: number;

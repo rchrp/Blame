@@ -161,6 +161,9 @@ export default class PreviewSessionsController {
             artifactId: requiredString(body.artifactId, 'artifactId'),
             targetBranch: requiredString(body.targetBranch, 'targetBranch'),
             branch: requiredString(body.branch, 'branch'),
+            ...(typeof body.gitName === 'string' && typeof body.gitEmail === 'string'
+              ? { gitName: body.gitName.slice(0, 200), gitEmail: body.gitEmail.slice(0, 200) }
+              : {}),
           })
         default:
           throw invalidRequest('action is invalid.')

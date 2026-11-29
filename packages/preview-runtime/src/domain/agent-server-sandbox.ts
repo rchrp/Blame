@@ -20,7 +20,15 @@ export const agentServerSandbox = {
   // the configuration the runner writes for it: kept by snapshots.
   home: "/var/lib/blame-agent",
   configPath: "/var/lib/blame-agent/cloud.json",
+  // The story's own path to the workspace (a bind mount of /workspace):
+  // apps tell stories apart by their worktree's path.
+  storiesRoot: "/var/lib/blame-agent/stories",
 } as const;
+
+/** The path a Cloud Sandbox story's agent works in: its workspace. */
+export function agentStoryPath(storyId: string) {
+  return `${agentServerSandbox.storiesRoot}/${storyId}`;
+}
 
 export type AgentServerSandboxStart = {
   // What a server started now uses; a running one is kept as it is.

@@ -3,6 +3,7 @@ import { chown, mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   agentServerSandbox,
+  agentStoryPath,
   parseAgentServerSandboxStart,
   type AgentServerSandboxStart,
   type AgentServerSandboxStatus,
@@ -55,6 +56,9 @@ export type AgentServerSupervisorDependencies = {
   alive?: (pid: number) => boolean;
   waitForServer?: () => Promise<void>;
   paths?: AgentServerPaths;
+  // The story's path to the workspace, mounted again at each start (a
+  // sandbox woken from its snapshot has none).
+  mountStory?: (storyId: string, identity: Identity) => Promise<void>;
 };
 
 export type AgentServerStartResult = AgentServerSandboxStatus & {
@@ -72,9 +76,14 @@ export class AgentServerSupervisor {
   private readonly alive: (pid: number) => boolean;
   private readonly waitForServer: () => Promise<void>;
   private readonly paths: AgentServerPaths;
+  private readonly mountStory: (
+    storyId: string,
+    identity: Identity,
+  ) => Promise<void>;
 
   constructor(dependencies: AgentServerSupervisorDependencies) {
     this.paths = dependencies.paths ?? sandboxPaths;
+    this.mountStory = dependencies.mountStory ?? mountStoryWorkspace;
     this.gateway =
       dependencies.gateway ?? new GatewaySupervisor(agentServerGatewayInstance);
     this.identity = dependencies.identity;
@@ -106,6 +115,7 @@ export class AgentServerSupervisor {
         "Prepare the sandbox before starting its agent.",
       );
     const identity = await this.identity();
+    await this.mountStory(parsed.value.storyId, identity);
     // A running server keeps its token and its turn; one that stopped
     // starts with the API given.
     let started = false;
@@ -247,6 +257,34 @@ async function spawnAgentServer(identity: Identity) {
       "The agent's server did not start.",
     );
   return child.pid;
+}
+
+async function mountStoryWorkspace(storyId: string, identity: Identity) {
+  const path = agentStoryPath(storyId);
+  await mkdir(path, { recursive: true, mode: 0o755 });
+  await chown(agentServerSandbox.storiesRoot, identity.uid, identity.gid);
+  const mounted = await commandSucceeds("mountpoint", ["-q", path]);
+  if (!mounted) {
+    if (
+      !(await commandSucceeds("mount", [
+        "--bind",
+        runtimePaths.workspace,
+        path,
+      ]))
+    )
+      throw runnerError(
+        "AGENT_SERVER_START_FAILED",
+        "The story's workspace could not be mounted for its agent.",
+      );
+  }
+}
+
+function commandSucceeds(program: string, args: string[]) {
+  return new Promise<boolean>((resolve) => {
+    const child = spawn(program, args, { stdio: "ignore" });
+    child.once("error", () => resolve(false));
+    child.once("exit", (code) => resolve(code === 0));
+  });
 }
 
 function processAlive(pid: number) {

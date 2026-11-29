@@ -45,6 +45,8 @@ async function project() {
     sha256: createHash("sha256").update(content).digest("hex"),
     size: content.length,
     storyId: "story-1",
+    gitName: "Demo Person",
+    gitEmail: "demo@example.com",
     targetBranch: "develop",
     branch: "blame/story-US-001-greeting",
   };
@@ -91,9 +93,11 @@ test("the project's target branch, with its history, becomes the story's branch 
       (await mode(join(paths.workspace, ".git", "HEAD"))) & 0o022,
       0,
     );
+    const gitConfig = await readFile(paths.agentGitConfig, "utf8");
+    assert.match(gitConfig, new RegExp(`directory = ${paths.workspace}`));
     assert.match(
-      await readFile(paths.agentGitConfig, "utf8"),
-      new RegExp(`directory = ${paths.workspace}`),
+      gitConfig,
+      /\[user\]\n\tname = Demo Person\n\temail = demo@example.com/,
     );
     assert.deepEqual(await agentProjectState(paths), {
       storyId: "story-1",

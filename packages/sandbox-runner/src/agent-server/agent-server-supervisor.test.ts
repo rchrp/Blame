@@ -17,6 +17,7 @@ async function supervisor() {
   const alive = new Set<number>();
   const spawned: number[] = [];
   const gateways: GatewayRoute[][] = [];
+  const mounts: string[] = [];
   let nextPid = 100;
   const paths = {
     config: join(directory, "home", "cloud.json"),
@@ -43,15 +44,19 @@ async function supervisor() {
     },
     alive: (pid) => alive.has(pid),
     waitForServer: async () => undefined,
+    mountStory: async (story) => void mounts.push(story),
     paths,
   });
-  return { directory, alive, spawned, gateways, paths, servers };
+  return { directory, alive, spawned, gateways, mounts, paths, servers };
 }
 
 test("the agent's server starts once, behind its gateway, with its config for its user only", async () => {
-  const { directory, spawned, gateways, paths, servers } = await supervisor();
+  const { directory, spawned, gateways, mounts, paths, servers } =
+    await supervisor();
   try {
     const first = await servers.start(state, { api, storyId, routeId });
+    // Its story's path to the workspace, at each start.
+    assert.deepEqual(mounts, [storyId]);
     assert.equal(first.started, true);
     assert.equal(first.running, true);
     assert.equal(first.version, "1.3.5-beta.4");

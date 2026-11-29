@@ -18,6 +18,14 @@ export type CloudConfig = {
   websocketPort: number;
 };
 
+/**
+ * The path a cloud sandbox's story is worked on in: its workspace, mounted
+ * there by the runner (preview-runtime's `agentStoryPath`).
+ */
+export function cloudStoryPath(runner: string) {
+  return `/var/lib/blame-agent/stories/${runner.slice("cloud:".length)}`;
+}
+
 /** The file `BLAME_SERVER_CLOUD_CONFIG` names, if any; throws when invalid. */
 export function readCloudConfig(
   env: NodeJS.ProcessEnv = process.env,
