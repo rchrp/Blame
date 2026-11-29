@@ -497,6 +497,16 @@ function tellStoryServers(views: StoryServerView[]) {
       window.webContents.send("story-servers:changed", views);
 }
 
+/** A terminal in a server story's worktree: ssh to it, if a server has it. */
+export function storyServerTerminal(path: string) {
+  return stories?.terminalCommand(path);
+}
+
+/** The Blame servers stories run on, when the whole app is not on one. */
+export function storyServers() {
+  return stories;
+}
+
 /** The Blame server a worktree or folder is on, if a story server has it. */
 export function storyServerForPath(path: string | undefined) {
   return stories?.forPath(path)?.view();

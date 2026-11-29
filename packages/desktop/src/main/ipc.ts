@@ -18,7 +18,9 @@ import {
   registerEngineIpcHandlers,
   storyServerForPath,
   storyServerPort,
+  storyServers,
 } from "./engine/engine-host-ipc";
+import { registerStoryServerSetupIpc } from "./engine/story-server-setup";
 import { registerAppearanceIpcHandlers } from "./appearance-ipc";
 import { registerAgentScreenshotIpcHandlers } from "./ipc/agent-screenshots-ipc";
 import { registerPreviewServingIpcHandlers } from "./ipc/preview-serving-ipc";
@@ -187,6 +189,10 @@ export function registerDesktopIpcHandlers(options: DesktopIpcOptions) {
       engineGitFlowCall(method, input, call, (worktree) =>
         previews.syncBarrier(worktree),
       ),
+  });
+  registerStoryServerSetupIpc({
+    isAppWindow: options.isAppWindow,
+    servers: storyServers,
   });
   registerPreviewServingIpcHandlers({ isAppWindow: options.isAppWindow });
   registerPreviewRuntimeIpcHandlers({

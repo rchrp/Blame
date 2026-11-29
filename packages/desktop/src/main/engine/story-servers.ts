@@ -18,6 +18,7 @@ import type {
 } from "@blame/agent-runtime/engine-protocol";
 import { BlameServerClient } from "../../server/server-client.ts";
 import {
+  sshArguments,
   sshDial,
   SshForwards,
   type SshTarget,
@@ -248,6 +249,82 @@ export class StoryServers {
   }
 
   // ------------------------------------------------------------- placing
+
+  /**
+   * A terminal in a worktree a server has: ssh with a terminal there, in
+   * that folder, through the server's own SSH connection.
+   */
+  terminalCommand(path: string) {
+    const server = this.forPath(path);
+    if (!server) return undefined;
+    const folder = `'${path.replace(/'/g, "'\\''")}'`;
+    return {
+      name: server.view().name,
+      command: server.target.ssh ?? "ssh",
+      args: [
+        ...sshArguments(server.target),
+        "-t",
+        server.target.host,
+        `cd ${folder} && exec "\${SHELL:-/bin/bash}" -l`,
+      ],
+    };
+  }
+
+  /** The `ssh -F` config a server was added with, if any. */
+  sshConfig(host: string) {
+    return this.servers.get(host)?.entry.sshConfig;
+  }
+
+  /** The model keys a server keeps for its agents (no secret in them). */
+  async keys(host: string) {
+    const answer = (await this.connected(host).call("providers", {})) as {
+      credentials?: Array<{
+        id: string;
+        providerId: string;
+        label: string;
+        baseUrl: string | null;
+        storage?: string;
+      }>;
+    };
+    return (answer.credentials ?? [])
+      .filter((credential) => credential.storage === "device")
+      .map(({ id, providerId, label, baseUrl }) => ({
+        id,
+        providerId,
+        label,
+        baseUrl,
+      }));
+  }
+
+  /** A model key entered here for a server: it is kept there, sealed, never here. */
+  async saveKey(
+    host: string,
+    input: {
+      providerId: string;
+      apiKey: string;
+      label?: string;
+      baseUrl?: string;
+    },
+  ) {
+    await this.connected(host).call("saveCredential", {
+      ...input,
+      storage: "device",
+    });
+    return this.keys(host);
+  }
+
+  async removeKey(host: string, id: string) {
+    await this.connected(host).call("deleteCredential", { id });
+    return this.keys(host);
+  }
+
+  private connected(host: string) {
+    const server = this.servers.get(host);
+    if (!server) throw new Error(`${host} is not one of your servers.`);
+    if (server.state !== "connected")
+      throw new Error(`${server.view().name} is not connected.`);
+    return server;
+  }
 
   /** Settles once a window told the placements, or after `timeoutMs`. */
   placementsKnown(timeoutMs: number) {
@@ -525,10 +602,20 @@ export class StoryServers {
         server.entry.id = info.id;
         this.saveEntries();
       }
+      // Its API and tunnel, tried again a moment later: a server that just
+      // restarted (an update) may not take the forward at once.
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          await this.connect(server);
+          break;
+        } catch (error) {
+          if (attempt >= 3) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 2_000));
+        }
+      }
       server.state = "connected";
       server.reason = undefined;
       this.changed();
-      await this.connect(server);
       for (const sync of this.deps.windowSyncs())
         await server
           .call("storySync", this.syncFor(server, sync))
@@ -539,7 +626,16 @@ export class StoryServers {
     } catch (error) {
       server.state = "unreachable";
       server.reason = error instanceof Error ? error.message : String(error);
+      this.deps.log(`${server.entry.host}: ${server.reason}`);
       this.changed();
+      // Tried again while its link stays up.
+      setTimeout(() => {
+        if (
+          this.servers.get(server.entry.host) === server &&
+          server.client.connected
+        )
+          void this.attached(server);
+      }, 10_000).unref();
     }
   }
 

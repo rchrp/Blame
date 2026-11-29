@@ -88,6 +88,18 @@ test("each call goes to the machine that has its story, session or worktree", as
       undefined,
     );
 
+    // Its terminal: ssh with a terminal, in the worktree, through its link.
+    const terminal = servers.terminalCommand(
+      "/home/me/worktrees/story-there/src",
+    );
+    assert.equal(terminal?.command, "ssh");
+    assert.deepEqual(terminal?.args.slice(-3), [
+      "-t",
+      "vps",
+      `cd '/home/me/worktrees/story-there/src' && exec "\${SHELL:-/bin/bash}" -l`,
+    ]);
+    assert.equal(servers.terminalCommand("/Users/me/project"), undefined);
+
     // Every machine's queue, together.
     servers.mergeQueue(runner, {
       waiting: [],
