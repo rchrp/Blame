@@ -645,3 +645,33 @@ async fn a_context_part_of_a_message_reaches_the_model_as_its_text() {
         "<proposal_decisions>P1 added</proposal_decisions>"
     );
 }
+
+#[tokio::test]
+async fn a_tool_schema_with_a_top_level_union_reaches_anthropic_as_one_object() {
+    let mock = Mock::start(vec![Reply::sse(&reply())]).await;
+    let mut request = request(model("anthropic", MODEL), vec![user("Run the tests.")]);
+    request.tools[1].input_schema =
+        serde_json::from_str(include_str!("../../blame-harness/schemas/run_task.json"))
+            .expect("run_task's schema");
+    let (_, error) = run(&anthropic(&mock), request).await;
+    assert!(error.is_none(), "{error:?}");
+
+    let body = &mock.only_request().body;
+    // Anthropic refuses `oneOf`, `anyOf` and `allOf` at the top of an
+    // input schema (HTTP 400).
+    let sent = &body["tools"][1]["input_schema"];
+    for union in ["oneOf", "anyOf", "allOf"] {
+        assert_eq!(sent.get(union), None, "{sent}");
+    }
+    assert_eq!(sent["type"], "object");
+    assert_eq!(sent["required"], json!(["kind"]));
+    assert_eq!(
+        sent["properties"]["kind"]["enum"],
+        json!(["inspect", "project", "command", "dependency"])
+    );
+    // A schema without one goes as it is.
+    assert_eq!(
+        body["tools"][0]["input_schema"],
+        tool("get_weather").input_schema
+    );
+}

@@ -18,6 +18,7 @@ mod error;
 mod native;
 mod registry;
 mod request;
+mod schema;
 mod stream;
 #[cfg(feature = "testing")]
 pub mod testing;

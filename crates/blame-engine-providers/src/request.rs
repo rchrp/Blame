@@ -1,6 +1,7 @@
 //! `ModelRequest` → Rig's `CompletionRequest`.
 
 use crate::native::{self, Target};
+use crate::schema::wire_schema;
 use crate::wire::Wire;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -76,10 +77,12 @@ pub(crate) async fn to_rig(
         .map(|tool| {
             let name =
                 ToolName::new(tool.name.as_str()).map_err(|_| invalid("a tool has no name"))?;
+            // The model reads a schema every provider takes; the tool checks
+            // its input against its own.
             Ok(Arc::new(ToolDefinition::new(
                 name,
                 tool.description.clone(),
-                tool.input_schema.clone(),
+                wire_schema(&tool.input_schema),
             )))
         })
         .collect::<Result<_, ProviderError>>()?;
