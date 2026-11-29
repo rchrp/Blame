@@ -24,8 +24,13 @@ import {
   type ServerDial,
   type SshTarget,
 } from "../../server/server-dial.ts";
-import { mergeQueues, ServerTerminalHub } from "./story-server-terminal.ts";
 import {
+  mergeQueues,
+  ServerTerminalHub,
+  splitStatus,
+} from "./story-server-terminal.ts";
+import {
+  cloudBranch,
   wakeCloudStory,
   type CloudSandboxDeps,
   type CloudStory,
@@ -35,6 +40,8 @@ import { EngineHostRouter, type EngineViewer } from "./engine-host-router.ts";
 import { remoteAppServices } from "./remote-app-services.ts";
 import { keyForServer, type ServerKeyDeps } from "./story-server-keys.ts";
 import {
+  approveCloud,
+  fetchBundledBranch,
   sshTerminalCommand,
   approveHere,
   pullRequestHere,
@@ -442,29 +449,16 @@ export class StoryServers {
   }
 
   /** A status of sessions on several machines, asked of each and put back in order. */
-  async splitStatus(
+  splitStatus(
     viewer: EngineViewer,
     input: { sessions: string[] },
     local: (input: unknown) => Promise<unknown>,
   ) {
-    const groups = new Map<StoryServer | undefined, string[]>();
-    for (const session of input.sessions) {
-      const owner = this.forSession(session);
-      groups.set(owner, [...(groups.get(owner) ?? []), session]);
-    }
-    const answers = new Map<string, unknown>();
-    await Promise.all(
-      [...groups].map(async ([owner, sessions]) => {
-        const part = { ...input, sessions };
-        const statuses = (await (owner
-          ? this.callServer(owner, viewer, "status", part)
-          : local(part))) as Array<{ session: string }> | undefined;
-        for (const status of statuses ?? [])
-          answers.set(status.session, status);
-      }),
-    );
-    return input.sessions.flatMap((session) =>
-      answers.has(session) ? [answers.get(session)] : [],
+    return splitStatus(
+      input,
+      (session) => this.forSession(session),
+      (owner, part) =>
+        owner ? this.callServer(owner, viewer, "status", part) : local(part),
     );
   }
 
@@ -497,8 +491,15 @@ export class StoryServers {
     }
     // The story's work joins the project here, with this computer's Git,
     // remote and GitHub sign-in: the server only commits it. A Cloud
-    // Sandbox's story pushes and merges there, with the GitHub App's token.
-    if (server.entry.cloud) return server.call(method, input);
+    // Sandbox's merges itself when its project is on GitHub (approveCloud).
+    const cloud = server.entry.cloud;
+    if (cloud && method === "storyApprove")
+      return approveCloud(
+        { ...this.git(server), projectId: cloud.projectId },
+        this.here(),
+        input as ApproveInput,
+      );
+    if (cloud) return server.call(method, input);
     if (method === "storyApprove")
       return approveHere(this.git(server), this.here(), input as ApproveInput);
     if (method === "openPullRequest")
@@ -606,10 +607,7 @@ export class StoryServers {
     return server;
   }
 
-  /**
-   * A Cloud Sandbox story's server: its sandbox woken while it is queued or
-   * runs, else on first use, through its agent's WebSocket.
-   */
+  /** A Cloud Sandbox story's server, woken while it runs, else on use. */
   private cloudStory(placement: StoryPlacement) {
     const cloud = {
       storyId: placement.storyId,
@@ -840,7 +838,15 @@ export class StoryServers {
 
   /** A server, as the Git flows use it. */
   private git(server: StoryServer): GitServer {
+    const cloud = server.entry.cloud;
     return {
+      ...(cloud && {
+        repository: server.info?.workspace,
+        fetchBranch: (root: string, branch: string) =>
+          cloudBranch(cloud, branch, this.windowsApi(), this.deps.cloud).then(
+            (bundle) => fetchBundledBranch(root, branch, bundle),
+          ),
+      }),
       host: server.entry.host,
       target: server.target,
       projectsDirectory: server.info?.projectsDirectory,

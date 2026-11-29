@@ -157,6 +157,12 @@ export default class PreviewSessionsController {
           return await agentServers.stop(ownerUserId, sessionId)
         case 'project-status':
           return await agentServers.projectStatus(ownerUserId, sessionId)
+        case 'project-export':
+          return await agentServers.exportProject(
+            ownerUserId,
+            sessionId,
+            requiredString(body.branch, 'branch')
+          )
         case 'project-prepare':
           return await agentServers.prepareProject(ownerUserId, sessionId, {
             sha256: requiredSha256(body.sha256),

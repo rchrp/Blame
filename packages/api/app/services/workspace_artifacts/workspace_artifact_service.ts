@@ -108,12 +108,15 @@ export default class WorkspaceArtifactService {
     ownerUserId: string
     sha256: string
     size: number
+    /** The story's branch going back to the person's computer. */
+    kind?: 'project' | 'project-export'
   }) {
     await ownedSession(input.sessionId, input.ownerUserId)
     validateMetadata(input.sha256, input.size)
+    const kind = input.kind ?? 'project'
     const artifact = await PreviewWorkspaceArtifact.create({
       sessionId: input.sessionId,
-      kind: 'project',
+      kind,
       mode: 'full',
       status: 'uploading',
       objectKey: pendingObjectKey(input.sessionId),
@@ -131,7 +134,7 @@ export default class WorkspaceArtifactService {
       discardedAt: null,
       expiresAt: DateTime.utc().plus({ hours: artifactRetentionHours }),
     })
-    artifact.objectKey = artifactObjectKey(input.sessionId, artifact.id, 'project')
+    artifact.objectKey = artifactObjectKey(input.sessionId, artifact.id, kind)
     await artifact.save()
     const upload = await workspaceArtifactObjectStorage().presignUpload(artifact.objectKey, {
       checksumSha256: artifact.sha256,
@@ -143,10 +146,15 @@ export default class WorkspaceArtifactService {
   }
 
   /** The uploaded bundle, checked against its declaration, for the runner. */
-  async projectDownload(artifactId: string, ownerUserId: string, sessionId: string) {
+  async projectDownload(
+    artifactId: string,
+    ownerUserId: string,
+    sessionId: string,
+    kind: 'project' | 'project-export' = 'project'
+  ) {
     const artifact = await PreviewWorkspaceArtifact.query()
       .where('id', artifactId)
-      .where('kind', 'project')
+      .where('kind', kind)
       .where('sessionId', sessionId)
       .whereIn('sessionId', PreviewSession.query().select('id').where('ownerUserId', ownerUserId))
       .firstOrFail()

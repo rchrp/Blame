@@ -43,6 +43,14 @@ function harness(
     },
     driver: {
       agentProjectStatus: async () => null,
+      exportAgentProject: async (_runtime, branch) => {
+        calls.push(['export', branch])
+        return { branch, head: 'def', sha256: 'c'.repeat(64), size: 5 }
+      },
+      uploadAgentProjectExport: async (_runtime, upload) => {
+        calls.push(['upload', upload])
+        return { uploaded: true }
+      },
       importAgentProject: async (_runtime, input) => {
         calls.push(['import', input])
         return {
@@ -254,6 +262,35 @@ test.group('Cloud Sandbox agent server', () => {
         ),
       /another project/
     )
+  })
+
+  test("the story's branch goes back as a download, for a project the person's computer merges", async ({
+    assert,
+  }) => {
+    const { calls, service } = harness()
+    const exported = await service.exportProject('user-1', sessionId, 'blame/story-US-001')
+    assert.deepEqual(
+      calls.find(([kind]) => kind === 'export'),
+      ['export', 'blame/story-US-001']
+    )
+    assert.deepEqual(calls.find(([kind]) => kind === 'prepare')?.[1], {
+      sessionId,
+      ownerUserId: 'user-1',
+      sha256: 'c'.repeat(64),
+      size: 5,
+      kind: 'project-export',
+    })
+    assert.deepEqual(calls.find(([kind]) => kind === 'upload')?.[1], {
+      artifactId: 'artifact-1',
+      url: 'https://s3.example.test/put',
+    })
+    assert.deepEqual(exported, {
+      downloadUrl: 'https://s3.example.test/get',
+      sha256: 'a'.repeat(64),
+      size: 10,
+      branch: 'blame/story-US-001',
+      head: 'def',
+    })
   })
 
   test('its server keeps the sandbox awake by story, and stops', async ({ assert }) => {

@@ -86,6 +86,26 @@ export default class VercelAgentServerDriver {
     )
   }
 
+  /** The story's branch since the import, bundled in the sandbox. */
+  async exportAgentProject(handle: RuntimeHandle, branch: string) {
+    return this.driver.runnerCall<{
+      branch: string
+      head: string
+      sha256: string
+      size: number
+    }>(handle, { operation: 'agent-project-export', branch })
+  }
+
+  async uploadAgentProjectExport(
+    handle: RuntimeHandle,
+    upload: { url: string; headers: Record<string, string>; expiresAt: string }
+  ) {
+    return this.driver.runnerCall<{ uploaded: boolean }>(handle, {
+      operation: 'agent-project-export-upload',
+      upload,
+    })
+  }
+
   async agentProjectStatus(handle: RuntimeHandle) {
     return this.driver.runnerCall<AgentProjectRunnerState | null>(handle, {
       operation: 'agent-project-status',

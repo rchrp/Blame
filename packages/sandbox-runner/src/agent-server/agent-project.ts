@@ -44,6 +44,8 @@ export type AgentProjectPaths = {
   workspace: string;
   marker: string;
   bundle: string;
+  /** The story's branch, bundled for the person's computer to merge. */
+  exported?: string;
   /** The agent's git configuration (its HOME's). */
   agentGitConfig: string;
 };
@@ -52,6 +54,7 @@ const sandboxPaths: AgentProjectPaths = {
   workspace: runtimePaths.workspace,
   marker: "/var/lib/blame/runtime/agent-project.json",
   bundle: "/var/lib/blame/runtime/agent-project.bundle",
+  exported: "/var/lib/blame/runtime/agent-project-export.bundle",
   agentGitConfig: join(agentServerSandbox.home, ".gitconfig"),
 };
 
@@ -146,21 +149,97 @@ export async function importAgentProject(
   }
 }
 
+/**
+ * The story's branch since the project came here, as a Git bundle for the
+ * person's computer, which has the commits it was imported from (a project
+ * with no GitHub remote merges there). Uploaded where the API says next.
+ */
+export async function exportAgentProject(
+  request: { branch: string },
+  paths: AgentProjectPaths = sandboxPaths,
+) {
+  const state = await agentProjectState(paths);
+  if (!state)
+    throw runnerError(
+      "AGENT_PROJECT_MISSING",
+      "This sandbox holds no story's project.",
+    );
+  const branch = request.branch || state.branch;
+  validateBranch(branch);
+  const exported = paths.exported ?? `${paths.bundle}.export`;
+  await rm(exported, { force: true });
+  const head = (
+    await git(["-C", paths.workspace, "rev-parse", `refs/heads/${branch}`])
+  ).trim();
+  // Nothing new since the import: a bundle needs at least one commit.
+  const range =
+    head === state.head
+      ? [`refs/heads/${branch}`]
+      : [`refs/heads/${branch}`, `^${state.head}`];
+  await git([
+    "-C",
+    paths.workspace,
+    "bundle",
+    "create",
+    "--quiet",
+    exported,
+    ...range,
+  ]);
+  const content = await readFile(exported);
+  return {
+    branch,
+    head,
+    sha256: createHash("sha256").update(content).digest("hex"),
+    size: content.length,
+  };
+}
+
+/** The bundle `exportAgentProject` made, to the URL the API signed. */
+export async function uploadAgentProjectExport(
+  upload: { url: string; headers: Record<string, string>; expiresAt: string },
+  paths: AgentProjectPaths = sandboxPaths,
+) {
+  const url = validatedHttpsUrl(upload.url);
+  if (Date.parse(upload.expiresAt) <= Date.now())
+    throw runnerError(
+      "AGENT_PROJECT_UPLOAD_EXPIRED",
+      "The upload URL has expired.",
+    );
+  const exported = paths.exported ?? `${paths.bundle}.export`;
+  const response = await fetch(url, {
+    method: "PUT",
+    headers: upload.headers,
+    body: await readFile(exported),
+    redirect: "error",
+  });
+  if (!response.ok)
+    throw runnerError(
+      "AGENT_PROJECT_UPLOAD_FAILED",
+      "The branch upload failed.",
+    );
+  await rm(exported, { force: true });
+  return { uploaded: true };
+}
+
+function validateBranch(branch: unknown) {
+  if (
+    typeof branch !== "string" ||
+    !/^[A-Za-z0-9._/-]{1,200}$/.test(branch) ||
+    branch.startsWith("-") ||
+    branch.startsWith("/") ||
+    branch.endsWith("/") ||
+    branch.endsWith(".lock") ||
+    branch.includes("..") ||
+    branch.includes("//")
+  )
+    throw runnerError("INVALID_AGENT_PROJECT", "A branch name is invalid.");
+}
+
 function validate(request: AgentProjectImport) {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(request.storyId)))
     throw runnerError("INVALID_AGENT_PROJECT", "The story is invalid.");
   for (const branch of [request.targetBranch, request.branch])
-    if (
-      typeof branch !== "string" ||
-      !/^[A-Za-z0-9._/-]{1,200}$/.test(branch) ||
-      branch.startsWith("-") ||
-      branch.startsWith("/") ||
-      branch.endsWith("/") ||
-      branch.endsWith(".lock") ||
-      branch.includes("..") ||
-      branch.includes("//")
-    )
-      throw runnerError("INVALID_AGENT_PROJECT", "A branch name is invalid.");
+    validateBranch(branch);
   if (
     !Number.isSafeInteger(request.size) ||
     request.size < 1 ||

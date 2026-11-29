@@ -149,3 +149,48 @@ test("a bundle that does not match, or a bad branch, leaves the workspace as it 
     await rm(root, { recursive: true, force: true });
   }
 });
+
+test("the story's branch since the import goes back as a small bundle the person's computer can fetch", async () => {
+  const { exportAgentProject } = await import("./agent-project.js");
+  const { root, repository, paths, request, dependencies } = await project();
+  try {
+    await importAgentProject(request, {
+      ...dependencies,
+      paths: { ...paths, exported: join(root, "runtime", "export.bundle") },
+    });
+    const exportPaths = {
+      ...paths,
+      exported: join(root, "runtime", "export.bundle"),
+    };
+    git(paths.workspace, "config", "user.email", "agent@example.com");
+    git(paths.workspace, "config", "user.name", "Agent");
+    await writeFile(join(paths.workspace, "index.ts"), "export const a = 3\n");
+    git(paths.workspace, "commit", "--quiet", "-am", "greet people");
+    const exported = await exportAgentProject(
+      { branch: "blame/story-US-001-greeting" },
+      exportPaths,
+    );
+    assert.equal(exported.head, git(paths.workspace, "rev-parse", "HEAD"));
+    assert.match(exported.sha256, /^[a-f0-9]{64}$/);
+    // The person's repository has the target branch: it fetches the story's.
+    git(
+      repository,
+      "fetch",
+      "--quiet",
+      join(root, "runtime", "export.bundle"),
+      "+refs/heads/blame/story-US-001-greeting:refs/heads/blame/story-US-001-greeting",
+    );
+    assert.equal(
+      git(
+        repository,
+        "log",
+        "-1",
+        "--format=%s",
+        "blame/story-US-001-greeting",
+      ),
+      "greet people",
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

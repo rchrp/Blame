@@ -22,7 +22,9 @@ import {
 import { AgentServerSupervisor } from "./agent-server/agent-server-supervisor.js";
 import {
   agentProjectState,
+  exportAgentProject,
   importAgentProject,
+  uploadAgentProjectExport,
 } from "./agent-server/agent-project.js";
 import {
   addToGroup,
@@ -148,6 +150,10 @@ export class RunnerApplication {
         return importAgentProject(request, { identities: agentIdentities });
       case "agent-project-status":
         return agentProjectState();
+      case "agent-project-export":
+        return exportAgentProject(request);
+      case "agent-project-export-upload":
+        return uploadAgentProjectExport(request.upload);
       case "surface-action": {
         const state = await requiredPreparedState();
         const service = state.plan?.services.find(

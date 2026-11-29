@@ -94,6 +94,8 @@ function parseRunnerRequest(value: unknown): RunnerRequest {
     "agent-server-stop",
     "agent-project-import",
     "agent-project-status",
+    "agent-project-export",
+    "agent-project-export-upload",
   ]);
   if (
     typeof request.operation !== "string" ||

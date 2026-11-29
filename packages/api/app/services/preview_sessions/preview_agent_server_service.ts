@@ -32,7 +32,9 @@ type Driver = Pick<
   VercelAgentServerDriver,
   | 'agentProjectStatus'
   | 'agentServerStatus'
+  | 'exportAgentProject'
   | 'importAgentProject'
+  | 'uploadAgentProjectExport'
   | 'startAgentServer'
   | 'stopAgentServer'
 >
@@ -183,6 +185,36 @@ export default class PreviewAgentServerService {
       }
       await this.lease.renew(sessionId, ownerUserId)
       return imported
+    })
+  }
+
+  /**
+   * The story's branch for the person's computer, which merges a project
+   * with no GitHub remote: bundled in the sandbox, uploaded, and given back
+   * as a download.
+   */
+  async exportProject(ownerUserId: string, sessionId: string, branch: string) {
+    return this.lock.withLock(sessionId, async ({ fencingToken }) => {
+      const { handle } = await this.runningHandle(ownerUserId, sessionId)
+      fenceRuntimeHandle(handle, fencingToken)
+      await this.repository.setRuntimeHandle(sessionId, handle)
+      const exported = await this.driver.exportAgentProject(handle, branch)
+      const upload = await this.artifacts.prepareProjectUpload({
+        sessionId,
+        ownerUserId,
+        sha256: exported.sha256,
+        size: exported.size,
+        kind: 'project-export',
+      })
+      await this.driver.uploadAgentProjectExport(handle, upload)
+      const download = await this.artifacts.projectDownload(
+        upload.artifactId,
+        ownerUserId,
+        sessionId,
+        'project-export'
+      )
+      await this.lease.renew(sessionId, ownerUserId)
+      return { ...download, branch: exported.branch, head: exported.head }
     })
   }
 

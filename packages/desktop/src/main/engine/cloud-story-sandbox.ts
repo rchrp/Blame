@@ -208,3 +208,24 @@ function agentServerCall(
     return (parsed?.data ?? parsed) as Result;
   };
 }
+
+/** The story's branch since its import, bundled by its sandbox for a merge here. */
+export async function cloudBranch(
+  story: CloudStory,
+  branch: string,
+  api: { url: string; token: string } | undefined,
+  deps: Pick<CloudSandboxDeps, "previews"> | undefined,
+) {
+  if (!api || !deps)
+    throw new Error("Sign in to Blame to merge a Cloud Sandbox story.");
+  const session = await deps.previews.find(story.storyId);
+  if (!session) throw new Error("The story's cloud sandbox is gone.");
+  return agentServerCall(
+    api,
+    session.id,
+    fetch,
+  )<{
+    downloadUrl: string;
+    sha256: string;
+  }>({ action: "project-export", branch });
+}

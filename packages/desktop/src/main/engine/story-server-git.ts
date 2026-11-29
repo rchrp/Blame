@@ -8,7 +8,8 @@
 // goes to the server.
 
 import { execFile } from "node:child_process";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -33,6 +34,9 @@ export type GitServer = {
   target: SshTarget;
   /** Where its copies of the projects are; unknown while it is not connected. */
   projectsDirectory: string | undefined;
+  /** A Cloud Sandbox's: its story's folder, and its branch brought by S3. */
+  repository?: string;
+  fetchBranch?(root: string, branch: string): Promise<void>;
   call(method: EngineHostMethod, input: unknown): Promise<unknown>;
   request<Result>(method: string, input: unknown): Promise<Result>;
 };
@@ -218,7 +222,7 @@ async function bringBranch(
 ) {
   if (!validBranch(story.storyBranch))
     throw new Error("The story's branch name is not valid.");
-  const copy = copyOf(server, story.projectId);
+  const copy = server.repository ?? copyOf(server, story.projectId);
   await server.call("commitStoryWork", {
     model: story.model,
     projectId: story.projectId,
@@ -229,6 +233,7 @@ async function bringBranch(
     title: story.title,
     summary: story.summary,
   });
+  if (server.fetchBranch) return server.fetchBranch(root, story.storyBranch);
   // Its own branch, which nothing on this computer has checked out.
   await localGit(
     root,
@@ -328,4 +333,67 @@ export function sshTerminalCommand(
       `cd ${folder} && exec "\${SHELL:-/bin/bash}" -l`,
     ],
   };
+}
+
+/**
+ * A Cloud Sandbox story's merge: a project on GitHub is pushed and merged
+ * from the sandbox, with the GitHub App's token; another one is brought
+ * here (its branch by S3) and merged with this computer's Git.
+ */
+export async function approveCloud(
+  server: GitServer & { projectId: string },
+  here: GitHere,
+  input: ApproveInput,
+) {
+  const api = here.api();
+  if (!api) throw new Error("Sign in to Blame to merge a Cloud Sandbox story.");
+  const github = await fetch(
+    `${api.url}/projects/${encodeURIComponent(server.projectId)}/github`,
+    {
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${api.token}`,
+      },
+    },
+  );
+  const linked = github.ok
+    ? Boolean(((await github.json()) as { repository?: unknown }).repository)
+    : false;
+  return linked
+    ? server.call("storyApprove", input)
+    : approveHere(server, here, input);
+}
+
+/** A story's branch, from its sandbox's bundle into the project here. */
+export async function fetchBundledBranch(
+  root: string,
+  branch: string,
+  bundle: { downloadUrl: string; sha256: string },
+) {
+  if (!validBranch(branch))
+    throw new Error("The story's branch name is not valid.");
+  const response = await fetch(bundle.downloadUrl, { redirect: "error" });
+  if (!response.ok)
+    throw new Error(
+      `The story's branch could not be downloaded (${response.status}).`,
+    );
+  const content = Buffer.from(await response.arrayBuffer());
+  if (createHash("sha256").update(content).digest("hex") !== bundle.sha256)
+    throw new Error("The story's branch does not match its checksum.");
+  const directory = await mkdtemp(
+    join(await realpath(tmpdir()), "blame-cloud-branch-"),
+  );
+  try {
+    const path = join(directory, "story.bundle");
+    await writeFile(path, content);
+    await localGit(root, [
+      "fetch",
+      "--quiet",
+      "--no-tags",
+      path,
+      `+refs/heads/${branch}:refs/heads/${branch}`,
+    ]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 }

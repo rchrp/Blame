@@ -1,7 +1,8 @@
 // What the story servers keep beside their routing: a Cloud Sandbox
 // story's terminals, which the app's terminal panel uses as it uses a local
 // pseudo-terminal (its input, output and end go through the sandbox's
-// server, server-terminals.ts), and the queue the windows see.
+// server, server-terminals.ts), the queue the windows see, and a status
+// split across machines.
 
 import type { IPty } from "node-pty";
 import type { EngineHostEvent } from "@blame/agent-runtime/engine-protocol";
@@ -106,4 +107,34 @@ export function mergeQueues(
     starting: all.flatMap((state) => state.starting),
     localRunning: local?.localRunning ?? queue.localRunning,
   };
+}
+
+/**
+ * A status of several sessions: each machine answers for its own, in the
+ * order asked.
+ */
+export async function splitStatus<Owner>(
+  input: { sessions: string[] },
+  ownerOf: (session: string) => Owner | undefined,
+  ask: (
+    owner: Owner | undefined,
+    part: { sessions: string[] },
+  ) => Promise<unknown>,
+) {
+  const groups = new Map<Owner | undefined, string[]>();
+  for (const session of input.sessions) {
+    const owner = ownerOf(session);
+    groups.set(owner, [...(groups.get(owner) ?? []), session]);
+  }
+  const answers = new Map<string, unknown>();
+  await Promise.all(
+    [...groups].map(async ([owner, sessions]) => {
+      const statuses = (await ask(owner, { ...input, sessions })) as
+        Array<{ session: string }> | undefined;
+      for (const status of statuses ?? []) answers.set(status.session, status);
+    }),
+  );
+  return input.sessions.flatMap((session) =>
+    answers.has(session) ? [answers.get(session)] : [],
+  );
 }

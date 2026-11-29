@@ -138,6 +138,15 @@ export type RunnerRequest = (
       branch: string;
     }
   | { operation: "agent-project-status" }
+  | { operation: "agent-project-export"; branch: string }
+  | {
+      operation: "agent-project-export-upload";
+      upload: {
+        url: string;
+        headers: Record<string, string>;
+        expiresAt: string;
+      };
+    }
 ) & { fencingToken: number };
 
 export type RunnerSuccess<T = unknown> = { ok: true; result: T };
