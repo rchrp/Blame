@@ -373,6 +373,23 @@ async function driveSsh(options) {
     check("a terminal is refused rather than opened on this computer", terminal.includes("not available yet"), terminal);
     const opened = await cdp.evaluate(`window.blame.openPath(${JSON.stringify(project)})`);
     check("opening the project in Finder is refused", String(opened).includes("Blame server"), opened);
+    // A key saved "on this device" while the app works on a server on another computer: the
+    // server keeps it, sealed; this computer never holds it, and gives the server none of its own.
+    const storage = await cdp.evaluate(`window.blame.engine.call("credentialStorage", undefined)`).catch((error) => String(error));
+    const deviceKey = "sk-server-drive-device-key";
+    const saved = await cdp
+      .evaluate(`window.blame.engine.call("saveCredential", { storage: "device", providerId: "openai", label: "server-drive", apiKey: ${JSON.stringify(deviceKey)}, baseUrl: null })`)
+      .catch((error) => ({ error: String(error) }));
+    const onServer = await remote("cat ~/.local/share/blame-server/device-credentials/credentials.json 2>/dev/null || true");
+    const inClear = (await remote(`grep -rl ${deviceKey} ~/.local/share/blame-server 2>/dev/null || true`)).trim();
+    const hereIndex = join(scratch, "profile", "device-credentials", "credentials.json");
+    const here = existsSync(hereIndex) ? await readFile(hereIndex, "utf8") : "";
+    check(
+      "a key saved for this device is kept by the server, sealed, not by this computer",
+      storage?.device === true && onServer.includes("server-drive") && !inClear && !here.includes("server-drive"),
+      JSON.stringify({ storage, saved: saved?.label ?? saved, onServer: onServer.includes("server-drive"), inClear, here: here.includes("server-drive") }),
+    );
+    if (saved?.id) await cdp.evaluate(`window.blame.engine.call("deleteCredential", { id: ${JSON.stringify(saved.id)} })`).catch(() => undefined);
     await dismissPreviewSetup(cdp);
     await delay(1500);
     await cdp.shot(options.out, "ssh-02-in-review-after-reopen");

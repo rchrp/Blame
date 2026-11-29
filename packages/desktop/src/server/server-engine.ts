@@ -26,6 +26,8 @@ import {
   type AskApp,
 } from "./server-desktop-services.ts";
 import { serverAgentPreview } from "./server-agent-preview.ts";
+import { DeviceCredentialStore } from "../main/device-credentials/device-credential-store.ts";
+import { fileSecretStorage } from "./file-secret-storage.ts";
 
 export type ServerEngineOptions = {
   /** packages/desktop: where the engine binaries of this checkout are found. */
@@ -77,6 +79,11 @@ export function startServerEngine(options: ServerEngineOptions) {
       ask: options.ask,
       agentPreview,
       applicationPath: options.applicationPath,
+      // Keys entered for this server ("on this device"), sealed with its key.
+      deviceKeys: new DeviceCredentialStore(
+        join(options.dataDirectory, "device-credentials"),
+        fileSecretStorage(options.dataDirectory),
+      ),
     }),
   );
   const environment = {

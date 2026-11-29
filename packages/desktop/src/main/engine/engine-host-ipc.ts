@@ -30,6 +30,7 @@ import {
   serverMayConnect,
 } from "../blame-server-link.ts";
 import { ServerCallError } from "../../server/server-protocol.ts";
+import { remoteAppServices } from "./remote-app-services.ts";
 import log from "electron-log";
 import type { BlameServerClient } from "../../server/server-client.ts";
 
@@ -289,20 +290,6 @@ class ServerEngineHost {
   async shutdown() {}
 }
 
-/** What an app on another computer than its server still does for it: its screen, keychain and GitHub token. */
-const remoteAppServices = new Set<string>([
-  "openExternal",
-  "renderWebPage",
-  "githubMcpTools",
-  "githubMcpCall",
-  "commandCredentials",
-  "deviceCredentialStatus",
-  "deviceCredentialList",
-  "deviceCredentialResolve",
-  "deviceCredentialSave",
-  "deviceCredentialRemove",
-  "blameApp",
-]);
 
 let host: EngineHostProcess | ServerEngineHost | undefined;
 
