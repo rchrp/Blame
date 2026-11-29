@@ -29,7 +29,7 @@ test("asks an account for Premium, and opens hosted services to Premium", () => 
   assert.equal(hostedServiceAccess(free, "cloud-preview"), "premium-required")
   assert.equal(
     hostedServiceRequirement(free, "cloud-preview"),
-    "Cloud Previews require Blame Cloud"
+    "Cloud Sandboxes require Blame Cloud"
   )
   assert.equal(hostedServiceAccess(premium, "deployment"), "available")
 })
@@ -92,5 +92,5 @@ test("keeps the Blame Cloud offer where the own key cannot be saved", () => {
     "cloud-preview"
   )
   assert.equal(other.ownKey, false)
-  assert.equal(other.message, "Cloud Previews require Blame Cloud.")
+  assert.equal(other.message, "Cloud Sandboxes require Blame Cloud.")
 })

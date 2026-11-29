@@ -28,7 +28,7 @@ export type StoryPreferences = {
   personalization?: Partial<AgentPersonalization>;
   /** Where a story with no choice of its own runs. */
   runMode: StoryRunMode;
-  /** Cloud Preview needs Premium. */
+  /** Cloud Sandbox needs Premium. */
   premium: boolean;
   /** The context cap picked for a story, by story id. */
   contextLimits?: Record<string, number>;

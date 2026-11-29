@@ -55,10 +55,11 @@ export function RuntimeSetupScreen() {
       tag: "Recommended",
     },
     {
-      description: "Runs in Blame's cloud. Nothing to install.",
+      description:
+        "Agent and app run in the cloud. Keeps going when your Mac sleeps.",
       icon: CloudIcon,
       iconClassName: "bg-sky-500/12 text-sky-600 dark:text-sky-300",
-      title: "Cloud Preview",
+      title: "Cloud Sandbox",
       tag: premium ? "Included" : "Blame Cloud",
     },
     {
