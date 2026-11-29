@@ -85,8 +85,6 @@ export type StoryServersDeps = {
   desktop: Record<string, unknown>;
   /** The windows' connection, as the app's own engine host was told it. */
   windowsConnection(): EngineHostInput<"connect"> | undefined;
-  /** This computer's API without an account, when the windows use it. */
-  localApi(): Promise<{ url: string; token: string }> | undefined;
   /** A workspace call made on this computer (its own preview variables). */
   localWorkspace(method: string, input: unknown): Promise<unknown>;
   /** A call to this computer's own engine host (its git flows). */
@@ -234,9 +232,7 @@ export class StoryServers {
     this.saveEntries();
     this.changed();
     const id = server.info?.id ?? server.entry.id;
-    const session = id
-      ? await this.deps.localApi()?.catch(() => undefined)
-      : undefined;
+    const session = id ? this.windowsApi() : undefined;
     if (id && session)
       await fetch(
         `${session.url}/account/servers/${encodeURIComponent(id)}/token`,
@@ -640,44 +636,55 @@ export class StoryServers {
   }
 
   /**
-   * The server's engine works for this computer's API, through an SSH
-   * tunnel, with a token minted for it: never the app's own. With an
-   * account (for now), or signed out, it is told it has none.
+   * The server's engine works for the windows' API with a token minted for
+   * it (never the app's own): this computer's API without an account,
+   * through an SSH tunnel, or the account's, directly. Signed out, it is
+   * told it has none.
    */
   private async connect(server: StoryServer) {
     if (!server.info) return;
-    const windows = this.deps.windowsConnection();
-    const local = windows?.api ? this.deps.localApi() : undefined;
-    const session = await local?.catch(() => undefined);
-    if (
-      !windows?.api ||
-      !session ||
-      !sameOrigin(windows.api.url, session.url)
-    ) {
+    const api = this.windowsApi();
+    if (!api) {
       await server.call("connect", { api: null });
       return;
     }
-    const port = Number(new URL(session.url).port);
-    const remote = await server.forwards.reverse(port);
-    const { url } = await server.request<{ url: string }>("server.clientApi", {
-      port: remote,
-    });
     const minted = await fetch(
-      `${session.url}/account/servers/${encodeURIComponent(server.info.id)}/token`,
+      `${api.url}/account/servers/${encodeURIComponent(server.info.id)}/token`,
       {
         method: "POST",
         headers: {
           Accept: "application/json",
-          Authorization: `Bearer ${session.token}`,
+          Authorization: `Bearer ${api.token}`,
         },
       },
     );
     if (!minted.ok)
       throw new Error(
-        `The local API did not give the server a token (${minted.status}).`,
+        `The API did not give the server a token (${minted.status}).`,
       );
     const { token } = (await minted.json()) as { token: string };
+    const url = loopback(api.url)
+      ? await this.tunnel(server, api.url)
+      : api.url;
     await server.call("connect", { api: { url, token } });
+  }
+
+  /** This computer's API, as the server reaches it: an SSH tunnel and its relay. */
+  private async tunnel(server: StoryServer, url: string) {
+    const port = Number(new URL(url).port);
+    const remote = await server.forwards.reverse(port);
+    const relayed = await server.request<{ url: string }>("server.clientApi", {
+      port: remote,
+    });
+    return relayed.url;
+  }
+
+  /** The windows' API connection, local or the account's, when signed in. */
+  private windowsApi() {
+    const api = this.deps.windowsConnection()?.api;
+    return api?.url && api.token
+      ? { url: api.url.replace(/\/$/, ""), token: api.token }
+      : undefined;
   }
 
   private serverEvent(server: StoryServer, event: EngineHostEvent) {
@@ -779,7 +786,7 @@ export class StoryServers {
     return {
       projectPath: (projectId) => this.projectPath(projectId),
       localCall: (method, input) => this.deps.localCall(method, input),
-      localApi: () => this.deps.localApi(),
+      api: () => this.windowsApi(),
       log: (line) => this.deps.log(line),
     };
   }
@@ -870,9 +877,10 @@ export class StoryServers {
   }
 }
 
-function sameOrigin(left: string, right: string) {
+/** This computer's own API, which a server reaches only through SSH. */
+function loopback(url: string) {
   try {
-    return new URL(left).origin === new URL(right).origin;
+    return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname);
   } catch {
     return false;
   }

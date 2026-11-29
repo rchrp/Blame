@@ -143,8 +143,6 @@ export const RuntimeProfileSelector = React.memo(
     const currentServer = currentRunner
       ? servers.find((server) => server.runnerId === currentRunner)
       : undefined
-    // For now a server works with this computer's own API (no account).
-    const serversUsable = auth.mode === "local"
     // The saved default is Cloud Preview, but without Premium the story runs
     // in a Local Container; say so instead of switching silently.
     const cloudFallback =
@@ -165,7 +163,7 @@ export const RuntimeProfileSelector = React.memo(
     }
 
     const selectServer = (server: StoryServerView) => {
-      if (!server.runnerId || !serversUsable) return
+      if (!server.runnerId) return
       // The server's own Docker isolates the story, as on this computer.
       apply("local-container", server.runnerId)
     }
@@ -279,7 +277,6 @@ export const RuntimeProfileSelector = React.memo(
               client={platform.storyServers}
               current={currentRunner}
               servers={servers}
-              usable={serversUsable}
               onAdd={() => {
                 setOpen(false)
                 setAddingServer(true)
@@ -356,19 +353,17 @@ function StoryServerOptions({
   onAdd,
   onSelect,
   servers,
-  usable,
 }: {
   client: NonNullable<ReturnType<typeof usePlatform>["storyServers"]>
   current: string | null
   onAdd(): void
   onSelect(server: StoryServerView): void
   servers: StoryServerView[]
-  usable: boolean
 }) {
   return (
     <div className="mt-1 space-y-0.5 border-t border-border/60 pt-1">
       {servers.map((server) => {
-        const disabled = !server.runnerId || !usable
+        const disabled = !server.runnerId
         return (
           <div className="group relative" key={server.host}>
             <button
@@ -393,7 +388,7 @@ function StoryServerOptions({
                   </span>
                 </span>
                 <span className="block text-xs text-muted-foreground">
-                  {serverNote(server, usable)}
+                  {serverNote(server)}
                 </span>
               </span>
               {server.runnerId && server.runnerId === current ? (
@@ -433,11 +428,10 @@ function StoryServerOptions({
   )
 }
 
-function serverNote(server: StoryServerView, usable: boolean) {
+function serverNote(server: StoryServerView) {
   if (server.state === "connecting") return "Connecting over SSH…"
   if (server.state === "unreachable")
     return server.reason ?? "Unreachable over SSH."
-  if (!usable) return "Not available with a Blame account yet."
   return "Runs the whole story there. It keeps going while this computer sleeps."
 }
 

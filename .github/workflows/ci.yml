@@ -49,6 +49,7 @@ jobs:
       - run: pnpm --filter @blame/api exec node ace.js test --files='tests/functional/story_numbering.spec.ts'
       - run: pnpm --filter @blame/api exec node ace.js test --files='tests/functional/workspace_transfer.spec.ts'
       - run: pnpm --filter @blame/api exec node ace.js test --files='tests/functional/engine_sessions.spec.ts'
+      - run: pnpm --filter @blame/api exec node ace.js test --files='tests/functional/server_tokens.spec.ts'
 
   api-local:
     name: API on SQLite, as the desktop runs it
@@ -70,6 +71,7 @@ jobs:
           pnpm --filter @blame/api exec node ace.js test
           --files='tests/functional/local_deployment.spec.ts'
           --files='tests/functional/engine_sessions.spec.ts'
+          --files='tests/functional/server_tokens.spec.ts'
           --files='tests/functional/workspace_transfer.spec.ts'
           --files='tests/functional/projects.spec.ts'
           --files='tests/functional/project_agent_memories.spec.ts'

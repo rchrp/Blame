@@ -38,7 +38,8 @@ export type GitHere = {
   projectPath(projectId: string): string | undefined;
   /** A call to this computer's engine host, with what main adds to its git flows. */
   localCall(method: EngineHostMethod, input: unknown): Promise<unknown>;
-  localApi(): Promise<{ url: string; token: string }> | undefined;
+  /** The windows' API: this computer's own, or the account's. */
+  api(): { url: string; token: string } | undefined;
   log(line: string): void;
 };
 
@@ -266,8 +267,8 @@ function copyOf(server: GitServer, projectId: string) {
 
 /** A story as this computer's API keeps it. */
 async function readStory(here: GitHere, storyId: string) {
-  const session = await here.localApi();
-  if (!session) throw new Error("This computer's API is not available.");
+  const session = here.api();
+  if (!session) throw new Error("Sign in to Blame to merge the story.");
   const response = await fetch(
     `${session.url}/projects/user-stories/${encodeURIComponent(storyId)}`,
     {

@@ -30,6 +30,7 @@ const UserAiPreferencesController = () => import('#controllers/user_ai_preferenc
 const UserMcpConfigurationsController = () =>
   import('#controllers/user_mcp_configurations_controller')
 const FileAttachmentsController = () => import('#controllers/file_attachments_controller')
+const ServerTokensController = () => import('#controllers/server_tokens_controller')
 
 router.get('/', () => {
   return { hello: 'world' }
@@ -51,6 +52,10 @@ router
         router.get('mcp-configurations', [UserMcpConfigurationsController, 'show'])
         router.put('mcp-configurations', [UserMcpConfigurationsController, 'update'])
         router.post('logout', [controllers.AccessTokens, 'destroy'])
+        // The person's Blame servers: their tokens, minted by the app.
+        router.get('servers', [ServerTokensController, 'index'])
+        router.post('servers/:serverId/token', [ServerTokensController, 'store'])
+        router.delete('servers/:serverId/token', [ServerTokensController, 'destroy'])
       })
       .prefix('account')
       .as('profile')
