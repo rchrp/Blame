@@ -100,6 +100,7 @@ export type Platform = {
   systemNotifications?: SystemNotificationsClient
   terminal?: TerminalClient
   runLogs?: import("./platform-run-logs").RunLogsClient
+  storyServers?: import("./platform-story-servers").StoryServersClient
   previewDevices?: import("./platform-preview-devices").PreviewDevicesClient
   previewTerminal?: import("./platform-preview-surfaces").PreviewTerminalClient
   previewSurfaces?: import("./platform-preview-surfaces").PreviewSurfacesClient

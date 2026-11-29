@@ -40,6 +40,8 @@ export class EngineHostRouter {
   // does not merge into a folder an agent is writing.
   private readonly workspaces = new Map<string, string>();
   private readonly running = new Set<string>();
+  /** What the windows get instead of an event (the queue of every machine). */
+  rewrite: ((event: EngineHostEvent) => EngineHostEvent) | undefined;
 
   /** Notes what a call means for routing; false when the window may not make it. */
   observe<M extends EngineHostMethod>(
@@ -120,6 +122,7 @@ export class EngineHostRouter {
   }
 
   route(event: EngineHostEvent) {
+    event = this.rewrite?.(event) ?? event;
     if (event.type === "activity") {
       // The host names the folder of a session it started itself (a story).
       if (event.workspace) this.workspaces.set(event.session, event.workspace);
@@ -135,6 +138,26 @@ export class EngineHostRouter {
     for (const viewer of this.viewers.values())
       if (viewer.isDestroyed()) this.viewers.delete(viewer.id);
       else viewer.send("engine:event", event);
+  }
+
+  /**
+   * An event of another machine's engine host, for every window: nothing
+   * of it is kept here (its sessions and folders are not this computer's).
+   */
+  broadcast(event: EngineHostEvent) {
+    for (const viewer of this.viewers.values())
+      if (viewer.isDestroyed()) this.viewers.delete(viewer.id);
+      else viewer.send("engine:event", event);
+  }
+
+  /** The connection the windows gave this host. */
+  windowsConnection() {
+    return this.connection;
+  }
+
+  /** Each open window's projects and settings, as this host was told. */
+  windowSyncs() {
+    return [...this.storySyncs.values()];
   }
 
   /** The window closed: what it followed is not needed any more. */

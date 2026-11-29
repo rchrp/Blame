@@ -4,6 +4,7 @@
 // protocol module, so the main process stays light.
 
 import {
+  BrowserWindow,
   ipcMain,
   utilityProcess,
   type UtilityProcess,
@@ -33,6 +34,12 @@ import { ServerCallError } from "../../server/server-protocol.ts";
 import { remoteAppServices } from "./remote-app-services.ts";
 import log from "electron-log";
 import type { BlameServerClient } from "../../server/server-client.ts";
+import {
+  StoryServers,
+  type StoryPlacement,
+  type StoryServerView,
+} from "./story-servers.ts";
+import { routeWorkspaceCalls } from "../workspace-client.ts";
 
 export type EngineHostRegistration = {
   modulePath: string;
@@ -49,6 +56,13 @@ export type EngineHostRegistration = {
   desktop: EngineDesktopHandlers;
   /** A session's turn started or its turns all ended. */
   onActivity?(event: Extract<EngineHostEvent, { type: "activity" }>): void;
+  /** The Blame servers a story can run on, when the whole app is not on one. */
+  storyServers?: {
+    /** The file listing them (`servers.json` in the app's data). */
+    file: string;
+    /** This computer's API without an account, when the windows use it. */
+    localApi(): Promise<{ url: string; token: string }> | undefined;
+  };
   /** Adds what only main knows to a window's call (the git flows'), then makes it. */
   prepareCall?(
     method: EngineHostMethod,
@@ -292,6 +306,23 @@ class ServerEngineHost {
 
 
 let host: EngineHostProcess | ServerEngineHost | undefined;
+let stories: StoryServers | undefined;
+
+// Calls about one session: made on the machine that has it, once known.
+const sessionMethods = new Set<string>([
+  "follow",
+  "status",
+  "send",
+  "interrupt",
+  "withdraw",
+  "promote",
+  "compact",
+  "rewind",
+  "undoRewind",
+  "resolveApproval",
+  "configure",
+  "deleteSession",
+]);
 
 export function registerEngineIpcHandlers(
   registration: EngineHostRegistration,
@@ -302,6 +333,59 @@ export function registerEngineIpcHandlers(
     ? new ServerEngineHost(registration, server)
     : new EngineHostProcess(registration);
   host = engine;
+  // Stories placed on a Blame server the person added (never with the
+  // whole app on one): each server's engine host next to this computer's.
+  if (!server && registration.storyServers) {
+    const servers = new StoryServers({
+      file: registration.storyServers.file,
+      clientVersion: registration.clientVersion,
+      desktop: registration.desktop as Record<string, unknown>,
+      windowsConnection: () => engine.router.windowsConnection(),
+      localApi: registration.storyServers.localApi,
+      windowSyncs: () => engine.router.windowSyncs(),
+      route: (event, router) =>
+        event.type === "follow"
+          ? router.route(event)
+          : engine.router.broadcast(event),
+      changed: (views) => tellStoryServers(views),
+      log: (line) => log.info(`[story servers] ${line}`),
+    }).start();
+    stories = servers;
+    engine.router.rewrite = (event) =>
+      event.type === "story-queue" && servers.any
+        ? { ...event, queue: servers.mergeQueue("local", event.queue) }
+        : event;
+    routeWorkspaceCalls((method, input) => {
+      const target = servers.workspaceTarget(input);
+      return target ? servers.workspaceCall(target, method, input) : undefined;
+    });
+  }
+  ipcMain.handle("story-servers:list", (event) => {
+    if (!registration.isAppWindow(event.sender))
+      throw new Error("Untrusted story servers request");
+    return stories?.list() ?? [];
+  });
+  ipcMain.handle("story-servers:add", (event, input: unknown) => {
+    if (!registration.isAppWindow(event.sender))
+      throw new Error("Untrusted story servers request");
+    if (!stories) throw new Error("Blame servers are not available here.");
+    const { host, name } = (input ?? {}) as { host?: unknown; name?: unknown };
+    return stories.addServer({
+      host: String(host ?? ""),
+      ...(typeof name === "string" ? { name } : {}),
+    });
+  });
+  ipcMain.handle("story-servers:remove", (event, host: unknown) => {
+    if (!registration.isAppWindow(event.sender))
+      throw new Error("Untrusted story servers request");
+    return stories?.removeServer(String(host ?? "")) ?? [];
+  });
+  ipcMain.handle("story-servers:place", (event, placements: unknown) => {
+    if (!registration.isAppWindow(event.sender))
+      throw new Error("Untrusted story servers request");
+    stories?.place(Array.isArray(placements) ? (placements as StoryPlacement[]) : []);
+    return null;
+  });
   const known = new Set<number>();
   ipcMain.handle("engine:call", async (event, method: unknown, input: unknown) => {
     if (!registration.isAppWindow(event.sender))
@@ -309,14 +393,64 @@ export function registerEngineIpcHandlers(
     if (!engineHostMethods.includes(method as EngineHostMethod))
       throw new Error(`Unknown engine call ${String(method)}`);
     const viewer = event.sender;
+    // A story, session or worktree of a server: its own engine host.
+    if (stories?.any && sessionMethods.has(String(method)))
+      await stories.placementsKnown(5_000);
+    const target = stories?.engineTarget(method as EngineHostMethod, input);
+    if (target && target !== "all") {
+      watchViewer(viewer);
+      return stories!.callServer(target, viewer, method as EngineHostMethod, input);
+    }
     if (
       !engine.router.observe(viewer, method as EngineHostMethod, input as never)
     )
       throw new Error(`${String(method)} cannot be called from a window`);
+    watchViewer(viewer);
+    if (method === "connect") {
+      // Nothing is told for a window that would sign the others out.
+      const told = engine.router.connect(viewer, input as EngineHostInput<"connect">);
+      if (!told) return null;
+      input = told;
+      const answer = await engine.call("connect", told);
+      // Each server is told what it may use of this connection.
+      stories?.windowsConnected();
+      return answer;
+    }
+    const call = (prepared: unknown) =>
+      engine.call(method as EngineHostMethod, prepared);
+    // A Blame server adds what it knows of its own git flows.
+    const local = registration.prepareCall && !server
+      ? registration.prepareCall(method as EngineHostMethod, input, call)
+      : call(input);
+    if (target !== "all") return local;
+    // The windows' projects and queue are every machine's.
+    const remote = stories!.connectedServers().map((each) =>
+      stories!
+        .callServer(each, viewer, method as EngineHostMethod, input)
+        .then((answer) => ({ each, answer }))
+        .catch(() => undefined),
+    );
+    const [answer, ...others] = await Promise.all([local, ...remote]);
+    if (method === "storyQueueState") {
+      for (const other of others)
+        if (other?.answer && other.each.runnerId)
+          stories!.mergeQueue(other.each.runnerId, other.answer as never);
+      return stories!.mergeQueue("local", answer as never);
+    }
+    if (method === "running")
+      return [
+        ...((answer as string[]) ?? []),
+        ...others.flatMap((other) => (other?.answer as string[]) ?? []),
+      ];
+    return answer;
+  });
+
+  function watchViewer(viewer: WebContents) {
     if (!known.has(viewer.id)) {
       known.add(viewer.id);
       viewer.once("destroyed", () => {
         known.delete(viewer.id);
+        stories?.windowClosed(viewer.id);
         // Its projects stop starting stories unless another window lists them.
         const window = engine.router.storyWindow(viewer.id);
         if (window)
@@ -329,19 +463,23 @@ export function registerEngineIpcHandlers(
         if (signOut) void engine.call("connect", signOut).catch(() => undefined);
       });
     }
-    if (method === "connect") {
-      // Nothing is told for a window that would sign the others out.
-      const told = engine.router.connect(viewer, input as EngineHostInput<"connect">);
-      if (!told) return null;
-      input = told;
-    }
-    const call = (prepared: unknown) =>
-      engine.call(method as EngineHostMethod, prepared);
-    // A Blame server adds what it knows of its own git flows.
-    return registration.prepareCall && !server
-      ? registration.prepareCall(method as EngineHostMethod, input, call)
-      : call(input);
-  });
+  }
+}
+
+/** The windows hear that the servers changed (added, connected, lost). */
+function tellStoryServers(views: StoryServerView[]) {
+  for (const window of BrowserWindow.getAllWindows())
+    if (!window.isDestroyed() && !window.webContents.isDestroyed())
+      window.webContents.send("story-servers:changed", views);
+}
+
+/** The Blame server a worktree or folder is on, if a story server has it. */
+export function storyServerForPath(path: string | undefined) {
+  return stories?.forPath(path)?.view();
+}
+
+export function closeStoryServers() {
+  stories?.close();
 }
 
 /** A call of the main process itself (an MCP sign-in, a Direct story's files). */

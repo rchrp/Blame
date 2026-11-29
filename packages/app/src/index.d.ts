@@ -22,6 +22,11 @@ export type {
 } from "./context/platform-agent-import"
 export type { RunLogsClient } from "./context/platform-run-logs"
 export type {
+  StoryServerPlacement,
+  StoryServersClient,
+  StoryServerView,
+} from "./context/platform-story-servers"
+export type {
   PreviewTerminalClient,
   PreviewSurfacesClient,
 } from "./context/platform-preview-surfaces"

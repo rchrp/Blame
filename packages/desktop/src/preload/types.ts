@@ -264,6 +264,7 @@ export type BlameDesktopApi = {
   previewDevices: import("@blame/app").PreviewDevicesClient;
   previewTerminal: import("@blame/app").PreviewTerminalClient;
   runLogs: import("@blame/app").RunLogsClient;
+  storyServers: import("@blame/app").StoryServersClient;
   previewSurfaces: import("@blame/app").PreviewSurfacesClient;
   auth: {
     onCallback(

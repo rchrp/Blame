@@ -1,6 +1,6 @@
 import { createPreviewTerminalClient } from "./preview-terminal-client";
 import { opaqueWindowArgument } from "../main/window-blur";
-import { contextBridge, ipcRenderer } from "electron";
+import { contextBridge, ipcRenderer, type IpcRendererEvent } from "electron";
 import type { EngineHostEvent } from "@blame/agent-runtime/engine-protocol";
 import type { RuntimeProgress } from "@blame/app";
 import type { BlameDesktopApi } from "./types";
@@ -616,6 +616,18 @@ const api: BlameDesktopApi = {
       ) => callback(event);
       ipcRenderer.on(channel, handler);
       return () => ipcRenderer.removeListener(channel, handler);
+    },
+  },
+  storyServers: {
+    list: () => ipcRenderer.invoke("story-servers:list"),
+    add: (input) => ipcRenderer.invoke("story-servers:add", input),
+    remove: (host) => ipcRenderer.invoke("story-servers:remove", host),
+    place: (placements) => ipcRenderer.invoke("story-servers:place", placements),
+    onChanged: (callback) => {
+      const handler = (_event: IpcRendererEvent, servers: Parameters<typeof callback>[0]) =>
+        callback(servers);
+      ipcRenderer.on("story-servers:changed", handler);
+      return () => ipcRenderer.removeListener("story-servers:changed", handler);
     },
   },
   engine: {
