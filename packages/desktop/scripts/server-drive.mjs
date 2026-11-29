@@ -480,7 +480,7 @@ async function driveStoryOnServer(options) {
     await mkdir(userData, { recursive: true });
     await writeFile(join(userData, "servers.json"), JSON.stringify({ servers: [{ host: target.host, ...(target.config ? { sshConfig: target.config } : {}) }] }));
     const debugPort = 9300 + Math.floor(Math.random() * 400);
-    app = launch({ scratch, model: localModel, project, debugPort, relaunch: false });
+    app = launch({ scratch, model: localModel, project, debugPort, relaunch: false, serverModelUrl: `http://127.0.0.1:${modelPort}` });
     await until(() => app.output().includes("SERVER_DRIVE_READY"), 120_000, "the app to open the project");
     let cdp = await connect(debugPort);
     let servers = [];
@@ -489,18 +489,13 @@ async function driveStoryOnServer(options) {
       return servers.some((item) => item.state === "connected" && item.runnerId === runnerId);
     }, 60_000, "the app to connect to the server").catch(() => undefined);
     check("the app lists the server, connected, by the name it gave itself", servers.some((item) => item.state === "connected" && item.runnerId === runnerId), JSON.stringify(servers));
-    // Set up from the app, as its "Add a server" window does: checked, the Blame server of
-    // this checkout installed (or kept), and the model key its agents use, entered here.
+    // Set up from the app, as its "Add a server" window does: checked, and the Blame
+    // server of this checkout installed (or kept).
     const checked = await cdp.evaluate(`window.blame.storyServers.check(${JSON.stringify(target.host)})`).catch((error) => ({ error: String(error) }));
     check("the app checks the server over SSH", Array.isArray(checked?.problems) && !checked.problems.length && Boolean(checked.installed), JSON.stringify(checked));
     const installed = await cdp.evaluate(`window.blame.storyServers.install(${JSON.stringify(target.host)})`).catch((error) => ({ error: String(error) }));
     check("the app installs the Blame server of this checkout there", Boolean(installed?.version) && !installed.error, JSON.stringify(installed).slice(0, 300));
     await until(async () => (await cdp.evaluate("window.blame.storyServers.list()")).some((item) => item.state === "connected" && item.version === installed?.version), 90_000, "the app to reach the new version").catch(() => undefined);
-    const keys = await cdp
-      .evaluate(`window.blame.storyServers.saveKey({ host: ${JSON.stringify(target.host)}, providerId: "anthropic", apiKey: "sk-ant-mock", baseUrl: "http://127.0.0.1:${modelPort}" })`)
-      .catch((error) => ({ error: String(error) }));
-    const keyFile = await remote(`cat ${data}/device-credentials/credentials.json 2>/dev/null || true`);
-    check("a model key entered here is kept by the server, sealed", Array.isArray(keys) && keys.some((key) => key.providerId === "anthropic") && keyFile.includes("anthropic") && !keyFile.includes("sk-ant-mock"), JSON.stringify(keys));
 
     const projects = ((await api(cdp, "/projects")) ?? []).map((item) => item.transformerData?.[0] ?? item);
     const projectId = projects.find((item) => item.name === "project")?.id;
@@ -511,7 +506,8 @@ async function driveStoryOnServer(options) {
     const secret = "drive-secret-value-73";
     await cdp.evaluate(`window.blame.previewEnvironment.set({ worktree: ${JSON.stringify(project)}, key: "SHOP_NAME", scope: "project", value: ${JSON.stringify(secret)} })`);
     // As the selector places it: a Local Container on the server.
-    const there = await api(cdp, "/projects/user-stories", "POST", { projectId, title: "There", summary: "Take your time on the server.", status: "ready", runMode: "local-container", runnerId });
+    // Its model's key is this computer's "server" one, which the server's model takes.
+    const there = await api(cdp, "/projects/user-stories", "POST", { projectId, title: "There", summary: "Take your time on the server.", status: "ready", runMode: "local-container", runnerId, requestedModel: { providerId: "anthropic", modelId: "claude-sonnet-5-5", credentialLabel: "server" } });
     await cdp.evaluate(`window.blame.engine.call("storyRefresh", {})`);
     let hereStory;
     let thereStory;
@@ -526,7 +522,14 @@ async function driveStoryOnServer(options) {
     const copied = thereStory?.worktree ? await remote(`git -C ${thereStory.worktree} log --format=%s -1 && git -C ${thereStory.worktree} config user.email`).catch((error) => String(error)) : "";
     check("the app pushed the project's branch and its Git identity to the server", copied.includes("Initial commit") && copied.includes("demo@example.com"), copied.replace(/\n/g, " | "));
     await until(() => modelEvents.some((event) => event.line === "MOCK_AGENT_ASKED"), 60_000, "the agent's model request on the server").catch(() => undefined);
-    check("the server's agent asks its model there, with the server's own key", modelEvents.some((event) => event.line === "MOCK_AGENT_ASKED"));
+    check("the server's agent asks its model there, with the key this computer gave it", modelEvents.some((event) => event.line === "MOCK_AGENT_ASKED"));
+    const keys = await cdp.evaluate(`window.blame.storyServers.keys(${JSON.stringify(target.host)})`).catch((error) => ({ error: String(error) }));
+    const keyFile = await remote(`cat ${data}/device-credentials/credentials.json 2>/dev/null || true`);
+    check(
+      "the server keeps that key, sealed, and no other of this computer",
+      Array.isArray(keys) && keys.length === 1 && keys[0].providerId === "anthropic" && keys[0].label === "server" && !keyFile.includes("sk-ant-server-mock") && !(await remote(`grep -rl sk-ant- ${data} 2>/dev/null || true`)),
+      JSON.stringify(keys),
+    );
     await until(() => localModel.requests.some((request) => request.agent && request.firstUser.includes("Stay on this computer")), 60_000, "this computer's agent to ask its model").catch(() => undefined);
     const running = await probe.request("engine.call", { method: "running", input: undefined });
     check("this computer's story runs here, never on the server", Boolean(hereStory?.engineSessionId) && !running.includes(hereStory.engineSessionId) && localModel.requests.some((request) => request.agent && request.firstUser.includes("Stay on this computer")), JSON.stringify({ here: hereStory?.engineSessionId, serverRuns: running }));
@@ -611,6 +614,13 @@ async function driveStoryOnServer(options) {
     await delay(600);
     await cdp.evaluate(`[...document.querySelectorAll("button")].find((button) => button.innerText.includes("Add a server (SSH)"))?.click()`);
     await until(() => cdp.evaluate(`Boolean(document.querySelector("#story-server-host"))`), 10_000, "the Add a server window").catch(() => undefined);
+    // Nothing to do yet: no empty footer; the host field and Check are of one height.
+    const opened = await cdp.evaluate(`(() => {
+      const input = document.querySelector("#story-server-host");
+      const button = [...document.querySelectorAll("button")].find((item) => item.innerText.trim() === "Check");
+      return { footer: Boolean(input?.closest('[role="dialog"]')?.querySelector('[data-slot="dialog-footer"]')), input: input?.getBoundingClientRect().height, button: button?.getBoundingClientRect().height };
+    })()`);
+    check("the Add a server window shows no empty footer, and its field and Check line up", !opened?.footer && opened?.input > 0 && opened.input === opened.button, JSON.stringify(opened));
     await cdp.evaluate(`document.querySelector("#story-server-host")?.focus()`);
     await cdp.send("Input.insertText", { text: target.host });
     await cdp.evaluate(`[...document.querySelectorAll("button")].find((button) => button.innerText.trim() === "Check")?.click()`);
@@ -636,7 +646,7 @@ async function driveStoryOnServer(options) {
   }
 }
 
-function launch({ scratch, model, socket, ssh, project, debugPort, relaunch }) {
+function launch({ scratch, model, socket, ssh, project, debugPort, relaunch, serverModelUrl }) {
   const electron = createRequire(import.meta.url)("electron");
   const environment = { ...process.env };
   delete environment.ELECTRON_RUN_AS_NODE;
@@ -653,6 +663,7 @@ function launch({ scratch, model, socket, ssh, project, debugPort, relaunch }) {
         }
       : {}),
     SERVER_DRIVE_MODEL_URL: `http://server-mock.localhost:${model.port}`,
+    SERVER_DRIVE_SERVER_MODEL_URL: serverModelUrl ?? "",
     SERVER_DRIVE_PROJECT: project ?? join(scratch, "project"),
     SERVER_DRIVE_PORT: String(debugPort),
     SERVER_DRIVE_RELAUNCH: relaunch ? "1" : "",
@@ -848,6 +859,9 @@ async function inElectron() {
           return response.json();
         });
         await api("/providers/credentials", "POST", { providerId: "anthropic", apiKey: "sk-ant-mock", baseUrl: ${JSON.stringify(process.env.SERVER_DRIVE_MODEL_URL)} });
+        // The key a story on the server uses: this computer's, for the model there.
+        if (${JSON.stringify(process.env.SERVER_DRIVE_SERVER_MODEL_URL ?? "")})
+          await api("/providers/credentials", "POST", { providerId: "anthropic", label: "server", apiKey: "sk-ant-server-mock", baseUrl: ${JSON.stringify(process.env.SERVER_DRIVE_SERVER_MODEL_URL ?? "")} });
         const model = { providerId: "anthropic", modelId: "claude-sonnet-5-5", credentialLabel: null, reasoningEffort: null };
         await api("/account/ai-preferences", "PUT", { agentModel: model, alternativeModel: model });
         localStorage.setItem("blame.app.workspace-start.v1", "local");
