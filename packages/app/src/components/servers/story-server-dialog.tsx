@@ -2,6 +2,7 @@ import * as React from "react"
 import {
   CheckIcon,
   CircleAlertIcon,
+  CopyIcon,
   KeyRoundIcon,
   LoaderCircleIcon,
   ServerIcon,
@@ -17,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { Input } from "@/components/ui/input"
 import { usePlatform } from "@/context/platform"
 import type {
   StoryServerCheck,
@@ -24,13 +26,10 @@ import type {
   StoryServersClient,
 } from "@/context/platform-story-servers"
 
-const inputClassName =
-  "h-8 w-full min-w-0 rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
-
 /**
  * Adds a Blame server, or manages one (`host`): its checks over the
- * person's SSH, the install or update of the Blame server there, and the
- * model keys its agents use, entered here and kept sealed on the server.
+ * person's SSH, the setup of what it lacks (with sudo there), the install
+ * or update of the Blame server, and the model keys it keeps.
  */
 export function StoryServerDialog({
   host: initialHost,
@@ -101,6 +100,11 @@ function StoryServerSetup({
     run("Checking the server over SSH…", async () => {
       setCheck(await client.check(target))
     })
+  const setup = () =>
+    run("Setting up the server… (this takes a few minutes)", async () => {
+      setLog("")
+      setCheck(await client.setup(target))
+    })
   const install = () =>
     run("Installing the Blame server…", async () => {
       setLog("")
@@ -132,6 +136,13 @@ function StoryServerSetup({
     Boolean(check?.installed) &&
     (check?.available === "development" ||
       check?.installed === check?.available)
+  const blocked = Boolean(check?.problems.length)
+  const canSetUp = Boolean(check?.fixes.length && check.canFix)
+  // Set up by hand: the person runs the commands, then checks again.
+  const byHand = Boolean(check?.fixes.length && !check.canFix)
+  const canInstall = Boolean(check && !blocked && !upToDate)
+  const canAdd = Boolean(!added && check?.installed && !blocked)
+  const hasActions = canSetUp || byHand || canInstall || canAdd || added
 
   return (
     <>
@@ -141,8 +152,7 @@ function StoryServerSetup({
         </DialogTitle>
         <DialogDescription>
           A Linux computer of yours that runs whole stories: their worktree,
-          their agent and their preview. Blame reaches it with your SSH, and
-          your keys and tokens stay on this computer.
+          their agent and their preview. Blame reaches it with your SSH.
         </DialogDescription>
       </DialogHeader>
       <div className="space-y-4">
@@ -161,10 +171,9 @@ function StoryServerSetup({
               The server as your SSH config names it. SSH must reach it with no
               password (a key or an agent).
             </label>
-            <div className="flex gap-1.5">
-              <input
+            <div className="flex items-center gap-1.5">
+              <Input
                 autoFocus
-                className={inputClassName}
                 id="story-server-host"
                 placeholder="my-vps or me@my-vps"
                 spellCheck={false}
@@ -176,7 +185,6 @@ function StoryServerSetup({
               />
               <Button
                 disabled={!target || Boolean(busy)}
-                size="sm"
                 type="submit"
                 variant="outline"
               >
@@ -186,6 +194,7 @@ function StoryServerSetup({
           </form>
         )}
         {check && <ServerCheckList check={check} upToDate={upToDate} />}
+        {check && byHand && !busy && <ManualSetup check={check} />}
         {busy && (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <LoaderCircleIcon className="size-4 animate-spin" />
@@ -197,34 +206,59 @@ function StoryServerSetup({
             {log}
           </pre>
         )}
-        {error && <p className="text-sm text-destructive">{error}</p>}
-        {added && check && !check.problems.length && check.installed && (
+        {error && (
+          <p className="text-sm whitespace-pre-wrap text-destructive">
+            {error}
+          </p>
+        )}
+        {added && check && !blocked && check.installed && (
           <ServerKeys client={client} host={target} />
         )}
       </div>
-      <DialogFooter>
-        {check && !check.problems.length && !upToDate && (
-          <Button
-            disabled={Boolean(busy)}
-            variant={check.installed ? "outline" : "default"}
-            onClick={() => void install()}
-          >
-            {check.installed
-              ? `Update to ${check.available}`
-              : "Install Blame server"}
-          </Button>
-        )}
-        {!added && check?.installed && !check.problems.length && (
-          <Button disabled={Boolean(busy)} onClick={() => void add()}>
-            Add server
-          </Button>
-        )}
-        {added && (
-          <Button variant="outline" onClick={onDone}>
-            Done
-          </Button>
-        )}
-      </DialogFooter>
+      {hasActions && (
+        <DialogFooter>
+          {canSetUp && (
+            <Button
+              disabled={Boolean(busy)}
+              title={check?.fixes.map((fix) => fix.label).join(", ")}
+              variant={blocked ? "default" : "outline"}
+              onClick={() => void setup()}
+            >
+              Set up the server
+            </Button>
+          )}
+          {byHand && (
+            <Button
+              disabled={Boolean(busy)}
+              variant="outline"
+              onClick={() => void runCheck()}
+            >
+              Check again
+            </Button>
+          )}
+          {canInstall && (
+            <Button
+              disabled={Boolean(busy)}
+              variant={check?.installed ? "outline" : "default"}
+              onClick={() => void install()}
+            >
+              {check?.installed
+                ? `Update to ${check.available}`
+                : "Install Blame server"}
+            </Button>
+          )}
+          {canAdd && (
+            <Button disabled={Boolean(busy)} onClick={() => void add()}>
+              Add server
+            </Button>
+          )}
+          {added && (
+            <Button variant="outline" onClick={onDone}>
+              Done
+            </Button>
+          )}
+        </DialogFooter>
+      )}
     </>
   )
 }
@@ -257,22 +291,66 @@ function ServerCheckList({
     ...check.notes.map((text) => ({ ok: false, text })),
   ]
   return (
-    <ul className="space-y-1.5 text-sm">
-      {lines.map(({ ok, text }) => (
-        <li className="flex gap-2" key={text}>
-          {ok ? (
-            <CheckIcon className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-          ) : (
-            <CircleAlertIcon className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-          )}
-          <span className="min-w-0">{text}</span>
-        </li>
-      ))}
-    </ul>
+    <div className="space-y-2">
+      <ul className="space-y-1.5 text-sm">
+        {lines.map(({ ok, text }) => (
+          <li className="flex gap-2" key={text}>
+            {ok ? (
+              <CheckIcon className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <CircleAlertIcon className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            )}
+            <span className="min-w-0">{text}</span>
+          </li>
+        ))}
+      </ul>
+      {check.fixes.length > 0 && check.canFix && (
+        <p className="text-xs text-muted-foreground">
+          Set up the server installs, with sudo there:{" "}
+          {check.fixes.map((fix) => fix.label).join(", ")}.
+        </p>
+      )}
+    </div>
   )
 }
 
-/** The model keys the server's agents use: entered here, kept on the server. */
+/** When sudo asks for a password there: the commands to run by hand. */
+function ManualSetup({ check }: { check: StoryServerCheck }) {
+  const [copied, setCopied] = React.useState(false)
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs text-muted-foreground">
+        sudo asks for a password on this server, so Blame cannot set it up
+        itself. Run these commands there, then check again.
+      </p>
+      <div className="relative">
+        <pre className="max-h-48 overflow-auto rounded-md bg-muted/60 p-2 pr-9 text-xs whitespace-pre-wrap">
+          {check.script}
+        </pre>
+        <Button
+          aria-label="Copy the commands"
+          className="absolute top-1 right-1"
+          size="icon-sm"
+          title={copied ? "Copied" : "Copy the commands"}
+          variant="ghost"
+          onClick={() =>
+            void navigator.clipboard.writeText(check.script).then(() => {
+              setCopied(true)
+              window.setTimeout(() => setCopied(false), 1500)
+            })
+          }
+        >
+          {copied ? <CheckIcon /> : <CopyIcon />}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+/**
+ * The model keys the server keeps: each the key of a story's model on this
+ * computer, sent when a story placed there first needed it.
+ */
 function ServerKeys({
   client,
   host,
@@ -282,12 +360,7 @@ function ServerKeys({
 }) {
   const engine = usePlatform().engine
   const [keys, setKeys] = React.useState<StoryServerKey[]>()
-  const [providers, setProviders] = React.useState<
-    Array<{ id: string; name: string }>
-  >([])
-  const [providerId, setProviderId] = React.useState("")
-  const [apiKey, setApiKey] = React.useState("")
-  const [baseUrl, setBaseUrl] = React.useState("")
+  const [names, setNames] = React.useState<Record<string, string>>({})
   const [error, setError] = React.useState<string>()
 
   React.useEffect(() => {
@@ -296,52 +369,25 @@ function ServerKeys({
       .then(setKeys, (failure) => setError(errorText(failure)))
     void engine
       ?.call("providers", {})
-      .then((list) => {
-        const all = list.all.map(({ id, name }) => ({ id, name }))
-        // The providers this computer uses first.
-        all.sort(
-          (left, right) =>
-            Number(list.connected.includes(right.id)) -
-            Number(list.connected.includes(left.id))
-        )
-        setProviders(all)
-        setProviderId((current) => current || all[0]?.id || "")
-      })
+      .then((list) =>
+        setNames(Object.fromEntries(list.all.map(({ id, name }) => [id, name])))
+      )
       .catch(() => undefined)
   }, [client, engine, host])
 
-  const save = async (event: React.FormEvent) => {
-    event.preventDefault()
-    setError(undefined)
-    try {
-      setKeys(
-        await client.saveKey({
-          host,
-          providerId,
-          apiKey,
-          ...(baseUrl.trim() ? { baseUrl: baseUrl.trim() } : {}),
-        })
-      )
-      setApiKey("")
-      setBaseUrl("")
-    } catch (failure) {
-      setError(errorText(failure))
-    }
-  }
-
-  const name = (id: string) =>
-    providers.find((provider) => provider.id === id)?.name ?? id
+  const name = (id: string) => names[id] ?? id
   return (
     <div className="space-y-2 rounded-lg border border-border/60 p-3">
       <p className="flex items-center gap-2 text-sm font-medium">
         <KeyRoundIcon className="size-4" />
-        Model keys on this server
+        Model keys
       </p>
       <p className="text-xs text-muted-foreground">
-        Its agents use their own keys, sealed on the server. The keys of this
-        computer never go there.
+        A story placed here uses the API key of its model from this computer:
+        Blame sends it when the story starts, and the server keeps it sealed.
+        Subscriptions (ChatGPT, the Claude Code bridge) stay on this computer.
       </p>
-      {keys?.length ? (
+      {keys && keys.length > 0 && (
         <ul className="space-y-1 text-sm">
           {keys.map((key) => (
             <li className="flex items-center gap-2" key={key.id}>
@@ -350,67 +396,23 @@ function ServerKeys({
                 {name(key.providerId)}
                 {key.label !== "default" ? ` · ${key.label}` : ""}
               </span>
-              <button
-                aria-label={`Remove the ${name(key.providerId)} key`}
-                className="rounded-md p-1 text-muted-foreground hover:bg-foreground/10 hover:text-foreground"
-                type="button"
+              <Button
+                aria-label={`Remove the ${name(key.providerId)} key from this server`}
+                size="icon-xs"
+                title="Remove it from this server"
+                variant="ghost"
                 onClick={() =>
                   void client
                     .removeKey({ host, id: key.id })
                     .then(setKeys, (failure) => setError(errorText(failure)))
                 }
               >
-                <Trash2Icon className="size-3.5" />
-              </button>
+                <Trash2Icon />
+              </Button>
             </li>
           ))}
         </ul>
-      ) : keys ? (
-        <p className="text-xs text-amber-700 dark:text-amber-400">
-          No key yet: its stories wait for one.
-        </p>
-      ) : null}
-      <form className="space-y-1.5" onSubmit={save}>
-        <div className="flex gap-1.5">
-          <select
-            aria-label="Provider"
-            className={`${inputClassName} max-w-44`}
-            value={providerId}
-            onChange={(event) => setProviderId(event.target.value)}
-          >
-            {providers.map((provider) => (
-              <option key={provider.id} value={provider.id}>
-                {provider.name}
-              </option>
-            ))}
-          </select>
-          <input
-            aria-label="API key"
-            autoComplete="off"
-            className={inputClassName}
-            placeholder="API key"
-            spellCheck={false}
-            type="password"
-            value={apiKey}
-            onChange={(event) => setApiKey(event.target.value)}
-          />
-          <Button
-            disabled={!providerId || !apiKey.trim()}
-            size="sm"
-            type="submit"
-          >
-            Save
-          </Button>
-        </div>
-        <input
-          aria-label="Base URL (optional)"
-          className={inputClassName}
-          placeholder="Base URL (optional)"
-          spellCheck={false}
-          value={baseUrl}
-          onChange={(event) => setBaseUrl(event.target.value)}
-        />
-      </form>
+      )}
       {error && <p className="text-xs text-destructive">{error}</p>}
     </div>
   )
