@@ -117,3 +117,71 @@ test("a key an app on the server's computer gave stays usable while it is away",
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("the key an app gave for a story here is sealed, and outlives the server's restart", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "blame-server-keys-"));
+  const keys = () =>
+    new DeviceCredentialStore(
+      join(directory, "device-credentials"),
+      fileSecretStorage(directory),
+    );
+  const start = (ask: (method: string) => unknown) => {
+    const request = serverDesktopRequest({
+      ask: async (method) => ask(method),
+      agentPreview: {} as never,
+      applicationPath: "",
+      deviceKeys: keys(),
+    });
+    return (method: string, input: unknown) =>
+      request(method as never, input as never, new AbortController().signal);
+  };
+  const input = { providerId: "anthropic", label: "work" };
+  try {
+    let given = "sk-from-the-mac";
+    const call = start((method) =>
+      method === "desktop.deviceCredentialResolve"
+        ? {
+            id: "device:1",
+            providerId: "anthropic",
+            label: "work",
+            authMethod: "api-key",
+            apiKey: given,
+            baseUrl: null,
+          }
+        : refused(),
+    );
+    await call("deviceCredentialResolve", input);
+    // A key changed on the Mac replaces the one kept here.
+    given = "sk-rotated-on-the-mac";
+    await call("deviceCredentialResolve", input);
+    const restarted = start(refused);
+    assert.equal(
+      (
+        (await restarted("deviceCredentialResolve", input)) as {
+          apiKey: string;
+        }
+      ).apiKey,
+      "sk-rotated-on-the-mac",
+    );
+    // Sealed on disk.
+    const folder = join(directory, "device-credentials");
+    for (const file of await readdir(folder, { recursive: true }))
+      assert.ok(
+        !(await readFile(join(folder, file)).catch(() => Buffer.alloc(0)))
+          .toString()
+          .includes("sk-rotated-on-the-mac"),
+        file,
+      );
+    // An app with no key for it leaves the server's own.
+    const without = start((method) =>
+      method === "desktop.deviceCredentialResolve" ? null : refused(),
+    );
+    assert.equal(
+      ((await without("deviceCredentialResolve", input)) as { apiKey: string })
+        .apiKey,
+      "sk-rotated-on-the-mac",
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

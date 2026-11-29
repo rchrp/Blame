@@ -25,6 +25,7 @@ import {
   vmEngineTarget,
 } from "../main/engine/vm-engine.ts";
 import { readGitIdentity } from "../main/git-identity.ts";
+import type { DeviceCredential } from "@blame/agent-runtime";
 import type { DeviceCredentialStore } from "../main/device-credentials/device-credential-store.ts";
 import { agentPreviewEnvironment } from "../main/preview-environment/agent-environment.ts";
 import { hostGitCommand } from "../main/host-git.ts";
@@ -100,8 +101,19 @@ export function serverDesktopRequest(
     if (here) return here(input, signal);
     try {
       const answer = await options.ask(`desktop.${method}`, input, signal);
-      if (method === "deviceCredentialResolve" && answer)
-        given.set(deviceKeyId(input), answer);
+      if (method !== "deviceCredentialResolve") return answer;
+      // The app's key for a story here, kept sealed so that its turns go
+      // on while the app is away; none from it, this server's own.
+      if (!answer)
+        return (
+          (await options.deviceKeys.resolve(
+            input as { providerId: string; label?: string },
+          )) ?? null
+        );
+      given.set(deviceKeyId(input), answer);
+      await keep(options.deviceKeys, answer as DeviceCredential).catch(
+        () => undefined,
+      );
       return answer;
     } catch (error) {
       if (!appAway(error)) throw error;
@@ -302,6 +314,23 @@ async function withoutApp(
     default:
       throw error;
   }
+}
+
+/** A key the app gave, sealed here unless this server has it already. */
+async function keep(own: DeviceCredentialStore, key: DeviceCredential) {
+  if (!key.apiKey || key.oauthCredentials) return;
+  const kept = await own.resolve({
+    providerId: key.providerId,
+    label: key.label,
+  });
+  if (kept?.apiKey === key.apiKey && kept.baseUrl === key.baseUrl) return;
+  await own.save({
+    providerId: key.providerId,
+    label: key.label,
+    apiKey: key.apiKey,
+    baseUrl: key.baseUrl,
+    ...(key.modelIds?.length ? { modelIds: key.modelIds } : {}),
+  });
 }
 
 function deviceKeyId(input: unknown) {

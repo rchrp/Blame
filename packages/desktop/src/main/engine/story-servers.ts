@@ -26,6 +26,7 @@ import {
 import { ServerCallError } from "../../server/server-protocol.ts";
 import { EngineHostRouter, type EngineViewer } from "./engine-host-router.ts";
 import { remoteAppServices } from "./remote-app-services.ts";
+import { keyForServer, type ServerKeyDeps } from "./story-server-keys.ts";
 import {
   approveHere,
   pullRequestHere,
@@ -754,6 +755,19 @@ export class StoryServers {
       method === "app.syncBarrier"
     )
       return null;
+    // The model key of a story there: this computer's, kept sealed there.
+    if (method === "desktop.deviceCredentialResolve") {
+      const key = await keyForServer(input, {
+        device: this.deps.desktop
+          .deviceCredentialResolve as ServerKeyDeps["device"],
+        api: () => this.windowsApi(),
+      });
+      if (key)
+        this.deps.log(
+          `[story-servers] ${server.entry.host} uses this computer's ${key.providerId} key`,
+        );
+      return key;
+    }
     const service = method.startsWith("desktop.")
       ? method.slice("desktop.".length)
       : undefined;
