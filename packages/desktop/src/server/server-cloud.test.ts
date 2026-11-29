@@ -133,3 +133,105 @@ test("the server keeps its sandbox awake only while a turn runs, with its own to
     awake.stop();
   }
 });
+
+test("a cloud sandbox's story reaches GitHub with the App's token for its project, renewed, and its remote", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtemp, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { CloudGithub } = await import("./server-cloud.ts");
+  const workspace = await mkdtemp(join(tmpdir(), "blame-cloud-github-"));
+  execFileSync("git", ["init", "--quiet"], { cwd: workspace });
+  const asked: Array<{ path: string; body?: unknown; auth: string | null }> =
+    [];
+  // A token about to expire first.
+  let expires = Date.now() + 60_000;
+  const github = new CloudGithub(
+    {
+      api: { url: "https://api.blame.so/api/v1", token: "server-token" },
+      runner: "cloud:story-1",
+      websocketPort: 1,
+    },
+    {
+      git: async (cwd, args) =>
+        execFileSync("git", args, { cwd, encoding: "utf8" }),
+      fetch: (async (url: string, init: RequestInit) => {
+        const path = url.replace("https://api.blame.so/api/v1", "");
+        asked.push({
+          path,
+          ...(init.body ? { body: JSON.parse(String(init.body)) } : {}),
+          auth: new Headers(init.headers).get("Authorization"),
+        });
+        return new Response(
+          JSON.stringify(
+            path.startsWith("/projects/user-stories/")
+              ? { data: { projectId: "project-1" } }
+              : {
+                  token: `ghs_${asked.length}`,
+                  expiresAt: new Date(expires).toISOString(),
+                  repository: "owner/repo",
+                },
+          ),
+        );
+      }) as typeof fetch,
+    },
+  );
+  try {
+    const env: NodeJS.ProcessEnv = {};
+    assert.deepEqual(await github.prepare(workspace, env), {
+      repository: "owner/repo",
+    });
+    assert.equal(env.GH_TOKEN, "ghs_2");
+    assert.equal(env.GIT_CONFIG_KEY_0, "credential.https://github.com.helper");
+    assert.equal(
+      execFileSync("git", ["remote", "get-url", "origin"], {
+        cwd: workspace,
+        encoding: "utf8",
+      }).trim(),
+      "https://github.com/owner/repo.git",
+    );
+    assert.deepEqual(asked, [
+      { path: "/projects/user-stories/story-1", auth: "Bearer server-token" },
+      {
+        path: "/projects/project-1/github/agent-token",
+        body: { level: "write" },
+        auth: "Bearer server-token",
+      },
+    ]);
+    // Asked again before it expires, then kept while it is good.
+    await github.prepare(workspace, env);
+    assert.equal(asked.length, 3);
+    assert.equal(env.GH_TOKEN, "ghs_3");
+    expires = Date.now() + 60 * 60_000;
+    await github.prepare(workspace, env);
+    await github.prepare(workspace, env);
+    assert.equal(asked.length, 4);
+  } finally {
+    await rm(workspace, { recursive: true, force: true });
+  }
+});
+
+test("GitHub refused for a cloud sandbox's story says why", async () => {
+  const { CloudGithub } = await import("./server-cloud.ts");
+  const github = new CloudGithub(
+    {
+      api: { url: "https://api.blame.so/api/v1", token: "t" },
+      runner: "cloud:story-1",
+      websocketPort: 1,
+    },
+    {
+      git: async () => "",
+      fetch: (async (url: string) =>
+        url.includes("user-stories")
+          ? new Response(JSON.stringify({ projectId: "p" }))
+          : new Response(
+              JSON.stringify({
+                message:
+                  "GitHub access for the agent is read-only for this project.",
+              }),
+              { status: 403 },
+            )) as typeof fetch,
+    },
+  );
+  await assert.rejects(github.prepare("/tmp", {}), /read-only/);
+});

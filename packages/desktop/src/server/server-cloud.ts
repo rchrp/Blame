@@ -138,3 +138,106 @@ export function keepSandboxAwake(
   timer.unref();
   return { tick, stop: () => clearInterval(timer) };
 }
+
+/**
+ * GitHub for a cloud sandbox's story, which pushes and opens its pull
+ * request or merges itself: the GitHub App's token for its project's
+ * repository, asked of the API with the server's own token (at the level
+ * the person chose: the API refuses more), renewed before it expires and
+ * given to Git and gh through the environment; the project's remote set to
+ * the repository. The person's own GitHub token never comes here.
+ */
+export class CloudGithub {
+  private readonly config: CloudConfig;
+  private readonly fetchImplementation: typeof fetch;
+  private readonly git: (cwd: string, args: string[]) => Promise<string>;
+  private current?: { token: string; expiresAt: number; repository: string };
+  private projectId?: string;
+
+  constructor(
+    config: CloudConfig,
+    deps: {
+      git(cwd: string, args: string[]): Promise<string>;
+      fetch?: typeof fetch;
+    },
+  ) {
+    this.config = config;
+    this.git = deps.git;
+    this.fetchImplementation = deps.fetch ?? fetch;
+  }
+
+  /** Before a Git flow that reaches GitHub: its token, its remote. */
+  async prepare(workspace: string, env: NodeJS.ProcessEnv = process.env) {
+    const { token, repository } = await this.token();
+    const url = `https://github.com/${repository}.git`;
+    const remote = await this.git(workspace, ["remote", "get-url", "origin"])
+      .then((value) => value.trim())
+      .catch(() => "");
+    if (!remote) await this.git(workspace, ["remote", "add", "origin", url]);
+    else if (remote !== url)
+      await this.git(workspace, ["remote", "set-url", "origin", url]);
+    env.GH_TOKEN = token;
+    // Git asks this helper for github.com, which answers with GH_TOKEN.
+    env.GIT_CONFIG_COUNT = "1";
+    env.GIT_CONFIG_KEY_0 = "credential.https://github.com.helper";
+    env.GIT_CONFIG_VALUE_0 =
+      '!f() { test "$1" = get || exit 0; echo username=x-access-token; echo "password=$GH_TOKEN"; }; f';
+    return { repository };
+  }
+
+  private async token() {
+    if (this.current && this.current.expiresAt - Date.now() > 5 * 60_000)
+      return this.current;
+    const projectId = (this.projectId ??= await this.storyProject());
+    const issued = await this.api<{
+      token: string;
+      expiresAt: string;
+      repository: string;
+    }>(`/projects/${encodeURIComponent(projectId)}/github/agent-token`, {
+      level: "write",
+    });
+    this.current = {
+      token: issued.token,
+      expiresAt: Date.parse(issued.expiresAt),
+      repository: issued.repository,
+    };
+    return this.current;
+  }
+
+  private async storyProject() {
+    const storyId = this.config.runner.slice("cloud:".length);
+    const story = await this.api<{ projectId: string }>(
+      `/projects/user-stories/${encodeURIComponent(storyId)}`,
+    );
+    return story.projectId;
+  }
+
+  private async api<Result>(path: string, body?: unknown): Promise<Result> {
+    const response = await this.fetchImplementation(
+      `${this.config.api.url}${path}`,
+      {
+        method: body ? "POST" : "GET",
+        headers: {
+          Accept: "application/json",
+          ...(body ? { "Content-Type": "application/json" } : {}),
+          Authorization: `Bearer ${this.config.api.token}`,
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+        signal: AbortSignal.timeout(20_000),
+      },
+    );
+    const text = await response.text();
+    const parsed = (text ? JSON.parse(text) : {}) as {
+      data?: unknown;
+      message?: string;
+      errors?: Array<{ message?: string }>;
+    };
+    if (!response.ok)
+      throw new Error(
+        parsed.message ??
+          parsed.errors?.[0]?.message ??
+          `GitHub access was refused (${response.status}).`,
+      );
+    return (parsed.data ?? parsed) as Result;
+  }
+}

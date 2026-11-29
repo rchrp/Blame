@@ -3,11 +3,12 @@
 // host (the agents, their stories and tasks) for the clients that attach to
 // its socket, and keeps running when they leave.
 
+import { execFile } from "node:child_process";
 import { appendFileSync, chmodSync, mkdirSync, rmSync } from "node:fs";
 import { connect, createServer, type Server } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { format } from "node:util";
+import { format, promisify } from "node:util";
 import {
   engineHostMethods,
   type EngineHostMethod,
@@ -44,6 +45,7 @@ import { ingressConfig, ingressRefusal } from "./ingress/ingress-config.ts";
 import { startIngress, type ServerIngress } from "./ingress/server-ingress.ts";
 import { runnerForApi, serverIdentity } from "./server-identity.ts";
 import {
+  CloudGithub,
   cloudStoryPath,
   keepSandboxAwake,
   listenForApps,
@@ -53,6 +55,7 @@ import { ClientApiRelay } from "./client-api-relay.ts";
 import { projectMirrors } from "./project-mirrors.ts";
 
 const serverVersion = process.env.BLAME_SERVER_VERSION?.trim() || "development";
+const execFileAsync = promisify(execFile);
 // packages/desktop, from src/server/ or out/server/.
 const applicationPath = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -66,6 +69,13 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   // other may change.
   // In a story's cloud sandbox: its API and token come from the runner.
   const cloud = readCloudConfig();
+  // Its story pushes to GitHub itself, with the GitHub App's token.
+  const github = cloud
+    ? new CloudGithub(cloud, {
+        git: (cwd, args) =>
+          execFileAsync("git", args, { cwd }).then(({ stdout }) => stdout),
+      })
+    : undefined;
   process.umask(cloud ? 0o002 : 0o022);
   for (const directory of [paths.stateDirectory, paths.dataDirectory]) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -223,6 +233,15 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     // reaches it on this computer's loopback.
     // In the cloud, the API is the one the runner gave: no app changes it.
     if (method === "connect" && cloud) return null;
+    // A cloud sandbox's story reaches GitHub itself, with the App's token.
+    if (
+      cloud &&
+      github &&
+      (method === "storyApprove" || method === "openPullRequest")
+    ) {
+      await github.prepare(cloudStoryPath(cloud.runner));
+      if (method === "storyApprove") input = { ...input, push: true };
+    }
     if (method === "connect") {
       input = await ownApi(input, localApi);
       learnRunner(input);

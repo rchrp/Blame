@@ -39,6 +39,8 @@ export type CloudSandboxDeps = {
     get(sessionId: string): Promise<SessionView>;
   };
   projectPath(projectId: string): string | undefined;
+  /** The project's GitHub access for its agent: what its sandbox may ask. */
+  githubAccess(projectId: string): Promise<"off" | "read" | "write">;
   git(cwd: string, args: string[]): Promise<string>;
   fetch?: typeof fetch;
   log(line: string): void;
@@ -92,6 +94,7 @@ export async function wakeCloudStory(
   }
   const grant = await call<{ url: string; capability: string }>({
     action: "start",
+    githubAccess: await deps.githubAccess(story.projectId).catch(() => "off"),
   });
   return {
     url: grant.url,

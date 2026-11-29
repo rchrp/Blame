@@ -16,6 +16,11 @@ function agentGithubAccessSettings() {
   return settings;
 }
 
+/** The project's level of GitHub access for its agent (a cloud sandbox's too). */
+export function agentGithubAccessLevel(projectId: string) {
+  return agentGithubAccessSettings().level(projectId);
+}
+
 /** At session start: grants the host's gh token at the project's level. */
 export function prepareSessionGithubAccess(session: Record<string, unknown>) {
   const projects = agentGithubAccessSettings();

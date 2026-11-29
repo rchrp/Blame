@@ -118,7 +118,7 @@ export type StoryServersDeps = {
   changed(views: StoryServerView[]): void;
   log(line: string): void;
   /** How Cloud Sandbox stories' sandboxes are woken (an account's). */
-  cloud?: Pick<CloudSandboxDeps, "previews" | "git">;
+  cloud?: Pick<CloudSandboxDeps, "previews" | "git" | "githubAccess">;
 };
 
 class StoryServer {
@@ -488,7 +488,9 @@ export class StoryServers {
         this.subscriptions.set(subscription, server.runnerId);
     }
     // The story's work joins the project here, with this computer's Git,
-    // remote and GitHub sign-in: the server only commits it.
+    // remote and GitHub sign-in: the server only commits it. A Cloud
+    // Sandbox's story pushes and merges there, with the GitHub App's token.
+    if (server.entry.cloud) return server.call(method, input);
     if (method === "storyApprove")
       return approveHere(this.git(server), this.here(), input as ApproveInput);
     if (method === "openPullRequest")

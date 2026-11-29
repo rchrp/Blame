@@ -60,6 +60,7 @@ function harness(
       get: async () => ({ id: "session-1", state: { host: "running" } }),
     },
     projectPath: () => path,
+    githubAccess: async () => "write",
     git: async (cwd, args) =>
       execFileSync("git", args, { cwd, encoding: "utf8" }),
     log: () => undefined,

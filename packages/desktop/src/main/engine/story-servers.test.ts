@@ -164,6 +164,7 @@ test("a Cloud Sandbox story's calls go to its own sandbox, woken while it runs o
         },
       },
       git: async () => "",
+      githubAccess: async () => "off",
     },
   }).start();
   try {

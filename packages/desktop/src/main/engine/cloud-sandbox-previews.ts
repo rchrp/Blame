@@ -9,6 +9,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { hostGitCommand } from "../host-git.ts";
+import { agentGithubAccessLevel } from "../ipc/agent-github-access-ipc.ts";
 import type { PreviewService } from "../preview-runtime/preview-service.ts";
 import type { CloudSandboxDeps } from "./cloud-story-sandbox.ts";
 
@@ -16,8 +17,9 @@ const execFileAsync = promisify(execFile);
 
 export function cloudSandboxes(
   previews: PreviewService,
-): Pick<CloudSandboxDeps, "previews" | "git"> {
+): Pick<CloudSandboxDeps, "previews" | "git" | "githubAccess"> {
   return {
+    githubAccess: agentGithubAccessLevel,
     previews: {
       find: async (storyId) =>
         (await previews.findForUserStory(storyId, "vercel-compose")).session ??
