@@ -23,7 +23,6 @@ import { AgentServerSupervisor } from "./agent-server/agent-server-supervisor.js
 import {
   addToGroup,
   ensureIdentity,
-  groupExists,
   identity as systemUserIdentity,
 } from "./bootstrap-runtime.js";
 import { removeEnvironmentFiles } from "./supervisor/environment-files.js";
@@ -77,11 +76,13 @@ const agentServers = new AgentServerSupervisor({
   identity: agentServerIdentity,
 });
 
-// The agent's user: its own, in the docker group (its previews run there).
+// The agent's user: its own, in the runtime group to work in the
+// workspace, and never in docker's (the daemon is the supervisor's alone:
+// the agent's commands run the project's code, and its previews are the
+// runner's own).
 async function agentServerIdentity() {
   await ensureIdentity(agentServerSandbox.user, false);
-  if (await groupExists("docker"))
-    await addToGroup(agentServerSandbox.user, "docker");
+  await addToGroup(agentServerSandbox.user, "blame-runtime");
   return systemUserIdentity(agentServerSandbox.user);
 }
 

@@ -49,8 +49,7 @@ const sandboxPaths: AgentServerPaths = {
 
 export type AgentServerSupervisorDependencies = {
   gateway?: Pick<GatewaySupervisor, "start" | "stop">;
-  // The server's user, created once, in the docker group when there is
-  // one (its stories' previews run there).
+  // The server's user, created once.
   identity: () => Promise<Identity>;
   publicKey?: () => Promise<string>;
   spawnServer?: (identity: Identity) => Promise<number>;

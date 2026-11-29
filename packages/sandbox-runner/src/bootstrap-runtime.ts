@@ -79,10 +79,6 @@ export async function ensureIdentity(name: string, group: boolean) {
     ]);
 }
 
-export function groupExists(name: string) {
-  return commandOk("getent", ["group", name]);
-}
-
 export async function addToGroup(user: string, group: string) {
   await requiredCommand("usermod", ["-a", "-G", group, user]);
 }

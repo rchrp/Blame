@@ -1,5 +1,12 @@
 import { spawn } from "node:child_process";
-import { appendFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  appendFile,
+  copyFile,
+  mkdtemp,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { writeRunnerPin } from "./sandbox-runner-pin.mjs";
@@ -47,6 +54,7 @@ if (action === "sign") {
     "build",
     "--filter=@blame/sandbox-runner",
   ]);
+  await packageAgentServer();
   await buildImage("build");
   await verifyGitHubEgress();
 }
@@ -91,6 +99,35 @@ async function sign(immutableImage, publishedDigest) {
     await command("cosign", ["sign", "--yes", immutableImage]);
   }
   console.log(immutableImage);
+}
+
+// The agent of Cloud Sandbox stories: the Blame server of this checkout,
+// with its Linux x64 engine (the release workflow's, through
+// BLAME_ENGINE_BINARIES_DIR, else built here), in the image's context.
+export const agentServerArchive =
+  "packages/sandbox-runner/dist/blame-server-linux-x64.tar.gz";
+
+async function packageAgentServer() {
+  await command("pnpm", [
+    "exec",
+    "turbo",
+    "run",
+    "build",
+    "--filter=@blame/desktop^...",
+  ]);
+  if (!process.env.BLAME_ENGINE_BINARIES_DIR?.trim())
+    await command("node", ["scripts/build-engine-binaries.mjs", "linux-x64"]);
+  const built = await output("node", [
+    "packages/desktop/scripts/server-package.mjs",
+    "--arch",
+    "x64",
+    "--version",
+    `runner-${runnerVersion}`,
+  ]);
+  const archive = built.trim().split("\n").at(-1)?.trim() ?? "";
+  if (!archive.endsWith(".tar.gz"))
+    throw new Error(`The agent server was not packaged: ${built.slice(-1000)}`);
+  await copyFile(archive, agentServerArchive);
 }
 
 async function buildImage(mode) {

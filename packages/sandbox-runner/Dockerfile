@@ -96,6 +96,20 @@ RUN mkdir -p /opt/blame/bin \
     && ln -sf /opt/blame/dist/blame-sandbox-runner.cjs /opt/blame/bin/blame-runnerctl \
     && chmod 0755 /opt/blame/dist/blame-sandbox-runner.cjs
 
+# The agent of Cloud Sandbox stories: the Blame server, packaged with its
+# Linux engine by scripts/sandbox-runner-release.mjs. It runs as blame-agent,
+# never in the docker group, started by the runner with what the API gives
+# it (packages/sandbox-runner/src/agent-server).
+COPY packages/sandbox-runner/dist/blame-server-linux-x64.tar.gz /tmp/blame-server.tar.gz
+RUN mkdir -p /opt/blame-server \
+    && tar -xzf /tmp/blame-server.tar.gz -C /opt/blame-server \
+    && cd /opt/blame-server/lib \
+    && npm install --omit=dev --legacy-peer-deps --no-audit --no-fund --loglevel=error \
+    && chmod -R a+rX,go-w /opt/blame-server \
+    && useradd --system --create-home --home-dir /var/lib/blame-agent --gid blame-runtime --shell /bin/bash blame-agent \
+    && chmod 0700 /var/lib/blame-agent \
+    && rm /tmp/blame-server.tar.gz
+
 ENV BLAME_RUNNER_VERSION=${BLAME_RUNNER_VERSION}
 ENV BLAME_RUNNER_IMAGE_DIGEST=${BLAME_RUNNER_IMAGE_DIGEST}
 ENV BLAME_PACKAGE_MANAGER_ROOT=/opt/blame/package-managers

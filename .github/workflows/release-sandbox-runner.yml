@@ -17,8 +17,15 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The Linux x64 engine of the agent server the image ships.
+  engine:
+    if: github.ref == 'refs/heads/main'
+    name: Engine binaries
+    uses: ./.github/workflows/engine-binaries.yml
+
   release:
     if: github.ref == 'refs/heads/main'
+    needs: engine
     runs-on: ubuntu-latest
     timeout-minutes: 60
     # Holds VERCEL_TOKEN; protect it with required reviewers.
@@ -62,9 +69,16 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: engine-linux-x64
+          merge-multiple: true
+          path: ${{ runner.temp }}/engine-binaries
+
       - id: release
         name: Build, scan, publish and sign
         env:
+          BLAME_ENGINE_BINARIES_DIR: ${{ runner.temp }}/engine-binaries
           BLAME_SANDBOX_RUNNER_IMAGE_TAG: ${{ steps.version.outputs.tag }}
           # The built image runs gh api /rate_limit with this token.
           GH_TOKEN: ${{ github.token }}
