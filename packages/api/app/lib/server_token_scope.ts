@@ -21,7 +21,18 @@ const allowed: Array<[methods: readonly string[], path: RegExp]> = [
   // and pushes its story with the GitHub App's token, for its story's
   // project only and at the level the person chose (ProjectGithubController).
   [['POST'], /^\/api\/v1\/projects\/[^/]+\/github\/agent-token$/],
+  // and the API key of its story's model, which the account keeps
+  // (ProviderCredentialsController: a cloud server's only, never a
+  // subscription's sign-in).
+  [['POST'], /^\/api\/v1\/providers\/credentials\/resolve$/],
 ]
+
+/** A Cloud Sandbox story's server: its token is `server:cloud-<story>`. */
+export function cloudServerToken(token: { abilities: string[]; name?: string | null } | undefined) {
+  return Boolean(
+    token?.abilities.includes(serverTokenAbility) && token.name?.startsWith('server:cloud-')
+  )
+}
 
 export function serverMayUse(method: string, path: string) {
   return allowed.some(

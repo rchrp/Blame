@@ -10,6 +10,37 @@ test.group('server tokens', (group) => {
   group.setup(() => testUtils.db().truncate())
   group.each.setup(() => testUtils.db().truncate())
 
+  test("a Cloud Sandbox server resolves its story's API key, never a subscription", async ({
+    client,
+    assert,
+  }) => {
+    const user = await createUser()
+    const saved = await client
+      .post('/api/v1/providers/credentials')
+      .loginAs(user)
+      .json({ providerId: 'anthropic', apiKey: 'sk-ant-account' })
+    saved.assertStatus(200)
+    const cloud = (
+      (
+        await client.post('/api/v1/account/servers/cloud-story-1/token').loginAs(user)
+      ).body() as unknown as {
+        token: string
+      }
+    ).token
+    const resolved = await client
+      .post('/api/v1/providers/credentials/resolve')
+      .bearerToken(cloud)
+      .json({ providerId: 'anthropic' })
+    resolved.assertStatus(200)
+    assert.include(JSON.stringify(resolved.body()), 'sk-ant-account')
+    ;(
+      await client
+        .post('/api/v1/providers/credentials/resolve')
+        .bearerToken(cloud)
+        .json({ providerId: 'chatgpt' })
+    ).assertStatus(403)
+  })
+
   test('the app mints, lists and revokes a server token that opens only a turn', async ({
     client,
     assert,
