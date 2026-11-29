@@ -539,8 +539,10 @@ function useCloudPreviewRuntime(input: {
           if (await cancelAutoStartIfRequested()) {
             return managedPreviewRuntimeState(active!, input.localRuntime)
           }
+          // A Cloud Sandbox story's workspace is its agent's: no local copy.
           if (
             !importedCurrentWorkspace &&
+            active.state.sync !== "agent" &&
             ["idle", "stopped", "failed"].includes(active.state.engine)
           ) {
             active = (

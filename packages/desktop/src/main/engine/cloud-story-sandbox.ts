@@ -18,6 +18,8 @@ export type CloudStory = {
   targetBranch: string;
   /** The story's branch, once known; one is named from its title before. */
   branch?: string | null;
+  /** When the person agreed to send projects to Blame's cloud. */
+  consentAt?: string;
 };
 
 type SessionView = {

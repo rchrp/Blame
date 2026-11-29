@@ -16,7 +16,11 @@ import type {
   EngineHostInput,
   EngineHostMethod,
 } from "@blame/agent-runtime/engine-protocol";
-import { sshCommand, type SshTarget } from "../../server/server-dial.ts";
+import {
+  sshArguments,
+  sshCommand,
+  type SshTarget,
+} from "../../server/server-dial.ts";
 import { readGitIdentity } from "../git-identity.ts";
 import { hostGitCommand } from "../host-git.ts";
 import { previewVariablesStore } from "../preview-environment/variables-store.ts";
@@ -306,4 +310,22 @@ function localGit(cwd: string, args: string[], env?: NodeJS.ProcessEnv) {
 
 function validBranch(branch: string) {
   return /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,255}$/.test(branch);
+}
+
+/** A terminal on a server, in a folder of it, through the person's SSH. */
+export function sshTerminalCommand(
+  server: { target: SshTarget; view(): { name: string } },
+  path: string,
+) {
+  const folder = `'${path.replace(/'/g, "'\\''")}'`;
+  return {
+    name: server.view().name,
+    command: server.target.ssh ?? "ssh",
+    args: [
+      ...sshArguments(server.target),
+      "-t",
+      server.target.host,
+      `cd ${folder} && exec "\${SHELL:-/bin/bash}" -l`,
+    ],
+  };
 }

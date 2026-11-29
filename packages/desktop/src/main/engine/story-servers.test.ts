@@ -127,3 +127,81 @@ test("each call goes to the machine that has its story, session or worktree", as
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+// A Cloud Sandbox story is its own sandbox's: never listed with the person's
+// servers, routed by its story, and woken only while it runs or on use.
+test("a Cloud Sandbox story's calls go to its own sandbox, woken while it runs or when used", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "blame-story-servers-"));
+  const woken: string[] = [];
+  const servers = new StoryServers({
+    file: join(directory, "servers.json"),
+    clientVersion: "test",
+    desktop: {},
+    windowsConnection: () =>
+      ({
+        api: { url: "https://api.blame.test/api/v1", token: "t" },
+      }) as never,
+    localWorkspace: async () => undefined,
+    localCall: async () => undefined,
+    windowSyncs: () => [],
+    route: () => undefined,
+    changed: () => undefined,
+    log: () => undefined,
+    cloud: {
+      previews: {
+        find: async (storyId) => {
+          woken.push(storyId);
+          throw new Error("no sandbox in this test");
+        },
+        create: async () => {
+          throw new Error("unused");
+        },
+        command: async () => {
+          throw new Error("unused");
+        },
+        get: async () => {
+          throw new Error("unused");
+        },
+      },
+      git: async () => "",
+    },
+  }).start();
+  try {
+    servers.place(
+      [
+        {
+          storyId: "queued",
+          projectId: "p",
+          runnerId: "cloud:queued",
+          title: "Queued",
+          targetBranch: "main",
+          status: "ready",
+        },
+        {
+          storyId: "reviewed",
+          projectId: "p",
+          runnerId: "cloud:reviewed",
+          title: "Reviewed",
+          targetBranch: "main",
+          status: "in-review",
+          session: "s-reviewed",
+        },
+      ],
+      "p",
+    );
+    assert.deepEqual(servers.list(), []);
+    const at = (method: string, input: unknown) => {
+      const target = servers.engineTarget(method as never, input);
+      return typeof target === "object" ? target.runnerId : target;
+    };
+    assert.equal(at("storySend", { storyId: "reviewed" }), "cloud:reviewed");
+    assert.equal(at("follow", { session: "s-reviewed" }), "cloud:reviewed");
+    assert.equal(at("storyEnqueue", { storyId: "here" }), undefined);
+    // The queued one is woken at once; the reviewed one is not until used.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.deepEqual(woken, ["queued"]);
+  } finally {
+    servers.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
