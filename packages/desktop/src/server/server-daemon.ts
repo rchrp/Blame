@@ -13,6 +13,7 @@ import {
   type EngineHostMethod,
 } from "@blame/agent-runtime/engine-protocol";
 import { serverPaths, type ServerPaths } from "./server-paths.ts";
+import { openWorktrees } from "./server-worktrees.ts";
 import { ServerGateway } from "./server-gateway.ts";
 import {
   callWorkspaceMethod,
@@ -50,14 +51,19 @@ const serverVersion = process.env.BLAME_SERVER_VERSION?.trim() || "development";
 const applicationPath = fileURLToPath(new URL("../../", import.meta.url));
 
 export async function serve(paths: ServerPaths = serverPaths()) {
-  // The socket and everything the server writes are the user's alone.
-  process.umask(0o077);
+  // The server's own folders (its socket, keys, sessions, project copies
+  // and log) are the user's alone, whatever is written in them. Worktrees
+  // are not: a preview's containers run some steps as root without any
+  // capability, which reads only what others may read, as in the app's
+  // runtime VM.
+  process.umask(0o022);
   for (const directory of [paths.stateDirectory, paths.dataDirectory]) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     chmodSync(directory, 0o700);
   }
   const log = fileLog(paths.log);
   setServerLogger(log);
+  void openWorktrees(log);
   // The preview variables people set on this server, sealed with its key.
   configurePreviewVariables(
     join(paths.dataDirectory, "preview-variables.json"),
