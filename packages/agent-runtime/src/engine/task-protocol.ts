@@ -110,6 +110,18 @@ export type OpenPullRequestTask = Omit<
   agentSummary?: string;
 };
 
+/**
+ * Commits a story's remaining work in its worktree, as Approve & Merge and
+ * Open PR do first: on a Blame server, before the app brings the story's
+ * branch to the person's computer to merge it or open its pull request.
+ */
+export type CommitStoryWorkTask = GitFlowCall & {
+  storyBranch: string;
+  targetBranch?: string;
+  title: string;
+  summary: string;
+};
+
 export type GenerateCommitMessageTask = GitFlowCall & {
   title?: string;
   summary?: string;
@@ -212,6 +224,11 @@ export type EngineTaskMethods = {
     input: OpenPullRequestTask;
     result: OpenPullRequestResult;
   };
+  commitStoryWork: {
+    input: CommitStoryWorkTask;
+    /** The story branch's commit once its work is in it. */
+    result: { head: string };
+  };
   generateCommitMessage: {
     input: GenerateCommitMessageTask;
     result: GenerateCommitMessageResult;
@@ -308,6 +325,7 @@ export const engineTaskMethods = [
   "optimizeUserStory",
   "approveAndMerge",
   "openPullRequest",
+  "commitStoryWork",
   "generateCommitMessage",
   "resolveMergeConflicts",
   "discoverSecurityAudit",
