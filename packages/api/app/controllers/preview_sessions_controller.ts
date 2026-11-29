@@ -1,6 +1,7 @@
 import PreviewSessionService from '#services/preview_sessions/preview_session_service'
 import PreviewComponentPreviewService from '#services/preview_sessions/preview_component_preview_service'
 import PreviewAgentServerService from '#services/preview_sessions/preview_agent_server_service'
+import { serverMayReadStory, serverTokenAbility } from '#lib/server_token_scope'
 import PremiumService, { previewCommandRequiresPremium } from '#services/premium_service'
 import {
   PreviewRuntimeError,
@@ -25,13 +26,11 @@ export default class PreviewSessionsController {
       if (!isRuntimeProfileId(profile) || profile === 'local-container') {
         throw invalidRequest('A managed cloud runtime profile is required.')
       }
-      return {
-        session: await service.findForUserStory(
-          context.auth.getUserOrFail().id,
-          requiredString(query.userStoryId, 'userStoryId'),
-          profile
-        ),
-      }
+      const user = context.auth.getUserOrFail()
+      const userStoryId = requiredString(query.userStoryId, 'userStoryId')
+      if (!serverMayReadStory(user.currentAccessToken, userStoryId))
+        throw invalidRequest('A Blame server reads its own story only.')
+      return { session: await service.findForUserStory(user.id, userStoryId, profile) }
     } catch (error) {
       return runtimeErrorResponse(context, error)
     }
@@ -247,6 +246,16 @@ export default class PreviewSessionsController {
   }
 
   async logs(context: HttpContext) {
+    const user = context.auth.getUserOrFail()
+    const token = user.currentAccessToken
+    if (token?.abilities.includes(serverTokenAbility)) {
+      const session = await service.get(user.id, context.params.id).catch(() => undefined)
+      if (!session || !serverMayReadStory(token, session.userStoryId))
+        return context.response.forbidden({
+          code: 'SERVER_TOKEN_SCOPE',
+          message: 'A Blame server reads its own story only.',
+        })
+    }
     return streamEvents(context, service, true)
   }
 }

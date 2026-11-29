@@ -20,6 +20,7 @@ import {
   parsePreviewEnvironmentSecrets,
 } from "@blame/preview-runtime";
 import { AgentServerSupervisor } from "./agent-server/agent-server-supervisor.js";
+import { shareEndpointsWithAgent } from "./agent-server/agent-preview-endpoints.js";
 import {
   agentProjectState,
   exportAgentProject,
@@ -467,7 +468,7 @@ export class RunnerApplication {
         externallyCompatible: !state.plan!.networking.integratedPreviewRequired,
       };
     });
-    return {
+    const endpoints = {
       revision: state.endpointRevision,
       primaryRouteId:
         routes.find(
@@ -483,6 +484,8 @@ export class RunnerApplication {
         state.plan!.networking.integratedPreviewRequired,
       incompatibilityReasons: state.plan!.networking.incompatibilityReasons,
     };
+    await shareEndpointsWithAgent(endpoints);
+    return endpoints;
   }
 
   private async logs(cursor?: string, serviceId?: string) {

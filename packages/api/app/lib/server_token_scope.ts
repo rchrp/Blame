@@ -25,6 +25,10 @@ const allowed: Array<[methods: readonly string[], path: RegExp]> = [
   // (ProviderCredentialsController: a cloud server's only, never a
   // subscription's sign-in).
   [['POST'], /^\/api\/v1\/providers\/credentials\/resolve$/],
+  // and its own preview's state and logs, for its agent's preview tools
+  // (PreviewSessionsController: its story's only).
+  [['GET'], /^\/api\/v1\/preview-sessions(\?.*)?$/],
+  [['GET'], /^\/api\/v1\/preview-sessions\/[^/]+\/logs(\?.*)?$/],
 ]
 
 /** A Cloud Sandbox story's server: its token is `server:cloud-<story>`. */
@@ -38,4 +42,13 @@ export function serverMayUse(method: string, path: string) {
   return allowed.some(
     ([methods, pattern]) => methods.includes(method.toUpperCase()) && pattern.test(path)
   )
+}
+
+/** Whether a server token may read this story's preview: its own story's only. */
+export function serverMayReadStory(
+  token: { abilities: string[]; name?: string | null } | undefined,
+  storyId: string
+) {
+  if (!token?.abilities.includes(serverTokenAbility)) return true
+  return token.name === `server:cloud-${storyId}`
 }

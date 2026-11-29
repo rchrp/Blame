@@ -241,3 +241,113 @@ export class CloudGithub {
     return (parsed.data ?? parsed) as Result;
   }
 }
+
+/**
+ * The agent's view of its Cloud Sandbox's preview: the primary service
+ * where the runner says it is, and its state and logs from the API.
+ */
+export function cloudAgentPreview(
+  config: CloudConfig,
+  options: {
+    endpointsFile?: string;
+    fetch?: typeof fetch;
+    readFile?: (path: string) => Promise<string>;
+    logWindowMs?: number;
+  } = {},
+) {
+  const endpointsFile =
+    options.endpointsFile ?? "/var/lib/blame-agent/preview-endpoints.json";
+  const fetchImplementation = options.fetch ?? fetch;
+  const headers = {
+    Accept: "application/json",
+    Authorization: `Bearer ${config.api.token}`,
+  };
+  const findForUserStory = async (storyId: string) => {
+    const query = new URLSearchParams({
+      userStoryId: storyId,
+      profile: "vercel-compose",
+    });
+    const response = await fetchImplementation(
+      `${config.api.url}/preview-sessions?${query.toString()}`,
+      { headers, signal: AbortSignal.timeout(15_000) },
+    );
+    if (!response.ok) return {};
+    const body = (await response.json()) as {
+      data?: { session?: unknown };
+      session?: unknown;
+    };
+    return { session: (body.data ?? body).session ?? undefined };
+  };
+  return {
+    async url() {
+      const text = await (
+        options.readFile ??
+        ((path) =>
+          import("node:fs/promises").then(({ readFile }) =>
+            readFile(path, "utf8"),
+          ))
+      )(endpointsFile).catch(() => "");
+      if (!text) return undefined;
+      const endpoints = JSON.parse(text) as {
+        primaryRouteId?: string;
+        routes?: Array<{
+          routeId: string;
+          targetHost: string;
+          targetPort: number;
+        }>;
+      };
+      const route =
+        endpoints.routes?.find(
+          ({ routeId }) => routeId === endpoints.primaryRouteId,
+        ) ?? endpoints.routes?.[0];
+      return route
+        ? `http://${route.targetHost}:${route.targetPort}/`
+        : undefined;
+    },
+    findForUserStory,
+    // A few seconds of its log stream: what the agent reads now.
+    async logs(storyId: string) {
+      const { session } = await findForUserStory(storyId);
+      const id = (session as { id?: string } | undefined)?.id;
+      if (!id)
+        return {
+          available: false,
+          reason: "PREVIEW_NOT_STARTED",
+          message: "The cloud sandbox's preview has not started.",
+          services: [],
+        };
+      const lines: string[] = [];
+      try {
+        const response = await fetchImplementation(
+          `${config.api.url}/preview-sessions/${encodeURIComponent(id)}/logs`,
+          {
+            headers: { ...headers, Accept: "text/event-stream" },
+            signal: AbortSignal.timeout(options.logWindowMs ?? 3_000),
+          },
+        );
+        const reader = response.body?.getReader();
+        const decoder = new TextDecoder();
+        let buffered = "";
+        while (reader) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffered += decoder.decode(value, { stream: true });
+          const parts = buffered.split("\n");
+          buffered = parts.pop() ?? "";
+          for (const line of parts)
+            if (line.startsWith("data:")) lines.push(line.slice(5).trim());
+        }
+      } catch {
+        // The window closed: what came is what the agent reads.
+      }
+      const entries = lines.flatMap((line) => {
+        try {
+          return [JSON.parse(line) as unknown];
+        } catch {
+          return [];
+        }
+      });
+      return { available: true, entries };
+    },
+  } satisfies import("./server-agent-preview.ts").CloudAgentPreview;
+}

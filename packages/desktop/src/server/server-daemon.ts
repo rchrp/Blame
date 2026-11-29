@@ -47,6 +47,7 @@ import { startIngress, type ServerIngress } from "./ingress/server-ingress.ts";
 import { runnerForApi, serverIdentity } from "./server-identity.ts";
 import {
   CloudGithub,
+  cloudAgentPreview,
   cloudStoryPath,
   keepSandboxAwake,
   listenForApps,
@@ -149,6 +150,7 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     log: (line) => log.info(line),
     storyRunner: () => runner,
     mirrors,
+    ...(cloud ? { cloudPreview: cloudAgentPreview(cloud) } : {}),
   });
   const host = engine;
   watchAgentWorkspaces(host.activeWorkspaces);

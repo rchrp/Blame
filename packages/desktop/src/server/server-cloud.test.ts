@@ -235,3 +235,67 @@ test("GitHub refused for a cloud sandbox's story says why", async () => {
   );
   await assert.rejects(github.prepare("/tmp", {}), /read-only/);
 });
+
+test("a Cloud Sandbox's agent finds its preview's page here, and its state and logs through the API", async () => {
+  const { cloudAgentPreview } = await import("./server-cloud.ts");
+  const asked: string[] = [];
+  const preview = cloudAgentPreview(
+    {
+      api: { url: "https://api.blame.so/api/v1", token: "server-token" },
+      runner: "cloud:story-1",
+      websocketPort: 1,
+    },
+    {
+      readFile: async () =>
+        JSON.stringify({
+          primaryRouteId: "r2",
+          routes: [
+            { routeId: "r1", targetHost: "172.18.0.3", targetPort: 5432 },
+            { routeId: "r2", targetHost: "172.18.0.2", targetPort: 3000 },
+          ],
+        }),
+      logWindowMs: 500,
+      fetch: (async (url: string) => {
+        asked.push(url.replace("https://api.blame.so/api/v1", ""));
+        if (url.includes("/logs"))
+          return new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(
+                  new TextEncoder().encode(
+                    'data: {"service":"web","line":"ready on 3000"}\n\n',
+                  ),
+                );
+                controller.close();
+              },
+            }),
+          );
+        return new Response(
+          JSON.stringify({ session: { id: "session-1", state: {} } }),
+        );
+      }) as typeof fetch,
+    },
+  );
+  assert.equal(await preview.url(), "http://172.18.0.2:3000/");
+  assert.deepEqual(await preview.findForUserStory("story-1"), {
+    session: { id: "session-1", state: {} },
+  });
+  assert.deepEqual(await preview.logs("story-1"), {
+    available: true,
+    entries: [{ service: "web", line: "ready on 3000" }],
+  });
+  assert.deepEqual(asked, [
+    "/preview-sessions?userStoryId=story-1&profile=vercel-compose",
+    "/preview-sessions?userStoryId=story-1&profile=vercel-compose",
+    "/preview-sessions/session-1/logs",
+  ]);
+  const none = cloudAgentPreview(
+    {
+      api: { url: "https://api.blame.so/api/v1", token: "t" },
+      runner: "cloud:s",
+      websocketPort: 1,
+    },
+    { readFile: async () => "" },
+  );
+  assert.equal(await none.url(), undefined);
+});
