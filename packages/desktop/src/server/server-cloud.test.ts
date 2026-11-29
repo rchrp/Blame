@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BlameServerClient } from "./server-client.ts";
-import { listenForApps, parseCloudConfig } from "./server-cloud.ts";
+import {
+  keepSandboxAwake,
+  listenForApps,
+  parseCloudConfig,
+} from "./server-cloud.ts";
 import { websocketDial } from "./server-dial.ts";
 import { ServerGateway } from "./server-gateway.ts";
 
@@ -88,4 +92,44 @@ test("a cloud configuration names an API, a token and a port", () => {
       websocketPort: 1,
     }),
   );
+});
+
+test("the server keeps its sandbox awake only while a turn runs, with its own token", async () => {
+  const requests: Array<{ url: string; body: string; auth: string | null }> =
+    [];
+  let running = false;
+  const awake = keepSandboxAwake(
+    {
+      api: { url: "https://api.blame.so/api/v1", token: "server-token" },
+      runner: "cloud:story-1",
+      websocketPort: 1,
+    },
+    async () => running,
+    {
+      everyMs: 60_000,
+      fetch: (async (url: string, init: RequestInit) => {
+        requests.push({
+          url,
+          body: String(init.body),
+          auth: new Headers(init.headers).get("Authorization"),
+        });
+        return new Response("{}");
+      }) as typeof fetch,
+    },
+  );
+  try {
+    await awake.tick();
+    assert.deepEqual(requests, []);
+    running = true;
+    await awake.tick();
+    assert.deepEqual(requests, [
+      {
+        url: "https://api.blame.so/api/v1/preview-sessions/keep-awake",
+        body: JSON.stringify({ storyId: "story-1" }),
+        auth: "Bearer server-token",
+      },
+    ]);
+  } finally {
+    awake.stop();
+  }
 });

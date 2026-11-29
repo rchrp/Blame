@@ -42,7 +42,11 @@ import { ServerCallError } from "./server-protocol.ts";
 import { ingressConfig, ingressRefusal } from "./ingress/ingress-config.ts";
 import { startIngress, type ServerIngress } from "./ingress/server-ingress.ts";
 import { runnerForApi, serverIdentity } from "./server-identity.ts";
-import { listenForApps, readCloudConfig } from "./server-cloud.ts";
+import {
+  keepSandboxAwake,
+  listenForApps,
+  readCloudConfig,
+} from "./server-cloud.ts";
 import { ClientApiRelay } from "./client-api-relay.ts";
 import { projectMirrors } from "./project-mirrors.ts";
 
@@ -300,6 +304,15 @@ export async function serve(paths: ServerPaths = serverPaths()) {
         gateway.accept(stream),
       )
     : undefined;
+  const awake = cloud
+    ? keepSandboxAwake(
+        cloud,
+        async () =>
+          ((await host.call("running", undefined as never)) as string[])
+            .length > 0,
+        { log: (line) => log.warn(line) },
+      )
+    : undefined;
   if (cloud) {
     learnRunner(undefined);
     void host
@@ -330,6 +343,7 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   const stop = once(async () => {
     await shutdown(server, gateway, host, paths, log);
     await ingress?.close();
+    awake?.stop();
     await apps?.close();
     await localApi.close();
     await clientApi.close();

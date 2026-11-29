@@ -87,3 +87,46 @@ export async function listenForApps(
       }),
   };
 }
+
+/**
+ * Keeps the story's sandbox awake while its agent works: every few minutes
+ * a turn runs, the server tells the API with its token. The sandbox sleeps
+ * once its turns end (the API's idle lease).
+ */
+export function keepSandboxAwake(
+  config: CloudConfig,
+  turnRunning: () => Promise<boolean>,
+  options: {
+    everyMs?: number;
+    fetch?: typeof fetch;
+    log?: (line: string) => void;
+  } = {},
+) {
+  const storyId = config.runner.slice("cloud:".length);
+  const tick = async () => {
+    if (!(await turnRunning().catch(() => false))) return;
+    const response = await (options.fetch ?? fetch)(
+      `${config.api.url}/preview-sessions/keep-awake`,
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${config.api.token}`,
+        },
+        body: JSON.stringify({ storyId }),
+        signal: AbortSignal.timeout(15_000),
+      },
+    ).catch((error: unknown) => {
+      options.log?.(`could not keep the sandbox awake: ${String(error)}`);
+      return undefined;
+    });
+    if (response && !response.ok)
+      options.log?.(
+        `could not keep the sandbox awake: HTTP ${response.status}`,
+      );
+  };
+  const timer = setInterval(() => void tick(), options.everyMs ?? 5 * 60_000);
+  timer.unref();
+  return { tick, stop: () => clearInterval(timer) };
+}
