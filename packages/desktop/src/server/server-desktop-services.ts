@@ -2,9 +2,11 @@
 // (`DesktopServices` in @blame/agent-runtime), on a Blame server. What works
 // on files, Git, worktrees, previews and the runtime VM runs here, so an
 // agent goes on with no app attached. What only a screen has (a browser,
-// the keychain, the GitHub token the app keeps) is asked of the latest
-// attached app; with none, each says what it can: no GitHub tools, no
-// device keys but the ones already used, a tool that needs the app fails.
+// the GitHub token the app keeps) is asked of the latest attached app; with
+// none, each says what it can: no GitHub tools, a tool that needs the app
+// fails. Keys "on this device" are asked of an app on this computer; an app
+// on another one never gives them (engine-host-ipc.ts), and the server keeps
+// its own, sealed in its data folder: keys entered for it, which stay here.
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -23,6 +25,7 @@ import {
   vmEngineTarget,
 } from "../main/engine/vm-engine.ts";
 import { readGitIdentity } from "../main/git-identity.ts";
+import type { DeviceCredentialStore } from "../main/device-credentials/device-credential-store.ts";
 import { agentPreviewEnvironment } from "../main/preview-environment/agent-environment.ts";
 import { hostGitCommand } from "../main/host-git.ts";
 import { requestDevelopmentServing } from "../main/preview-runtime/local/local-preview-serving.ts";
@@ -77,6 +80,8 @@ export type ServerDesktopOptions = {
   agentPreview: ServerAgentPreview;
   /** packages/desktop, where the Linux engine binaries for the VM are found. */
   applicationPath: string;
+  /** The keys kept on this server, used when no app on its computer gives one. */
+  deviceKeys: DeviceCredentialStore;
 };
 
 /** The services, as `desktopServices` of the engine host takes them. */
@@ -84,20 +89,24 @@ export function serverDesktopRequest(
   options: ServerDesktopOptions,
 ): DesktopRequest {
   const served = serverServices(options);
-  const deviceKeys = new Map<string, unknown>();
+  // Keys an app on this computer gave: usable while it is away.
+  const given = new Map<string, unknown>();
   return async (method, input, signal) => {
     const here = served[method] as
       ((input: unknown, signal?: AbortSignal) => Promise<unknown>) | undefined;
     if (here) return here(input, signal);
     try {
       const answer = await options.ask(`desktop.${method}`, input, signal);
-      // A key the app gave stays usable while it is away.
-      if (method === "deviceCredentialResolve")
-        deviceKeys.set(deviceKeyId(input), answer);
+      if (method === "deviceCredentialResolve" && answer)
+        given.set(deviceKeyId(input), answer);
       return answer;
     } catch (error) {
       if (!appAway(error)) throw error;
-      return withoutApp(method, input, deviceKeys, error);
+      return withoutApp(method, input, {
+        given,
+        own: options.deviceKeys,
+        error,
+      });
     }
   };
 }
@@ -242,27 +251,43 @@ function serverServices({
 }
 
 /** What a service the app serves answers when no app is attached. */
-function withoutApp(
+async function withoutApp(
   method: EngineDesktopMethod,
   input: unknown,
-  deviceKeys: Map<string, unknown>,
-  error: unknown,
+  keys: {
+    given: Map<string, unknown>;
+    own: DeviceCredentialStore;
+    error: unknown;
+  },
 ) {
+  const { given, own, error } = keys;
   switch (method) {
     case "githubMcpTools":
     case "previewDevtoolsTools":
-    case "deviceCredentialList":
       return [];
     case "previewScreenshotKnown":
     case "prepareComponentPreview":
       return false;
     case "previewSurfaceInfo":
       return undefined;
+    // The server's own keys, and those an app on this computer gave.
     case "deviceCredentialStatus":
-      return { available: deviceKeys.size > 0 };
+      return { available: given.size > 0 || (await own.available()) };
+    case "deviceCredentialList":
+      return own.list();
     case "deviceCredentialResolve":
-      return deviceKeys.get(deviceKeyId(input)) ?? null;
-    // No token reaches the commands of a story while the app is away.
+      return (
+        given.get(deviceKeyId(input)) ??
+        (await own.resolve(input as { providerId: string; label?: string })) ??
+        null
+      );
+    case "deviceCredentialSave":
+      return own.save(input as Parameters<DeviceCredentialStore["save"]>[0]);
+    case "deviceCredentialRemove":
+      await own.remove((input as { id: string }).id);
+      return null;
+    // No token of the app reaches the commands of a story: they use the
+    // server's own Git and gh sign-in.
     case "commandCredentials":
       return { githubToken: "" };
     default:
