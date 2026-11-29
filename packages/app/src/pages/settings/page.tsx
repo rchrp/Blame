@@ -5,6 +5,7 @@ import {
   LogOutIcon,
   MonitorDownIcon,
   ServerCogIcon,
+  ServerIcon,
   PlugZapIcon,
   RefreshCwIcon,
   Settings2Icon,
@@ -61,6 +62,7 @@ import { PreviewSetupPolicyRow } from "./preview-setup-policy-row"
 import { StoryPreviewAutoStartRow } from "./story-preview-auto-start-row"
 import { SpeechOwnKeyGroup } from "./speech-own-key-group"
 import { MicrophoneInputRow } from "./microphone-input-row"
+import { ServersSettingsPanel } from "./servers-panel"
 import {
   clearRequestedSettingsSection,
   requestedSettingsSection,
@@ -113,6 +115,12 @@ const settingsSections: SettingsSection[] = [
     icon: MonitorDownIcon,
     id: "desktop",
     title: "Desktop",
+  },
+  {
+    description: "Your own Linux servers, where stories run over SSH.",
+    icon: ServerIcon,
+    id: "servers",
+    title: "Servers",
   },
   {
     description: "Your Blame account and session.",
@@ -269,6 +277,7 @@ function SettingsSectionContent({ section }: { section: SettingsSectionId }) {
   if (section === "mcp") return <McpSettingsPanel />
   if (section === "desktop") return <DesktopSettingsPanel />
   if (section === "account") return <AccountSettingsPanel />
+  if (section === "servers") return <ServersSettingsPanel />
   return (
     <ModelProviderScope>
       <AiSettingsPanel />

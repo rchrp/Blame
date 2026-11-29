@@ -46,6 +46,7 @@ import {
   useStoryServers,
 } from "@/lib/story-servers"
 import type { StoryServerView } from "@/context/platform-story-servers"
+import { StoryServerDialog } from "@/components/servers/story-server-dialog"
 import { cn } from "@/lib/utils"
 
 type RuntimeOption = {
@@ -149,6 +150,7 @@ export const RuntimeProfileSelector = React.memo(
     const cloudFallback =
       !value && savedDefault === "vercel-compose" && current !== savedDefault
     const [open, setOpen] = React.useState(false)
+    const [addingServer, setAddingServer] = React.useState(false)
     const cloudAvailable = Boolean(
       platform.previewRuntime && auth.status === "authenticated"
     )
@@ -278,10 +280,18 @@ export const RuntimeProfileSelector = React.memo(
               current={currentRunner}
               servers={servers}
               usable={serversUsable}
+              onAdd={() => {
+                setOpen(false)
+                setAddingServer(true)
+              }}
               onSelect={selectServer}
             />
           )}
         </PopoverContent>
+        <StoryServerDialog
+          open={addingServer}
+          onOpenChange={setAddingServer}
+        />
       </Popover>
     )
   }
@@ -343,32 +353,18 @@ function RuntimeProfileOption({
 function StoryServerOptions({
   client,
   current,
+  onAdd,
   onSelect,
   servers,
   usable,
 }: {
   client: NonNullable<ReturnType<typeof usePlatform>["storyServers"]>
   current: string | null
+  onAdd(): void
   onSelect(server: StoryServerView): void
   servers: StoryServerView[]
   usable: boolean
 }) {
-  const [adding, setAdding] = React.useState(false)
-  const [host, setHost] = React.useState("")
-  const [error, setError] = React.useState<string>()
-
-  const add = async (event: React.FormEvent) => {
-    event.preventDefault()
-    setError(undefined)
-    try {
-      await client.add({ host })
-      setHost("")
-      setAdding(false)
-    } catch (failure) {
-      setError(errorText(failure))
-    }
-  }
-
   return (
     <div className="mt-1 space-y-0.5 border-t border-border/60 pt-1">
       {servers.map((server) => {
@@ -418,44 +414,21 @@ function StoryServerOptions({
           </div>
         )
       })}
-      {adding ? (
-        <form className="space-y-1.5 px-2 py-2" onSubmit={add}>
-          <label className="block text-xs text-muted-foreground" htmlFor="story-server-host">
-            The server as your SSH config names it. Blame must be installed there.
-          </label>
-          <div className="flex gap-1.5">
-            <input
-              autoFocus
-              id="story-server-host"
-              className="h-8 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/40"
-              placeholder="my-vps or me@my-vps"
-              spellCheck={false}
-              value={host}
-              onChange={(event) => setHost(event.target.value)}
-            />
-            <Button disabled={!host.trim()} size="sm" type="submit">
-              Add
-            </Button>
-          </div>
-          {error && <p className="text-xs text-destructive">{error}</p>}
-        </form>
-      ) : (
-        <button
-          type="button"
-          className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
-          onClick={() => setAdding(true)}
-        >
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-foreground/10">
-            <PlusIcon className="size-4" />
+      <button
+        type="button"
+        className="flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
+        onClick={onAdd}
+      >
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-lg ring-1 ring-foreground/10">
+          <PlusIcon className="size-4" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">Add a server (SSH)</span>
+          <span className="block text-xs">
+            Run a story on your own Linux server.
           </span>
-          <span className="min-w-0 flex-1">
-            <span className="block font-medium">Add a server (SSH)</span>
-            <span className="block text-xs">
-              Run a story on your own Linux server.
-            </span>
-          </span>
-        </button>
-      )}
+        </span>
+      </button>
     </div>
   )
 }
@@ -468,11 +441,6 @@ function serverNote(server: StoryServerView, usable: boolean) {
   return "Runs the whole story there. It keeps going while this computer sleeps."
 }
 
-function errorText(error: unknown) {
-  const message = error instanceof Error ? error.message : String(error)
-  // What Electron adds to an error thrown in the main process.
-  return message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "")
-}
 
 const cloudFallbackNote =
   "Your default is Cloud Preview, which needs Blame Cloud, so stories run in a Local Container until then."
