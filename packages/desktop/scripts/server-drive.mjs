@@ -448,6 +448,8 @@ async function driveStoryOnServer(options) {
   const data = "~/.local/share/blame-server";
   await remote(`systemctl --user stop blame-server && rm -rf ${data}/api ${data}/engine ${data}/projects ${data}/device-credentials ${data}/*.json && systemctl --user start blame-server`);
   await remote("rm -rf ~/blame-drive && mkdir -p ~/blame-drive && cat > ~/blame-drive/model.mjs", remoteModel);
+  // An older Blame server there: the app updates it, as for a server added long ago.
+  await remote("printf 'dev-older\\n' > ~/.local/lib/blame-server/current/version");
   const model = spawn("ssh", [...sshArgs, "exec node ~/blame-drive/model.mjs"], { stdio: ["pipe", "pipe", "pipe"] });
   const modelEvents = [];
   let modelPort;
@@ -473,11 +475,6 @@ async function driveStoryOnServer(options) {
     const server = await probe.request("server.status");
     check("the Blame server answers through SSH and names itself", /^[a-z0-9]{12}$/.test(server.id ?? ""), `${server.version}, ${server.id}`);
     const runnerId = `server:${server.id}`;
-    // The key the server's agent uses: its own, kept on the server.
-    await probe.request("engine.call", {
-      method: "saveCredential",
-      input: { storage: "device", providerId: "anthropic", label: "default", apiKey: "sk-ant-mock", baseUrl: `http://127.0.0.1:${modelPort}` },
-    });
     // The app keeps its data in a folder of its name inside the profile.
     const userData = join(scratch, "profile", "dev.blame.desktop.development");
     await mkdir(userData, { recursive: true });
@@ -492,6 +489,18 @@ async function driveStoryOnServer(options) {
       return servers.some((item) => item.state === "connected" && item.runnerId === runnerId);
     }, 60_000, "the app to connect to the server").catch(() => undefined);
     check("the app lists the server, connected, by the name it gave itself", servers.some((item) => item.state === "connected" && item.runnerId === runnerId), JSON.stringify(servers));
+    // Set up from the app, as its "Add a server" window does: checked, the Blame server of
+    // this checkout installed (or kept), and the model key its agents use, entered here.
+    const checked = await cdp.evaluate(`window.blame.storyServers.check(${JSON.stringify(target.host)})`).catch((error) => ({ error: String(error) }));
+    check("the app checks the server over SSH", Array.isArray(checked?.problems) && !checked.problems.length && Boolean(checked.installed), JSON.stringify(checked));
+    const installed = await cdp.evaluate(`window.blame.storyServers.install(${JSON.stringify(target.host)})`).catch((error) => ({ error: String(error) }));
+    check("the app installs the Blame server of this checkout there", Boolean(installed?.version) && !installed.error, JSON.stringify(installed).slice(0, 300));
+    await until(async () => (await cdp.evaluate("window.blame.storyServers.list()")).some((item) => item.state === "connected" && item.version === installed?.version), 90_000, "the app to reach the new version").catch(() => undefined);
+    const keys = await cdp
+      .evaluate(`window.blame.storyServers.saveKey({ host: ${JSON.stringify(target.host)}, providerId: "anthropic", apiKey: "sk-ant-mock", baseUrl: "http://127.0.0.1:${modelPort}" })`)
+      .catch((error) => ({ error: String(error) }));
+    const keyFile = await remote(`cat ${data}/device-credentials/credentials.json 2>/dev/null || true`);
+    check("a model key entered here is kept by the server, sealed", Array.isArray(keys) && keys.some((key) => key.providerId === "anthropic") && keyFile.includes("anthropic") && !keyFile.includes("sk-ant-mock"), JSON.stringify(keys));
 
     const projects = ((await api(cdp, "/projects")) ?? []).map((item) => item.transformerData?.[0] ?? item);
     const projectId = projects.find((item) => item.name === "project")?.id;
@@ -511,7 +520,7 @@ async function driveStoryOnServer(options) {
       thereStory = await storyOf(cdp, { ...there, projectId });
       return Boolean(hereStory?.engineSessionId && thereStory?.status === "in-progress" && thereStory.agentStatus === "Running" && thereStory.engineSessionId);
     }, 120_000, "both stories to start").catch(() => undefined);
-    check("the server's story starts there, in a worktree of its own", thereStory?.status === "in-progress" && thereStory?.workspaceMode === "local-container" && String(thereStory?.worktree ?? "").includes("/.local/share/blame/runtime/worktrees/"), JSON.stringify({ status: thereStory?.status, mode: thereStory?.workspaceMode, worktree: thereStory?.worktree, error: thereStory?.agentLastError }));
+    check("the server's story starts there, in a worktree of its own", thereStory?.status === "in-progress" && thereStory?.workspaceMode === "local-container" && String(thereStory?.worktree ?? "").includes("/.local/share/blame/runtime/worktrees/"), JSON.stringify({ status: thereStory?.status, mode: thereStory?.workspaceMode, worktree: thereStory?.worktree, error: thereStory?.agentLastError, servers: thereStory?.status === "in-progress" ? undefined : await cdp.evaluate("window.blame.storyServers.list()") }));
     const variables = await remote(`cat ${data}/preview-variables.json 2>/dev/null || true`);
     check("the project's preview variables reached the server, sealed", variables.includes("SHOP_NAME") && !variables.includes(secret) && !(await remote(`grep -rl ${secret} ${data} 2>/dev/null || true`)));
     const copied = thereStory?.worktree ? await remote(`git -C ${thereStory.worktree} log --format=%s -1 && git -C ${thereStory.worktree} config user.email`).catch((error) => String(error)) : "";
@@ -546,8 +555,21 @@ async function driveStoryOnServer(options) {
     check("its conversation reached this computer's API", JSON.stringify(records).includes(finalReply), JSON.stringify(records).slice(0, 120));
     const files = await cdp.evaluate(`window.blame.workspace.listDirectory({ root: ${JSON.stringify(thereStory?.worktree ?? "")} })`).catch((error) => String(error));
     check("the app lists the story's files on the server", JSON.stringify(files).includes("package.json"), JSON.stringify(files).slice(0, 120));
-    const terminal = await cdp.evaluate(`window.blame.terminal.start({ cwd: ${JSON.stringify(thereStory?.worktree ?? "")} }).then(() => "started", (error) => String(error))`);
-    check("a terminal in the server's story is refused here", terminal.includes("runs on"), terminal);
+    // Its terminal is on the server, through SSH, in its worktree.
+    const terminal = await cdp.evaluate(`(async () => {
+      const worktree = ${JSON.stringify(thereStory?.worktree ?? "")};
+      const { id } = await window.blame.terminal.start({ cwd: worktree });
+      let text = "";
+      const off = window.blame.terminal.onEvent(id, (event) => { text += event.data ?? ""; });
+      await new Promise((done) => setTimeout(done, 1500));
+      await window.blame.terminal.write({ id, data: "pwd\\r" });
+      for (let attempt = 0; attempt < 60 && !text.includes(worktree); attempt += 1)
+        await new Promise((done) => setTimeout(done, 250));
+      off();
+      await window.blame.terminal.stop(id);
+      return text;
+    })()`).catch((error) => String(error));
+    check("the server story's terminal opens there, in its worktree", terminal.includes(thereStory?.worktree ?? "\0"), JSON.stringify(terminal.slice(-200)));
 
     // The agent's work on the server, as its edit would leave it: reviewed and merged here.
     const serverWorktree = thereStory.worktree;
@@ -584,6 +606,17 @@ async function driveStoryOnServer(options) {
     const trigger = await cdp.evaluate(`document.querySelector('[aria-label^="Preview runtime"]')?.getAttribute("aria-label")`);
     check("picking the server makes it the story's runtime", String(trigger).includes(`${target.host} (SSH)`), trigger);
     await cdp.shot(options.out, "story-on-04-server-picked");
+    // The "Add a server" window, from the same menu: it checks a host over SSH.
+    await cdp.evaluate(`document.querySelector('[aria-label^="Preview runtime"]')?.click()`);
+    await delay(600);
+    await cdp.evaluate(`[...document.querySelectorAll("button")].find((button) => button.innerText.includes("Add a server (SSH)"))?.click()`);
+    await until(() => cdp.evaluate(`Boolean(document.querySelector("#story-server-host"))`), 10_000, "the Add a server window").catch(() => undefined);
+    await cdp.evaluate(`document.querySelector("#story-server-host")?.focus()`);
+    await cdp.send("Input.insertText", { text: target.host });
+    await cdp.evaluate(`[...document.querySelectorAll("button")].find((button) => button.innerText.trim() === "Check")?.click()`);
+    await until(() => cdp.evaluate(`document.body.innerText.includes("is installed")`), 60_000, "the server's check in the window").catch(() => undefined);
+    check("the Add a server window checks a host over SSH", await cdp.evaluate(`document.body.innerText.includes("Node.js 24, git and systemd are there")`));
+    await cdp.shot(options.out, "story-on-05-add-server");
   } catch (error) {
     console.error(app?.output().slice(-6000));
     console.error(error);
