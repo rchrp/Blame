@@ -17,7 +17,10 @@ import { basename, join } from "node:path";
 import {
   checkServer,
   installServer,
+  setupScript,
+  setupServer,
   type InstallTarget,
+  type ServerCheck,
 } from "../../server/server-install.ts";
 import { releasesRepository } from "../desktop-update-channel.ts";
 import type { StoryServers } from "./story-servers.ts";
@@ -137,28 +140,36 @@ export function registerStoryServerSetupIpc(options: {
     if (!found) throw new Error("Blame servers are not available here.");
     return found;
   };
+  const progress = (sender: WebContents, host: string) => (text: string) => {
+    if (!sender.isDestroyed())
+      sender.send("story-servers:install-progress", { host, text });
+  };
+  const summary = (check: ServerCheck) => ({
+    arch: check.arch ?? null,
+    problems: check.problems,
+    notes: check.notes,
+    installed: check.installed ?? null,
+    docker: Boolean(check.facts.docker && check.facts.compose),
+    available: app.isPackaged ? app.getVersion() : "development",
+    fixes: check.fixes,
+    canFix: check.canFix,
+    script: setupScript(check),
+  });
   ipcMain.handle("story-servers:check", async (event, value: unknown) => {
     guard(event.sender);
-    const check = await checkServer(target(value));
-    return {
-      arch: check.arch ?? null,
-      problems: check.problems,
-      notes: check.notes,
-      installed: check.installed ?? null,
-      docker: Boolean(check.facts.docker && check.facts.compose),
-      available: app.isPackaged ? app.getVersion() : "development",
-    };
+    return summary(await checkServer(target(value)));
+  });
+  ipcMain.handle("story-servers:setup", async (event, value: unknown) => {
+    guard(event.sender);
+    const at = target(value);
+    return summary(
+      await setupServer(at, { progress: progress(event.sender, at.host) }),
+    );
   });
   ipcMain.handle("story-servers:install", async (event, value: unknown) => {
     guard(event.sender);
     const at = target(value);
-    const say = (text: string) => {
-      if (!event.sender.isDestroyed())
-        event.sender.send("story-servers:install-progress", {
-          host: at.host,
-          text,
-        });
-    };
+    const say = progress(event.sender, at.host);
     const check = await checkServer(at);
     if (check.problems.length || !check.arch)
       throw new Error(

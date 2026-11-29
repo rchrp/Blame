@@ -623,6 +623,7 @@ const api: BlameDesktopApi = {
     add: (input) => ipcRenderer.invoke("story-servers:add", input),
     remove: (host) => ipcRenderer.invoke("story-servers:remove", host),
     check: (host) => ipcRenderer.invoke("story-servers:check", { host }),
+    setup: (host) => ipcRenderer.invoke("story-servers:setup", { host }),
     install: (host) => ipcRenderer.invoke("story-servers:install", { host }),
     onInstallProgress: (callback) => {
       const handler = (

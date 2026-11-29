@@ -30,6 +30,11 @@ export type StoryServerCheck = {
   installed: string | null
   available: string
   docker: boolean
+  // What can be set up there, the commands of each, and whether the app
+  // can run them (sudo with no password); `script` is all of them.
+  fixes: Array<{ id: string; label: string; command: string }>
+  canFix: boolean
+  script: string
 }
 
 // A model key a server keeps for its agents (never its value).
@@ -46,6 +51,8 @@ export type StoryServersClient = {
   add(input: { host: string; name?: string }): Promise<StoryServerView[]>
   remove(host: string): Promise<StoryServerView[]>
   check(host: string): Promise<StoryServerCheck>
+  // Sets up what the server lacks, with sudo there, and checks it again.
+  setup(host: string): Promise<StoryServerCheck>
   // Installs or updates the Blame server of this app's version there.
   install(host: string): Promise<{ version: string; notes: string[] }>
   onInstallProgress(

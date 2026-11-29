@@ -161,7 +161,16 @@ here="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 export BLAME_ENGINE_BIN="\${BLAME_ENGINE_BIN:-$here/engine/blame-engine}"
 export BLAME_HARNESS_BIN="\${BLAME_HARNESS_BIN:-$here/engine/blame-harness}"
 export BLAME_SERVER_VERSION="$(cat "$here/version")"
-exec node "$here/lib/blame-server.mjs" "$@"
+# The Node.js the installer found (a version manager's too: neither SSH's
+# commands nor systemd see nvm), else the PATH's.
+node_bin="$(cat "$here/../../node" 2>/dev/null)"
+[ -x "$node_bin" ] || node_bin="$(command -v node)"
+if [ -z "$node_bin" ]; then
+  echo "blame-server: Node.js 24 or later is needed" >&2
+  exit 1
+fi
+export PATH="$(dirname "$node_bin"):$PATH"
+exec "$node_bin" "$here/lib/blame-server.mjs" "$@"
 `,
   );
   await chmod(join(root, "bin", "blame-server"), 0o755);
