@@ -272,50 +272,8 @@ export class StoryServers {
     return this.servers.get(host)?.entry.sshConfig;
   }
 
-  /** The model keys a server keeps for its agents (no secret in them). */
-  async keys(host: string) {
-    const answer = (await this.connected(host).call("providers", {})) as {
-      credentials?: Array<{
-        id: string;
-        providerId: string;
-        label: string;
-        baseUrl: string | null;
-        storage?: string;
-      }>;
-    };
-    return (answer.credentials ?? [])
-      .filter((credential) => credential.storage === "device")
-      .map(({ id, providerId, label, baseUrl }) => ({
-        id,
-        providerId,
-        label,
-        baseUrl,
-      }));
-  }
-
-  /** A model key entered here for a server: it is kept there, sealed, never here. */
-  async saveKey(
-    host: string,
-    input: {
-      providerId: string;
-      apiKey: string;
-      label?: string;
-      baseUrl?: string;
-    },
-  ) {
-    await this.connected(host).call("saveCredential", {
-      ...input,
-      storage: "device",
-    });
-    return this.keys(host);
-  }
-
-  async removeKey(host: string, id: string) {
-    await this.connected(host).call("deleteCredential", { id });
-    return this.keys(host);
-  }
-
-  private connected(host: string) {
+  /** A server added here, connected; throws with why when it is not. */
+  connected(host: string) {
     const server = this.servers.get(host);
     if (!server) throw new Error(`${host} is not one of your servers.`);
     if (server.state !== "connected")
