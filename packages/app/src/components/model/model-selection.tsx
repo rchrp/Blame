@@ -97,8 +97,27 @@ export type ModelSelectionScope = {
 type ModelSelectionOptions = {
   role?: ModelPreferenceRole
   scope?: ModelSelectionScope
+  /** Providers this choice cannot use, each with why: offered greyed. */
+  unavailable?: ReadonlyMap<string, string>
   warnOnModelChange?: boolean
 }
+
+/**
+ * What a story on a Blame server cannot use yet: a subscription signs in on
+ * this computer, and only API keys go to a server.
+ */
+export const serverUnavailableProviders: ReadonlyMap<string, string> = new Map(
+  [
+    [
+      "claude-code",
+      "The Claude Code bridge runs on this computer only: a story on a server needs an API key.",
+    ],
+    [
+      "chatgpt",
+      "A ChatGPT subscription is used from this computer only: a story on a server needs an API key.",
+    ],
+  ]
+)
 
 export function useModelSelection(options: ModelSelectionOptions = {}) {
   const providerState = useProviderState()
@@ -177,11 +196,20 @@ export function useModelSelection(options: ModelSelectionOptions = {}) {
     () => models.filter((model) => modelVisible(state, model)),
     [models, state]
   )
+  // What can be picked; the current model stays shown, with why, if not.
+  const unavailable = options.unavailable
+  const pickableModels = React.useMemo(
+    () =>
+      unavailable?.size
+        ? visibleModels.filter((model) => !unavailable.has(model.provider.id))
+        : visibleModels,
+    [unavailable, visibleModels]
+  )
   const currentModel =
     (scope
       ? modelForPreference(visibleModels, preference)?.model
       : findModel(visibleModels, preferenceModelKey(preference))) ??
-    getDefaultModel(visibleModels, providerState.providers)
+    getDefaultModel(pickableModels, providerState.providers)
   const currentVariant = getCurrentVariant(
     currentModel,
     preference?.reasoningEffort
@@ -202,14 +230,14 @@ export function useModelSelection(options: ModelSelectionOptions = {}) {
     currentVariant,
     directory: providerState.directory,
     emptyMessage: getEmptyMessage(providerState),
-    providerGroups: groupModels(visibleModels),
+    providerGroups: groupModels(pickableModels),
     providerFilter: state.providerFilter ?? allProvidersValue,
     setProviderFilter: (providerID: string) =>
       setModelState(providerState.directory, setState, {
         ...readModelState(providerState.directory),
         providerFilter: providerID,
       }),
-    models: visibleModels,
+    models: pickableModels,
     recommendations: providerState.providers?.recommendations,
     refreshProviders: providerState.refresh,
     refreshCatalog: providerState.refreshCatalog,
@@ -251,7 +279,8 @@ export function useModelSelection(options: ModelSelectionOptions = {}) {
       }
     },
     recommendedModels: (providerID: string) =>
-      recommendedModels(providerState.providers, visibleModels, providerID),
+      recommendedModels(providerState.providers, pickableModels, providerID),
+    unavailableReason: (providerID: string) => unavailable?.get(providerID),
     modelVisible: (model: SelectableModel) => modelVisible(state, model),
     providerVisible: (providerID: string) =>
       models

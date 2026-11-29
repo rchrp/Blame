@@ -5,6 +5,7 @@ import {
   InfoIcon,
   PlusIcon,
   SlidersHorizontalIcon,
+  TriangleAlertIcon,
 } from "lucide-react"
 import * as React from "react"
 import type {
@@ -63,6 +64,7 @@ import {
   openAICompatibleProviderID,
   type RecommendedSelectableModel,
   type SelectableModel,
+  serverUnavailableProviders,
   useModelSelection,
 } from "./model-selection"
 const providerIconSprite = new URL(
@@ -83,6 +85,7 @@ type ModelDialog =
 export function ModelSelector({
   appearance = "segmented",
   modelTriggerClassName,
+  onServer = false,
   role,
   scope,
   ultra,
@@ -90,13 +93,20 @@ export function ModelSelector({
 }: {
   appearance?: "segmented" | "composer"
   modelTriggerClassName?: string
+  /** For a story on a Blame server: no subscription, only API keys. */
+  onServer?: boolean
   role?: ModelPreferenceRole
   scope?: ModelSelectionScope
   /** Ultra mode of the composer's next message, in the reasoning menu. */
   ultra?: UltraControl
   warnOnModelChange?: boolean
 }) {
-  const selection = useModelSelection({ role, scope, warnOnModelChange })
+  const selection = useModelSelection({
+    role,
+    scope,
+    unavailable: onServer ? serverUnavailableProviders : undefined,
+    warnOnModelChange,
+  })
   const [dialog, setDialog] = React.useState<ModelDialog>()
 
   return (
@@ -218,6 +228,10 @@ function ModelPickerTrigger({
   plain: boolean
   selection: ModelSelection
 }) {
+  // A model this story cannot use (a subscription, for a story on a server).
+  const unavailable =
+    selection.currentModel &&
+    selection.unavailableReason(selection.currentModel.provider.id)
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -234,12 +248,20 @@ function ModelPickerTrigger({
             disabled={!selection.serverReady || selection.loading}
             onWheel={onWheel}
           >
+            {unavailable ? (
+              <TriangleAlertIcon
+                aria-label="Not available here"
+                className="size-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+              />
+            ) : null}
             <ModelSummary model={selection.currentModel} plain={plain} />
             {!plain && <PickerChevron open={open} />}
           </Button>
         </PopoverTrigger>
       </TooltipTrigger>
-      <TooltipContent side="left">Choose model</TooltipContent>
+      <TooltipContent className={unavailable ? "max-w-64" : undefined} side="left">
+        {unavailable || "Choose model"}
+      </TooltipContent>
     </Tooltip>
   )
 }
@@ -421,6 +443,8 @@ type ProviderChoice = {
   account?: ProviderCredentialSummary
   label: string
   provider?: Provider
+  /** Why it cannot be picked here, if so. */
+  unavailable?: string
   value: string
 }
 
@@ -487,12 +511,21 @@ function ProviderChoiceItem({
 }) {
   return (
     <button
-      className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-foreground/10"
+      className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-sm transition-colors hover:bg-foreground/10 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+      disabled={Boolean(choice.unavailable)}
+      title={choice.unavailable}
       type="button"
       onClick={() => onSelect(choice)}
     >
       {choice.provider ? <ProviderMark provider={choice.provider} /> : null}
-      <span className="min-w-0 flex-1 truncate">{choice.label}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate">{choice.label}</span>
+        {choice.unavailable ? (
+          <span className="block truncate text-xs text-muted-foreground">
+            Not on a server
+          </span>
+        ) : null}
+      </span>
       {selected ? <CheckIcon className="size-4 shrink-0 text-primary" /> : null}
     </button>
   )
@@ -505,7 +538,10 @@ function providerChoices(selection: ModelSelection) {
       providerAccountChoices(
         provider,
         selection.accountsForProvider(provider.id)
-      )
+      ).map((choice) => ({
+        ...choice,
+        unavailable: selection.unavailableReason(provider.id),
+      }))
     ),
   ] satisfies ProviderChoice[]
 }

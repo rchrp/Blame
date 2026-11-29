@@ -216,7 +216,11 @@ export const UserStoryContent = React.memo(function UserStoryContent({
               </SelectorGroup>
             ) : undefined
           }
-          toolbarEnd={editable ? <MarkdownEditorModelSelector /> : undefined}
+          toolbarEnd={
+            editable ? (
+              <MarkdownEditorModelSelector onServer={Boolean(runner)} />
+            ) : undefined
+          }
           placeholder="Describe the user story, expected behavior, and acceptance criteria."
           minHeight="min-h-80"
           maxHeight="max-h-180"
@@ -410,6 +414,7 @@ const StoryCommentModelSelector = React.memo(
     return (
       <ModelSelector
         appearance="composer"
+        onServer={Boolean(userStory.runnerId)}
         role="agent"
         scope={scope}
         ultra={{ checked: ultra, onCheckedChange: setUltra }}
@@ -540,8 +545,8 @@ const StoryBranchSelector = React.memo(function StoryBranchSelector({
   )
 })
 const MarkdownEditorModelSelector = React.memo(
-  function ModelSelectorBoundary() {
-    return <ModelSelector appearance="composer" />
+  function ModelSelectorBoundary({ onServer }: { onServer: boolean }) {
+    return <ModelSelector appearance="composer" onServer={onServer} />
   }
 )
 
