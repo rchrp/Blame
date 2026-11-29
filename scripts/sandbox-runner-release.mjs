@@ -34,6 +34,9 @@ if (!/^\d+\.\d+\.\d+$/.test(runnerVersion)) {
     "Sandbox runner package version must use semantic versioning",
   );
 }
+// The Blame server package is staged in the sandbox runner image's context.
+export const agentServerArchive =
+  "packages/sandbox-runner/dist/blame-server-linux-x64.tar.gz";
 
 if (action === "sign") {
   // Signs an already published digest again, e.g. after an expired Sigstore
@@ -101,12 +104,7 @@ async function sign(immutableImage, publishedDigest) {
   console.log(immutableImage);
 }
 
-// The agent of Cloud Sandbox stories: the Blame server of this checkout,
-// with its Linux x64 engine (the release workflow's, through
-// BLAME_ENGINE_BINARIES_DIR, else built here), in the image's context.
-export const agentServerArchive =
-  "packages/sandbox-runner/dist/blame-server-linux-x64.tar.gz";
-
+// Build with the workflow's Linux x64 engine when available.
 async function packageAgentServer() {
   await command("pnpm", [
     "exec",
