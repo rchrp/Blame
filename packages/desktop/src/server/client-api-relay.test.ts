@@ -32,3 +32,23 @@ test("the app's API is reached at one port of the server, wherever the app forwa
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("a server runs the stories that name it while it works for an app's API, none of them for its own", async () => {
+  const { runnerForApi } = await import("./server-identity.ts");
+  const relay = (url: string) => url === "http://127.0.0.1:4100/api/v1";
+  // This computer's API through the relay, or the account's: the server's stories.
+  assert.equal(
+    runnerForApi("abc", "http://127.0.0.1:4100/api/v1", relay),
+    "server:abc",
+  );
+  assert.equal(
+    runnerForApi("abc", "https://api.blame.so/api/v1", relay),
+    "server:abc",
+  );
+  // Its own API (the whole app on it), or none: the stories with no machine.
+  assert.equal(
+    runnerForApi("abc", "http://127.0.0.1:4200/api/v1", relay),
+    undefined,
+  );
+  assert.equal(runnerForApi("abc", undefined, relay), undefined);
+});

@@ -92,7 +92,7 @@ test("a server's story leaves with its work, and joins the project here", async 
     };
     const here: GitHere = {
       projectPath: (projectId) => (projectId === "p1" ? project : undefined),
-      localApi: async () => ({
+      api: () => ({
         url: `http://127.0.0.1:${(api.address() as AddressInfo).port}/api/v1`,
         token: "t",
       }),

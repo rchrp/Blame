@@ -183,7 +183,6 @@ export function registerDesktopIpcHandlers(options: DesktopIpcOptions) {
     desktop: engineDesktopServices(previews),
     storyServers: {
       file: join(app.getPath("userData"), "servers.json"),
-      localApi: () => localApi?.session(),
     },
     prepareCall: (method, input, call) =>
       engineGitFlowCall(method, input, call, (worktree) =>

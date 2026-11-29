@@ -25,3 +25,26 @@ export function serverIdentity(dataDirectory: string) {
 export function serverRunner(id: string) {
   return `server:${id}`;
 }
+
+/**
+ * The runner of the stories a server's engine host runs, from the API it
+ * works for: an app's (its computer's, through `relay`, or the account's,
+ * off this server's loopback) names this server; its own API, on its
+ * loopback (the whole app on this server), names no machine.
+ */
+export function runnerForApi(
+  id: string,
+  url: string | undefined,
+  relay: (url: string) => boolean,
+) {
+  if (!url) return undefined;
+  return relay(url) || !loopbackUrl(url) ? serverRunner(id) : undefined;
+}
+
+function loopbackUrl(url: string) {
+  try {
+    return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}

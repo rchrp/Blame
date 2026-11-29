@@ -64,8 +64,6 @@ export type EngineHostRegistration = {
   storyServers?: {
     /** The file listing them (`servers.json` in the app's data). */
     file: string;
-    /** This computer's API without an account, when the windows use it. */
-    localApi(): Promise<{ url: string; token: string }> | undefined;
   };
   /** Adds what only main knows to a window's call (the git flows'), then makes it. */
   prepareCall?(
@@ -345,7 +343,6 @@ export function registerEngineIpcHandlers(
       clientVersion: registration.clientVersion,
       desktop: registration.desktop as Record<string, unknown>,
       windowsConnection: () => engine.router.windowsConnection(),
-      localApi: registration.storyServers.localApi,
       localWorkspace: (method, input) =>
         callWorkspaceMethod(method as WorkspaceMethod, input as never),
       // Its git flows go through what main adds to them, as a window's do.
