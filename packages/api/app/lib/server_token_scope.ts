@@ -1,9 +1,9 @@
 /**
  * What a Blame server's token opens on the local API of the person's
  * computer: what its engine needs to run a story's turn (the stories, their
- * project's preparation and memories, the engine's own records, attachments
- * and epics). Never the provider keys, the account or its settings: the
- * server keeps its own keys.
+ * project's preparation and memories, the engine's own records, attachments,
+ * epics and the web search). Never the provider keys, the account or its
+ * settings: the server keeps its own keys.
  */
 export const serverTokenAbility = 'blame-server'
 
@@ -14,6 +14,8 @@ const allowed: Array<[methods: readonly string[], path: RegExp]> = [
   [['GET', 'POST', 'PUT'], /^\/api\/v1\/engine\//],
   [['GET'], /^\/api\/v1\/attachments\/[^/]+(\/[^/]+)?$/],
   [['GET', 'POST', 'PATCH'], /^\/api\/v1\/projects\/epics(\/.*)?$/],
+  // The agent's web search, with an account.
+  [['POST'], /^\/api\/v1\/web\/search$/],
 ]
 
 export function serverMayUse(method: string, path: string) {
