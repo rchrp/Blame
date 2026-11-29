@@ -115,4 +115,67 @@ test.group('local API', (group) => {
     assert.lengthOf(bundle.data.tables.user_stories ?? [], 2)
     assert.lengthOf(bundle.data.tables.epics ?? [], 1)
   })
+
+  test("gives a Blame server its own token, which outlives the app's and opens only a turn's needs", async ({
+    client,
+    assert,
+  }) => {
+    const sessions = new LocalSessionService()
+    const desktop = await sessions.start()
+    const project = await client
+      .post('/api/v1/projects')
+      .bearerToken(desktop)
+      .json({ name: 'Shop', repositoryFingerprint: 'fingerprint-shop' })
+    const projectId = (project.body() as { data: { id: string } }).data.id
+
+    const minted = await client.post('/api/v1/account/servers/vps-1/token').bearerToken(desktop)
+    minted.assertStatus(200)
+    const server = (minted.body() as unknown as { token: string }).token
+    // The app starts again: its own token changes, the server's stays.
+    const nextDesktop = await sessions.start()
+    ;(await client.get('/api/v1/account/profile').bearerToken(desktop)).assertStatus(401)
+
+    const story = await client
+      .post('/api/v1/projects/user-stories')
+      .bearerToken(server)
+      .json({ projectId, title: 'Checkout', summary: 'Pay' })
+    story.assertStatus(200)
+    const storyId = (story.body() as unknown as { data: { id: string } }).data.id
+    ;(
+      await client.get('/api/v1/projects/user-stories').qs({ projectId }).bearerToken(server)
+    ).assertStatus(200)
+    ;(
+      await client
+        .patch(`/api/v1/projects/user-stories/${storyId}`)
+        .bearerToken(server)
+        .json({ status: 'in-review' })
+    ).assertStatus(200)
+    ;(
+      await client.get(`/api/v1/projects/${projectId}/initialization`).bearerToken(server)
+    ).assertStatus(200)
+
+    // Not the keys, the account, its settings or another server's token.
+    for (const [method, path] of [
+      ['get', '/api/v1/account/profile'],
+      ['get', '/api/v1/account/ai-preferences'],
+      ['post', '/api/v1/providers/credentials/resolve'],
+      ['get', '/api/v1/account/workspace'],
+      ['delete', `/api/v1/projects/user-stories/${storyId}`],
+      ['post', '/api/v1/account/servers/vps-2/token'],
+    ] as const) {
+      const response = await client[method](path).bearerToken(server)
+      assert.equal(response.status(), 403, `${method} ${path}`)
+    }
+
+    const revoked = await client
+      .delete('/api/v1/account/servers/vps-1/token')
+      .bearerToken(nextDesktop)
+    revoked.assertStatus(204)
+    ;(
+      await client.get('/api/v1/projects/user-stories').qs({ projectId }).bearerToken(server)
+    ).assertStatus(401)
+    ;(
+      await client.post('/api/v1/account/servers/bad id!/token').bearerToken(nextDesktop)
+    ).assertStatus(422)
+  })
 })
