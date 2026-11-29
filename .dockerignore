@@ -17,6 +17,7 @@ node_modules
 **/dist
 !packages/sandbox-runner/dist
 !packages/sandbox-runner/dist/blame-sandbox-runner.js
+!packages/sandbox-runner/dist/blame-server-linux-x64.tar.gz
 **/node_modules
 **/out
 *.log

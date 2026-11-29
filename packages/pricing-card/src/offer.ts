@@ -10,7 +10,7 @@ export const pricingBillingOptions = {
 export type PricingBillingCycle = keyof typeof pricingBillingOptions
 
 export const premiumBenefits = [
-  'Managed cloud previews',
+  'Cloud Sandboxes',
   'Cloud voice transcription',
   'Hosted file uploads',
   'Existing usage limits apply',

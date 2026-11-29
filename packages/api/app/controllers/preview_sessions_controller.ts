@@ -1,5 +1,7 @@
 import PreviewSessionService from '#services/preview_sessions/preview_session_service'
 import PreviewComponentPreviewService from '#services/preview_sessions/preview_component_preview_service'
+import PreviewAgentServerService from '#services/preview_sessions/preview_agent_server_service'
+import { serverMayReadStory, serverTokenAbility } from '#lib/server_token_scope'
 import PremiumService, { previewCommandRequiresPremium } from '#services/premium_service'
 import {
   PreviewRuntimeError,
@@ -14,6 +16,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 
 const service = new PreviewSessionService()
 const componentPreviews = new PreviewComponentPreviewService()
+const agentServers = new PreviewAgentServerService()
 
 export default class PreviewSessionsController {
   async index(context: HttpContext) {
@@ -23,13 +26,11 @@ export default class PreviewSessionsController {
       if (!isRuntimeProfileId(profile) || profile === 'local-container') {
         throw invalidRequest('A managed cloud runtime profile is required.')
       }
-      return {
-        session: await service.findForUserStory(
-          context.auth.getUserOrFail().id,
-          requiredString(query.userStoryId, 'userStoryId'),
-          profile
-        ),
-      }
+      const user = context.auth.getUserOrFail()
+      const userStoryId = requiredString(query.userStoryId, 'userStoryId')
+      if (!serverMayReadStory(user.currentAccessToken, userStoryId))
+        throw invalidRequest('A Blame server reads its own story only.')
+      return { session: await service.findForUserStory(user.id, userStoryId, profile) }
     } catch (error) {
       return runtimeErrorResponse(context, error)
     }
@@ -135,6 +136,65 @@ export default class PreviewSessionsController {
     }
   }
 
+  // The agent of a Cloud Sandbox story, in its sandbox: started (or found
+  // running) with a capability for the app's WebSocket, or stopped.
+  async agentServer(context: HttpContext) {
+    try {
+      const ownerUserId = context.auth.getUserOrFail().id
+      const body = objectBody(context.request.all())
+      const sessionId = context.params.id
+      switch (body.action) {
+        case 'start':
+          return await agentServers.start(
+            ownerUserId,
+            sessionId,
+            body.githubAccess === 'read' || body.githubAccess === 'write'
+              ? body.githubAccess
+              : 'off'
+          )
+        case 'stop':
+          return await agentServers.stop(ownerUserId, sessionId)
+        case 'project-status':
+          return await agentServers.projectStatus(ownerUserId, sessionId)
+        case 'project-export':
+          return await agentServers.exportProject(
+            ownerUserId,
+            sessionId,
+            requiredString(body.branch, 'branch')
+          )
+        case 'project-prepare':
+          return await agentServers.prepareProject(ownerUserId, sessionId, {
+            sha256: requiredSha256(body.sha256),
+            size: positiveInteger(body.size, 'size'),
+          })
+        case 'project-import':
+          return await agentServers.importProject(ownerUserId, sessionId, {
+            artifactId: requiredString(body.artifactId, 'artifactId'),
+            targetBranch: requiredString(body.targetBranch, 'targetBranch'),
+            branch: requiredString(body.branch, 'branch'),
+            ...(typeof body.gitName === 'string' && typeof body.gitEmail === 'string'
+              ? { gitName: body.gitName.slice(0, 200), gitEmail: body.gitEmail.slice(0, 200) }
+              : {}),
+          })
+        default:
+          throw invalidRequest('action is invalid.')
+      }
+    } catch (error) {
+      return runtimeErrorResponse(context, error)
+    }
+  }
+
+  // A Cloud Sandbox story's own server, while its agent works: the sandbox
+  // stays awake (its server's token).
+  async keepAwake(context: HttpContext) {
+    try {
+      const storyId = requiredString(objectBody(context.request.all()).storyId, 'storyId')
+      return await agentServers.keepAwake(context.auth.getUserOrFail().id, storyId)
+    } catch (error) {
+      return runtimeErrorResponse(context, error)
+    }
+  }
+
   async sourceImport(context: HttpContext) {
     try {
       const body = objectBody(context.request.all())
@@ -186,6 +246,16 @@ export default class PreviewSessionsController {
   }
 
   async logs(context: HttpContext) {
+    const user = context.auth.getUserOrFail()
+    const token = user.currentAccessToken
+    if (token?.abilities.includes(serverTokenAbility)) {
+      const session = await service.get(user.id, context.params.id).catch(() => undefined)
+      if (!session || !serverMayReadStory(token, session.userStoryId))
+        return context.response.forbidden({
+          code: 'SERVER_TOKEN_SCOPE',
+          message: 'A Blame server reads its own story only.',
+        })
+    }
     return streamEvents(context, service, true)
   }
 }

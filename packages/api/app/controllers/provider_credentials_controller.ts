@@ -5,6 +5,7 @@ import {
   saveProviderCredentialValidator,
 } from '#validators/provider_credential'
 import type ProviderCredential from '#models/provider_credential'
+import { cloudServerToken, serverTokenAbility } from '#lib/server_token_scope'
 import type { HttpContext } from '@adonisjs/core/http'
 
 export default class ProviderCredentialsController {
@@ -45,13 +46,23 @@ export default class ProviderCredentialsController {
     return serialize(providerCredentialData(credential))
   }
 
-  async resolve({ auth, request, serialize }: HttpContext) {
-    return serialize(
-      await new ProviderCredentialsService().resolve(
-        auth.getUserOrFail().id,
-        await request.validateUsing(resolveProviderCredentialValidator)
-      )
-    )
+  async resolve({ auth, request, response, serialize }: HttpContext) {
+    const user = auth.getUserOrFail()
+    // A Blame server gets a key only in its story's own Cloud Sandbox, and
+    // never a subscription's sign-in (they stay on the person's computer).
+    const token = user.currentAccessToken
+    const server = Boolean(token?.abilities.includes(serverTokenAbility))
+    const refused = () =>
+      response.forbidden({
+        code: 'SERVER_TOKEN_SCOPE',
+        message: 'This key stays with the account.',
+      })
+    if (server && !cloudServerToken(token)) return refused()
+    const input = await request.validateUsing(resolveProviderCredentialValidator)
+    if (server && serverUnavailableProviders.has(input.providerId)) return refused()
+    const credential = await new ProviderCredentialsService().resolve(user.id, input)
+    if (server && credential.authMethod === 'oauth') return refused()
+    return serialize(credential)
   }
 
   async destroy({ auth, params, response }: HttpContext) {
@@ -125,3 +136,6 @@ function oauthCredentialInput(value: unknown) {
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null
 }
+
+// The providers a server never gets: subscriptions sign in on a computer.
+const serverUnavailableProviders = new Set(['chatgpt', 'claude-code'])

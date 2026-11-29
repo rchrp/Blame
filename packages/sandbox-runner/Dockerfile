@@ -17,6 +17,12 @@ ARG COMPOSE_VERSION=5.6.1
 ARG COMPOSE_SHA256=47737f4236e6d3ccea7291995203f8f018058783b4c3a9469119811a0b5db8c0
 ARG GH_VERSION=2.103.3
 ARG GH_SHA256=4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d
+# Chrome for Testing publishes no sha256: this is the one of the zip fetched
+# on 2026-11-29, whose size and MD5 matched the bucket's own (x-goog-hash).
+# Take a new version from the Stable channel of
+# https://googlechromelabs.github.io/chrome-for-testing/ and hash it the same way.
+ARG CHROMIUM_VERSION=158.0.8127.88
+ARG CHROMIUM_SHA256=63401333cc587645bfaeea7f0c90958b327d249251e23954a47f30112ca23d5b
 ARG BLAME_RUNNER_VERSION=0.3.11
 ARG BLAME_RUNNER_IMAGE_DIGEST=sha256:development
 
@@ -88,6 +94,29 @@ RUN groupadd --system blame-runtime \
     # gh takes its token from GH_TOKEN: no stored login may ship in the image.
     && test -z "$(find /root /home -path '*/.config/gh' -print -quit)"
 
+# The browser of the agent's DevTools (headless-preview-browser.ts in
+# packages/desktop/src/server): Chrome for Testing's headless shell, with the
+# libraries its binary links (its ELF NEEDED entries) and a font for page
+# text. Root owns it; others only read and run it. The runner gives its path
+# to the agent server (src/agent-server/agent-server-supervisor.ts).
+RUN dnf install -y \
+      alsa-lib at-spi2-atk at-spi2-core atk dbus-libs expat glib2 glibc-common libgcc liberation-fonts \
+      libX11 libXcomposite libXdamage libXext libXfixes libXrandr libxcb libxkbcommon mesa-libgbm \
+      nspr nss nss-util systemd-libs unzip \
+    && dnf clean all \
+    && curl --fail --silent --show-error --location \
+      "https://storage.googleapis.com/chrome-for-testing-public/${CHROMIUM_VERSION}/linux64/chrome-headless-shell-linux64.zip" \
+      --output /tmp/chromium.zip \
+    && echo "${CHROMIUM_SHA256}  /tmp/chromium.zip" | sha256sum --check --strict \
+    && unzip -q /tmp/chromium.zip -d /tmp \
+    && mkdir -p /opt/blame/tools \
+    && mv /tmp/chrome-headless-shell-linux64 /opt/blame/tools/chromium \
+    && chown -R root:root /opt/blame/tools/chromium \
+    && chmod -R a+rX,go-w /opt/blame/tools/chromium \
+    && ldd /opt/blame/tools/chromium/chrome-headless-shell > /tmp/chromium-ldd.txt \
+    && ! grep "not found" /tmp/chromium-ldd.txt \
+    && rm -f /tmp/chromium.zip /tmp/chromium-ldd.txt
+
 WORKDIR /opt/blame
 COPY packages/sandbox-runner/package.json ./package.json
 COPY packages/sandbox-runner/dist/blame-sandbox-runner.cjs ./dist/blame-sandbox-runner.cjs
@@ -96,10 +125,28 @@ RUN mkdir -p /opt/blame/bin \
     && ln -sf /opt/blame/dist/blame-sandbox-runner.cjs /opt/blame/bin/blame-runnerctl \
     && chmod 0755 /opt/blame/dist/blame-sandbox-runner.cjs
 
+# The agent of Cloud Sandbox stories: the Blame server, packaged with its
+# Linux engine by scripts/sandbox-runner-release.mjs. It runs as blame-agent,
+# never in the docker group, started by the runner with what the API gives
+# it (packages/sandbox-runner/src/agent-server).
+COPY packages/sandbox-runner/dist/blame-server-linux-x64.tar.gz /tmp/blame-server.tar.gz
+RUN mkdir -p /opt/blame-server \
+    && tar -xzf /tmp/blame-server.tar.gz -C /opt/blame-server \
+    && cd /opt/blame-server/lib \
+    && npm install --omit=dev --legacy-peer-deps --no-audit --no-fund --loglevel=error \
+    && chmod -R a+rX,go-w /opt/blame-server \
+    && useradd --system --create-home --home-dir /var/lib/blame-agent --gid blame-runtime --shell /bin/bash blame-agent \
+    && chmod 0700 /var/lib/blame-agent \
+    && rm /tmp/blame-server.tar.gz
+
 ENV BLAME_RUNNER_VERSION=${BLAME_RUNNER_VERSION}
 ENV BLAME_RUNNER_IMAGE_DIGEST=${BLAME_RUNNER_IMAGE_DIGEST}
 ENV BLAME_PACKAGE_MANAGER_ROOT=/opt/blame/package-managers
 ENV PATH="/opt/blame/bin:${PATH}"
+# Chrome's own sandbox needs user namespaces a sandbox may not give: the
+# story's sandbox is the boundary, and the browser opens only its preview.
+ENV BLAME_HEADLESS_CHROME=/opt/blame/tools/chromium/chrome-headless-shell
+ENV BLAME_HEADLESS_CHROME_NO_SANDBOX=1
 
 # The trusted supervisor owns dockerd and the control-plane state. Compose
 # pins every project container to an unprivileged identity and never exposes

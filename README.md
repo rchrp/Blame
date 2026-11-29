@@ -94,7 +94,7 @@ You try each change in its running app, then request changes, reject it, or appr
 - **Epics that run on their own.** Give Blame a goal: its orchestrator breaks it into stories, starts their agents in parallel, picks a model for each, and merges the stories whose checks passed into the epic's branch. Your main branch only moves when you approve the epic.
 - **Agents that show their work.** Agents run on Blame's own engine, written in Rust, through the [Light Semantic Harness](#the-light-semantic-harness): every read, edit, and check is recorded, and checks run again before hand-off. In our study of its earlier TypeScript version, it matched Cline's results on six hand-audited tasks with 54% fewer tokens.
 - **Your models, your machine.** Sign in with your Claude or ChatGPT plan, or bring a key for Anthropic, OpenAI, Gemini, OpenRouter, or any OpenAI-compatible API, local models included. Agents, worktrees, and previews run on your computer.
-- **Free and open source.** The whole app is AGPL-3.0, and works without an account. [Blame Cloud](#free-and-blame-cloud) only adds hosted services, such as Cloud Previews.
+- **Free and open source.** The whole app is AGPL-3.0, and works without an account. [Blame Cloud](#free-and-blame-cloud) only adds hosted services, such as Cloud Sandboxes.
 
 ## Quick start
 
@@ -168,7 +168,7 @@ Most coding agents grep, rewrite whole files, and tell you it should work now. B
 
 - **Backlog-driven development.** Each user story becomes a lane that keeps its brief, context, agent activity, review notes, and final decision through queue, development, review, and merge.
 - **Smart worktrees.** Blame analyzes the project and prepares a dedicated branch, worktree, environment, port, and runtime for each story before the agent starts.
-- **Live previews.** Run each worktree's app beside its story, with files, diffs, logs, and terminal output. Cloud Previews can also run it in a managed sandbox.
+- **Live previews.** Run each worktree's app beside its story, with files, diffs, logs, and terminal output. A Cloud Sandbox can also run a story's agent and app in the cloud, so the story keeps going while your computer sleeps.
 - **Controlled merge.** Request another pass, reject the work, or approve and merge. The agent moves fast; the decision stays yours.
 - **Epics and the orchestrator.** Describe a goal and the orchestrator plans it as stories, with dependencies when one needs another, starts their agents, and wakes when they finish to approve, request changes, or reject each one. It can never approve a story whose checks failed. Verified stories merge into the epic's branch; you approve the epic before it reaches your main branch.
 - **Parallel agents, a model per story.** No fixed limit on how many agents run at once. Pick each story's model, or let Blame choose one by intent (cheaper, balanced, or smarter) from the Pareto frontier of estimated cost against intelligence.
@@ -185,7 +185,7 @@ Blame is free and open source. Blame Cloud pays for hosted services that cost mo
 | Free, no account needed                | Blame Cloud (with an account)                                 |
 | -------------------------------------- | ------------------------------------------------------------- |
 | Projects, backlog, and conversations   | Cloud voice transcription                                     |
-| Local worktrees and local previews     | Managed Cloud Previews                                        |
+| Local worktrees and local previews     | Cloud Sandboxes                                               |
 | Your own AI provider credentials       | New hosted file uploads, including deployment source archives |
 
 A free account adds sync between computers, web research for agents, and deployment to Vercel.
@@ -205,7 +205,7 @@ The [privacy policy](https://blame.so/privacy) lists every connection the app ma
 <details>
 <summary><strong>Where does my code run?</strong></summary>
 
-On your computer. Local execution uses a Lima VM on macOS, a WSL distribution on Windows, and native worktrees with Docker on Linux. Code is sent to the AI provider you choose when an agent needs it. Cloud Previews, part of Blame Cloud, sync a workspace snapshot to a managed sandbox.
+On your computer. Local execution uses a Lima VM on macOS, a WSL distribution on Windows, and native worktrees with Docker on Linux. Code is sent to the AI provider you choose when an agent needs it. A Cloud Sandbox, part of Blame Cloud, syncs a workspace snapshot to a sandbox in Blame's cloud, where the story's agent works and its app runs.
 
 </details>
 

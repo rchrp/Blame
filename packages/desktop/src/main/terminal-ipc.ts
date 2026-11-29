@@ -4,7 +4,10 @@ import { BrowserWindow, ipcMain } from "electron";
 import { spawn as spawnPty, type IPty } from "node-pty";
 import { homedir } from "node:os";
 import { blameServerRemote } from "./blame-server-link.ts";
-import { storyServerTerminal } from "./engine/engine-host-ipc.ts";
+import {
+  storyServerCloudTerminal,
+  storyServerTerminal,
+} from "./engine/engine-host-ipc.ts";
 import { pathExists, spawnRuntime } from "./workspace-runtime.ts";
 import { terminalDirectory, terminalShell } from "./terminal-shell.ts";
 
@@ -42,6 +45,17 @@ export function registerTerminalIpcHandlers() {
   ipcMain.handle("terminal:stop", (_event, id: string) => stopTerminal(id));
 }
 
+function startPtySession(cwd: string, pty: IPty) {
+  const id = randomUUID();
+  sessions.set(id, { id, cwd, process: pty, runtime: false });
+  pty.onData((data) => emitTerminalEvent(id, "stdout", data));
+  pty.onExit(({ exitCode }) => {
+    sessions.delete(id);
+    emitTerminalEvent(id, "exit", String(exitCode));
+  });
+  return { id, cwd };
+}
+
 function startRemoteTerminal(
   cwd: string,
   remote: { command: string; args: string[] },
@@ -76,7 +90,10 @@ async function startTerminal(cwd: string) {
     throw new Error(
       "Terminals are not available yet for a project on a Blame server.",
     );
-  // A story on a Blame server: its terminal is there, through SSH.
+  // A story on a Blame server: its terminal is there, through SSH, or
+  // through its own Cloud Sandbox's server.
+  const cloud = storyServerCloudTerminal(cwd);
+  if (cloud) return startPtySession(cwd, await cloud);
   const remote = storyServerTerminal(cwd);
   if (remote) return startRemoteTerminal(cwd, remote);
   const directory = terminalDirectory(cwd);

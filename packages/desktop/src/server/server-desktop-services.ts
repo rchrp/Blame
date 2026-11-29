@@ -86,6 +86,8 @@ export type ServerDesktopOptions = {
   deviceKeys: DeviceCredentialStore;
   /** The copies of the projects whose stories an app placed here. */
   mirrors?: ProjectMirrors;
+  /** A Cloud Sandbox: its own preview's tools run here too. */
+  cloudPreview?: boolean;
 };
 
 /** The services, as `desktopServices` of the engine host takes them. */
@@ -131,12 +133,17 @@ function serverServices({
   agentPreview,
   applicationPath,
   mirrors,
+  cloudPreview,
 }: ServerDesktopOptions): Served {
   // A local preview's tools run here; a Direct story's app and a cloud
-  // preview are the app's.
-  const here = (input: unknown) =>
-    (input as { workspaceMode?: string } | undefined)?.workspaceMode ===
-    "local-container";
+  // preview are the app's, but a Cloud Sandbox's own preview is here.
+  const here = (input: unknown) => {
+    const mode = (input as { workspaceMode?: string } | undefined)
+      ?.workspaceMode;
+    return (
+      mode === "local-container" || (cloudPreview && mode === "cloud-mirror")
+    );
+  };
   const previewTool =
     <
       M extends

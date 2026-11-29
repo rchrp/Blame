@@ -38,7 +38,7 @@ Each story has a run mode, chosen in the toolbar of its description. Your choice
 | Run mode          | What it does                                                                                     |
 | ----------------- | ------------------------------------------------------------------------------------------------ |
 | **Local Container** | Runs the story in an isolated sandbox on this computer.                                         |
-| **Cloud Preview**   | Runs the story in an isolated managed sandbox. Available with [Blame Cloud](/docs/account/free-and-blame-cloud). |
+| **Cloud Sandbox**   | The agent and the app run in a sandbox in Blame's cloud, so the story keeps going when your computer sleeps. Available with [Blame Cloud](/docs/account/free-and-blame-cloud). |
 | **Direct**          | Runs right in your project folder: the fastest and lightest. No isolation, so agents can collide on files and ports. Only one Direct story runs at a time. |
 
 [Isolation](/docs/concepts/isolation) explains what a story's sandbox contains on each platform.
@@ -58,7 +58,7 @@ A story's preview does not start by itself. Choose the run configuration in the 
 To have Blame start story previews for you, turn on **Settings → General → Start story previews automatically**. It is off by default, saved on this computer, and takes effect at once. With it on:
 
 - A Local Container story starts its preview when the story starts, and again when it reaches review. At most the two most recently updated stories in review start this way, because the sandbox has limited memory.
-- A Cloud Preview story starts its preview while it is in progress or in review.
+- A Cloud Sandbox story starts its preview while it is in progress or in review.
 - A story with no service to run, and a Direct story, start nothing.
 - A preview you stopped yourself stays stopped.
 

@@ -89,6 +89,13 @@ function parseRunnerRequest(value: unknown): RunnerRequest {
     "component-preview-start",
     "component-preview-output",
     "component-preview-stop",
+    "agent-server-start",
+    "agent-server-status",
+    "agent-server-stop",
+    "agent-project-import",
+    "agent-project-status",
+    "agent-project-export",
+    "agent-project-export-upload",
   ]);
   if (
     typeof request.operation !== "string" ||

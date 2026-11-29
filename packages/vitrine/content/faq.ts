@@ -24,7 +24,7 @@ export const pricingFaq: readonly FaqEntry[] = [
   {
     id: "premium",
     question: "What does Blame Cloud add?",
-    answer: `Managed Cloud Previews, cloud voice transcription, and hosted file uploads, including deployment source archives, for $${monthly.price} a month or $${yearly.price} a year. Existing usage limits apply.`,
+    answer: `Cloud Sandboxes, where a story's agent and app run in the cloud and keep going while your computer sleeps; cloud voice transcription; and hosted file uploads, including deployment source archives, for $${monthly.price} a month or $${yearly.price} a year. Existing usage limits apply.`,
   },
   {
     id: "ai-costs",
@@ -42,7 +42,7 @@ export const pricingFaq: readonly FaqEntry[] = [
     id: "where-code-runs",
     question: "Where does my code run?",
     answer:
-      "On your computer: in a Lima VM on macOS, a WSL distribution on Windows, and native worktrees with Docker on Linux. Code is sent to the AI provider you choose when an agent needs it. Cloud Previews, part of Blame Cloud, sync a workspace snapshot to a managed sandbox.",
+      "On your computer: in a Lima VM on macOS, a WSL distribution on Windows, and native worktrees with Docker on Linux. Code is sent to the AI provider you choose when an agent needs it. A Cloud Sandbox, part of Blame Cloud, syncs a workspace snapshot to a sandbox in Blame's cloud, where the story's agent works and its app runs.",
   },
   {
     id: "account",
@@ -61,7 +61,7 @@ export const pricingFaq: readonly FaqEntry[] = [
     id: "after-premium",
     question: "What happens to my files if I stop Blame Cloud?",
     answer:
-      "They stay accessible. Ending a subscription stops the hosted services, such as new hosted uploads and Cloud Previews, not your access to the files you already uploaded.",
+      "They stay accessible. Ending a subscription stops the hosted services, such as new hosted uploads and Cloud Sandboxes, not your access to the files you already uploaded.",
   },
   {
     id: "self-host",

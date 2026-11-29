@@ -3,6 +3,7 @@ import test from "node:test";
 
 import type { StoryTurnEnded } from "../story-protocol.js";
 import { mergeStoppedText } from "./reconcile.js";
+import { runsOn, storyRunner } from "./story.js";
 import { StoryService } from "./service.js";
 import {
   endedStatus,
@@ -609,6 +610,33 @@ test("each machine starts only the stories that name it, and never takes another
     await serverStories.close();
     api.restore();
   }
+});
+
+test("a Cloud Sandbox story runs in its own sandbox, never on the app's computer or another server", () => {
+  const cloud = {
+    id: "s1",
+    runMode: "vercel-compose" as const,
+    runnerId: null,
+  };
+  assert.equal(storyRunner(cloud), "cloud:s1");
+  assert.ok(runsOn(cloud as never, "cloud:s1"));
+  assert.ok(!runsOn(cloud as never, null));
+  assert.ok(!runsOn(cloud as never, "cloud:s2"));
+  assert.ok(
+    !runsOn({ ...cloud, runnerId: "server:vps" } as never, "server:vps"),
+  );
+  assert.equal(
+    storyRunner({
+      id: "s2",
+      runMode: "local-container",
+      runnerId: "server:vps",
+    }),
+    "server:vps",
+  );
+  assert.equal(
+    storyRunner({ id: "s3", runMode: "direct", runnerId: null }),
+    null,
+  );
 });
 
 test("a story another machine took first is left to it", async () => {

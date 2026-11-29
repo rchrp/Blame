@@ -25,7 +25,10 @@ import {
   serverDesktopRequest,
   type AskApp,
 } from "./server-desktop-services.ts";
-import { serverAgentPreview } from "./server-agent-preview.ts";
+import {
+  serverAgentPreview,
+  type CloudAgentPreview,
+} from "./server-agent-preview.ts";
 import { DeviceCredentialStore } from "../main/device-credentials/device-credential-store.ts";
 import { fileSecretStorage } from "./file-secret-storage.ts";
 import type { ProjectMirrors } from "./project-mirrors.ts";
@@ -39,6 +42,8 @@ export type ServerEngineOptions = {
   emit(event: EngineHostEvent): void;
   onApproval?(change: EngineApprovalChange): void;
   log(line: string): void;
+  /** A Cloud Sandbox's own preview, which its agent's tools drive here. */
+  cloudPreview?: CloudAgentPreview;
   /**
    * The machine this host is for the stories that name one: this server's
    * `server:<id>` while it works for an app's API, none while it works for
@@ -82,7 +87,10 @@ export function startServerEngine(options: ServerEngineOptions) {
       mode: 0o700,
     });
   // The agent's browser and preview tools, for local previews.
-  const agentPreview = serverAgentPreview(options.dataDirectory);
+  const agentPreview = serverAgentPreview(
+    options.dataDirectory,
+    options.cloudPreview,
+  );
   const services = desktopServices(
     serverDesktopRequest({
       ask: options.ask,
@@ -94,6 +102,7 @@ export function startServerEngine(options: ServerEngineOptions) {
         fileSecretStorage(options.dataDirectory),
       ),
       mirrors: options.mirrors,
+      cloudPreview: Boolean(options.cloudPreview),
     }),
   );
   const environment = {

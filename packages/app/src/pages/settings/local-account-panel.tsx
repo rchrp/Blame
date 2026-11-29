@@ -16,7 +16,7 @@ export function LocalAccountPanel() {
       >
         <SettingsRow
           title="No account"
-          description="Sign in to sync this workspace across computers and to use hosted services: Cloud Previews, cloud voice transcription and hosted uploads. Your workspace moves into the account."
+          description="Sign in to sync this workspace across computers and to use hosted services: Cloud Sandboxes, cloud voice transcription and hosted uploads. Your workspace moves into the account."
         >
           {/* Settings close, so the sign-in popup is the only one open. */}
           <DialogClose asChild>

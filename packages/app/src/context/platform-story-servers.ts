@@ -15,10 +15,16 @@ export type StoryServerView = {
 export type StoryServerPlacement = {
   storyId: string
   projectId: string
+  // `server:<id>`, or `cloud:<story id>` for a Cloud Sandbox story.
   runnerId: string
   session?: string | null
   worktree?: string | null
   targetBranch?: string | null
+  // A Cloud Sandbox story's: what its sandbox is woken with.
+  title?: string
+  branch?: string | null
+  status?: string
+  consentAt?: string
 }
 
 // What a server has, and what it lacks to run the Blame server.

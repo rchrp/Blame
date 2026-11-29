@@ -152,7 +152,19 @@ function requestedModel(value: unknown): StoryRequestedModel | null {
 
 /** Whether the story is this machine's to run (`runner`: this host's, null for the app's computer). */
 export function runsOn(story: HostStory, runner: string | null | undefined) {
-  return (story.runnerId ?? null) === (runner ?? null);
+  return storyRunner(story) === (runner ?? null);
+}
+
+/**
+ * The machine a story runs on: a Cloud Sandbox story (`vercel-compose`)
+ * runs in its own sandbox, `cloud:<story id>`; others on the server they
+ * name, else on the app's computer (null).
+ */
+export function storyRunner(
+  story: Pick<HostStory, "id" | "runMode" | "runnerId">,
+) {
+  if (story.runMode === "vercel-compose") return `cloud:${story.id}`;
+  return story.runnerId ?? null;
 }
 
 /** Its files are uploaded (or it has some to read): its agent can start. */

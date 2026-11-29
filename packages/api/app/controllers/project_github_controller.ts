@@ -6,6 +6,8 @@ import {
   linkGithubRepositoryValidator,
   updateGithubAgentAccessValidator,
 } from '#validators/github'
+import PreviewAgentServerService from '#services/preview_sessions/preview_agent_server_service'
+import { serverTokenAbility } from '#lib/server_token_scope'
 import type { HttpContext } from '@adonisjs/core/http'
 
 export default class ProjectGithubController {
@@ -43,11 +45,18 @@ export default class ProjectGithubController {
 
   async agentToken({ auth, params, request, response }: HttpContext) {
     const { level } = await request.validateUsing(issueGithubAgentTokenValidator)
-    const token = await new ProjectGithubService().issueAgentToken(
-      auth.getUserOrFail().id,
-      params.projectId,
-      level
-    )
+    const user = auth.getUserOrFail()
+    // A Cloud Sandbox story's server: its story's project only, at the
+    // level the person chose when its sandbox was woken.
+    const current = user.currentAccessToken
+    if (current && current.abilities.includes(serverTokenAbility))
+      await new PreviewAgentServerService().assertGithubLevel(
+        user.id,
+        String(current.name ?? ''),
+        params.projectId,
+        level
+      )
+    const token = await new ProjectGithubService().issueAgentToken(user.id, params.projectId, level)
     response.header('Cache-Control', 'no-store')
     return token
   }

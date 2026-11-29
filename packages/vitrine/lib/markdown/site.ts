@@ -103,7 +103,7 @@ Measured in the open: on six fresh cross-module TypeScript tasks audited by hand
 
 ## Live previews and review: merge when it earns it
 
-Open the running app beside the story, read the diff and the checks, then approve, request changes, or reject. The agent moves fast. The decision stays yours. Cloud Previews, part of Blame Cloud, can also run a worktree's app in a managed sandbox.
+Open the running app beside the story, read the diff and the checks, then approve, request changes, or reject. The agent moves fast. The decision stays yours. A Cloud Sandbox, part of Blame Cloud, can also run a story's agent and app in the cloud, so the story keeps going while your computer sleeps.
 
 ## Parallel agents: run every agent on the model that fits
 

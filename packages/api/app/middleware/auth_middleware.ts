@@ -34,7 +34,7 @@ export default class AuthMiddleware {
       const path = ctx.request.url()
       if (
         !token.abilities.includes(serverTokenAbility) ||
-        !serverMayUse(ctx.request.method(), path)
+        !serverMayUse(ctx.request.method(), path, token.name)
       ) {
         ctx.logger.warn({ method: ctx.request.method(), path }, 'refused for a server token')
         return ctx.response.forbidden({

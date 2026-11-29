@@ -70,12 +70,13 @@ const cloudGradient = {
 
 const runtimeOptions = [
   {
-    description: "Run the story in an isolated managed sandbox.",
+    description:
+      "Agent and app run in the cloud. Keeps going when your Mac sleeps.",
     icon: CloudIcon,
     iconClassName:
       "border border-transparent bg-transparent text-sky-600 shadow-[0_0_0_1px_oklch(0.7_0.17_250_/_0.1),0_0_8px_oklch(0.65_0.2_250_/_0.1)] ring-1 ring-foreground/15 dark:text-sky-300",
     iconStyle: cloudGradient,
-    label: "Cloud Preview",
+    label: "Cloud Sandbox",
     profile: "vercel-compose",
     selectedClassName: "text-sky-600 dark:text-sky-300",
     triggerClassName:
@@ -143,7 +144,7 @@ export const RuntimeProfileSelector = React.memo(
     const currentServer = currentRunner
       ? servers.find((server) => server.runnerId === currentRunner)
       : undefined
-    // The saved default is Cloud Preview, but without Premium the story runs
+    // The saved default is Cloud Sandbox, but without Premium the story runs
     // in a Local Container; say so instead of switching silently.
     const cloudFallback =
       !value && savedDefault === "vercel-compose" && current !== savedDefault
@@ -331,7 +332,7 @@ function RuntimeProfileOption({
         <span className="block text-sm font-medium">{option.label}</span>
         <span className="block text-xs text-muted-foreground">
           {disabled
-            ? "Sign in from the desktop app to use cloud previews."
+            ? "Sign in from the desktop app to use Cloud Sandboxes."
             : option.profile === "vercel-compose" && !premium
               ? "Available with Blame Cloud."
               : (runtimeNote ?? option.description)}
@@ -437,7 +438,7 @@ function serverNote(server: StoryServerView) {
 
 
 const cloudFallbackNote =
-  "Your default is Cloud Preview, which needs Blame Cloud, so stories run in a Local Container until then."
+  "Your default is Cloud Sandbox, which needs Blame Cloud, so stories run in a Local Container until then."
 
 function runtimeNeedsSetup(phase?: RuntimePhase) {
   return (

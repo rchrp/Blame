@@ -69,7 +69,7 @@ export function storyWaitText(reason: StoryWaitReason): string {
     case "needs-runtime":
       return "Install or repair Blame Runtime to start it"
     case "cloud-without-premium":
-      return "Cloud Preview needs Premium"
+      return "Cloud Sandbox needs Blame Cloud"
     case "host-dependencies":
       return "A tool it needs is missing on this computer"
     case "git-identity":

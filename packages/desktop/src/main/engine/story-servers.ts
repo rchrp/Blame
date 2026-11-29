@@ -18,16 +18,31 @@ import type {
 } from "@blame/agent-runtime/engine-protocol";
 import { BlameServerClient } from "../../server/server-client.ts";
 import {
-  sshArguments,
   sshDial,
   SshForwards,
+  websocketDial,
+  type ServerDial,
   type SshTarget,
 } from "../../server/server-dial.ts";
+import {
+  mergeQueues,
+  ServerTerminalHub,
+  splitStatus,
+} from "./story-server-terminal.ts";
+import {
+  cloudBranch,
+  wakeCloudStory,
+  type CloudSandboxDeps,
+  type CloudStory,
+} from "./cloud-story-sandbox.ts";
 import { ServerCallError } from "../../server/server-protocol.ts";
 import { EngineHostRouter, type EngineViewer } from "./engine-host-router.ts";
 import { remoteAppServices } from "./remote-app-services.ts";
 import { keyForServer, type ServerKeyDeps } from "./story-server-keys.ts";
 import {
+  approveCloud,
+  fetchBundledBranch,
+  sshTerminalCommand,
   approveHere,
   pullRequestHere,
   pushProject,
@@ -49,6 +64,8 @@ export type StoryServerEntry = {
   id?: string;
   /** For tests: what runs there instead of the installed launcher. */
   command?: string;
+  /** A Cloud Sandbox story's own sandbox (never saved: one per story). */
+  cloud?: CloudStory & { status?: string };
 };
 
 export type StoryServerState = "connecting" | "connected" | "unreachable";
@@ -72,11 +89,22 @@ export type StoryPlacement = {
   session?: string | null;
   worktree?: string | null;
   targetBranch?: string | null;
+  /** For a Cloud Sandbox story: what its sandbox is woken with. */
+  title?: string;
+  branch?: string | null;
+  status?: string;
+  consentAt?: string;
 };
 
 type QueueState = Extract<EngineHostEvent, { type: "story-queue" }>["queue"];
 type StorySync = EngineHostInput<"storySync">;
-type ServerInfo = { id: string; projectsDirectory: string; version: string };
+type ServerInfo = {
+  id: string;
+  projectsDirectory: string;
+  version: string;
+  /** A Cloud Sandbox's: the path its story's agent works in. */
+  workspace?: string;
+};
 
 export type StoryServersDeps = {
   /** The app's data folder file that lists the servers. */
@@ -97,6 +125,8 @@ export type StoryServersDeps = {
   /** The servers changed (added, connected, lost). */
   changed(views: StoryServerView[]): void;
   log(line: string): void;
+  /** How Cloud Sandbox stories' sandboxes are woken (an account's). */
+  cloud?: Pick<CloudSandboxDeps, "previews" | "git" | "githubAccess">;
 };
 
 class StoryServer {
@@ -116,6 +146,7 @@ class StoryServer {
       onEvent(channel: string, payload: unknown): void;
       onRequest(method: string, input: unknown, signal: AbortSignal): unknown;
       onState(connected: boolean, why: string | undefined): void;
+      dial?: ServerDial;
     },
   ) {
     this.entry = entry;
@@ -127,7 +158,7 @@ class StoryServer {
     };
     this.forwards = new SshForwards(this.target);
     this.client = new BlameServerClient({
-      dial: sshDial(this.target),
+      dial: options.dial ?? sshDial(this.target),
       client: { name: "Blame desktop", version: options.clientVersion },
       onEvent: options.onEvent,
       onRequest: (method, input, signal) =>
@@ -142,6 +173,7 @@ class StoryServer {
   }
 
   get runnerId() {
+    if (this.entry.cloud) return `cloud:${this.entry.cloud.storyId}`;
     const id = this.info?.id ?? this.entry.id;
     return id ? `server:${id}` : undefined;
   }
@@ -157,11 +189,21 @@ class StoryServer {
     };
   }
 
+  /** Its link: opened on first use for a Cloud Sandbox, at once otherwise. */
+  started = false;
+  start() {
+    if (this.started) return;
+    this.started = true;
+    this.client.start();
+  }
+
   call(method: EngineHostMethod, input: unknown) {
+    this.start();
     return this.client.request<unknown>("engine.call", { method, input });
   }
 
   request<Result>(method: string, input: unknown, signal?: AbortSignal) {
+    this.start();
     return this.client.request<Result>(method, input, signal);
   }
 }
@@ -178,6 +220,7 @@ export class StoryServers {
   private readonly streams = new Map<string, string>();
   // Each machine's queue, the windows' being all of them together.
   private readonly queues = new Map<string, QueueState>();
+  private readonly terminals = new ServerTerminalHub();
   // Until a window said which stories are on servers, a call about a
   // session waits: on the wrong host, reading a session ends its turn.
   private placed = false;
@@ -198,7 +241,9 @@ export class StoryServers {
   }
 
   list(): StoryServerView[] {
-    return [...this.servers.values()].map((server) => server.view());
+    return [...this.servers.values()]
+      .filter((server) => !server.entry.cloud)
+      .map((server) => server.view());
   }
 
   close() {
@@ -251,20 +296,18 @@ export class StoryServers {
    * A terminal in a worktree a server has: ssh with a terminal there, in
    * that folder, through the server's own SSH connection.
    */
+  /** A Cloud Sandbox story's terminal, through its sandbox's server. */
+  cloudTerminal(path: string) {
+    const server = this.forPath(path);
+    return server?.entry.cloud ? this.terminals.open(server, path) : undefined;
+  }
+
+  /** SSH to a server's folder; none for a cloud sandbox (no SSH there). */
   terminalCommand(path: string) {
     const server = this.forPath(path);
-    if (!server) return undefined;
-    const folder = `'${path.replace(/'/g, "'\\''")}'`;
-    return {
-      name: server.view().name,
-      command: server.target.ssh ?? "ssh",
-      args: [
-        ...sshArguments(server.target),
-        "-t",
-        server.target.host,
-        `cd ${folder} && exec "\${SHELL:-/bin/bash}" -l`,
-      ],
-    };
+    return server && !server.entry.cloud
+      ? sshTerminalCommand(server, path)
+      : undefined;
   }
 
   /** The `ssh -F` config a server was added with, if any. */
@@ -272,50 +315,8 @@ export class StoryServers {
     return this.servers.get(host)?.entry.sshConfig;
   }
 
-  /** The model keys a server keeps for its agents (no secret in them). */
-  async keys(host: string) {
-    const answer = (await this.connected(host).call("providers", {})) as {
-      credentials?: Array<{
-        id: string;
-        providerId: string;
-        label: string;
-        baseUrl: string | null;
-        storage?: string;
-      }>;
-    };
-    return (answer.credentials ?? [])
-      .filter((credential) => credential.storage === "device")
-      .map(({ id, providerId, label, baseUrl }) => ({
-        id,
-        providerId,
-        label,
-        baseUrl,
-      }));
-  }
-
-  /** A model key entered here for a server: it is kept there, sealed, never here. */
-  async saveKey(
-    host: string,
-    input: {
-      providerId: string;
-      apiKey: string;
-      label?: string;
-      baseUrl?: string;
-    },
-  ) {
-    await this.connected(host).call("saveCredential", {
-      ...input,
-      storage: "device",
-    });
-    return this.keys(host);
-  }
-
-  async removeKey(host: string, id: string) {
-    await this.connected(host).call("deleteCredential", { id });
-    return this.keys(host);
-  }
-
-  private connected(host: string) {
+  /** A server added here, connected; throws with why when it is not. */
+  connected(host: string) {
     const server = this.servers.get(host);
     if (!server) throw new Error(`${host} is not one of your servers.`);
     if (server.state !== "connected")
@@ -351,7 +352,9 @@ export class StoryServers {
       for (const resolve of this.waitingForPlacements.splice(0)) resolve();
     }
     for (const placement of placements) {
-      if (!/^server:[A-Za-z0-9_-]{1,64}$/.test(placement.runnerId)) continue;
+      if (!/^(server|cloud):[A-Za-z0-9_-]{1,64}$/.test(placement.runnerId))
+        continue;
+      if (placement.runnerId.startsWith("cloud:")) this.cloudStory(placement);
       this.stories.set(placement.storyId, placement);
       if (placement.session)
         this.sessions.set(placement.session, placement.runnerId);
@@ -364,6 +367,10 @@ export class StoryServers {
     if (!runnerId) return undefined;
     for (const server of this.servers.values())
       if (server.runnerId === runnerId) return server;
+    // A Cloud Sandbox that went to sleep: woken again by its use.
+    if (runnerId.startsWith("cloud:"))
+      for (const placement of this.stories.values())
+        if (placement.runnerId === runnerId) return this.cloudStory(placement);
     return undefined;
   }
 
@@ -387,6 +394,9 @@ export class StoryServers {
     for (const server of this.servers.values()) {
       const projects = server.info?.projectsDirectory;
       if (projects && path.startsWith(`${projects}/`)) return server;
+      const workspace = server.info?.workspace;
+      if (workspace && (path === workspace || path.startsWith(`${workspace}/`)))
+        return server;
     }
     return undefined;
   }
@@ -439,29 +449,16 @@ export class StoryServers {
   }
 
   /** A status of sessions on several machines, asked of each and put back in order. */
-  async splitStatus(
+  splitStatus(
     viewer: EngineViewer,
     input: { sessions: string[] },
     local: (input: unknown) => Promise<unknown>,
   ) {
-    const groups = new Map<StoryServer | undefined, string[]>();
-    for (const session of input.sessions) {
-      const owner = this.forSession(session);
-      groups.set(owner, [...(groups.get(owner) ?? []), session]);
-    }
-    const answers = new Map<string, unknown>();
-    await Promise.all(
-      [...groups].map(async ([owner, sessions]) => {
-        const part = { ...input, sessions };
-        const statuses = (await (owner
-          ? this.callServer(owner, viewer, "status", part)
-          : local(part))) as Array<{ session: string }> | undefined;
-        for (const status of statuses ?? [])
-          answers.set(status.session, status);
-      }),
-    );
-    return input.sessions.flatMap((session) =>
-      answers.has(session) ? [answers.get(session)] : [],
+    return splitStatus(
+      input,
+      (session) => this.forSession(session),
+      (owner, part) =>
+        owner ? this.callServer(owner, viewer, "status", part) : local(part),
     );
   }
 
@@ -493,7 +490,16 @@ export class StoryServers {
         this.subscriptions.set(subscription, server.runnerId);
     }
     // The story's work joins the project here, with this computer's Git,
-    // remote and GitHub sign-in: the server only commits it.
+    // remote and GitHub sign-in: the server only commits it. A Cloud
+    // Sandbox's merges itself when its project is on GitHub (approveCloud).
+    const cloud = server.entry.cloud;
+    if (cloud && method === "storyApprove")
+      return approveCloud(
+        { ...this.git(server), projectId: cloud.projectId },
+        this.here(),
+        input as ApproveInput,
+      );
+    if (cloud) return server.call(method, input);
     if (method === "storyApprove")
       return approveHere(this.git(server), this.here(), input as ApproveInput);
     if (method === "openPullRequest")
@@ -508,6 +514,18 @@ export class StoryServers {
   /** A window's projects, as a server has them: its copies. */
   private syncFor(server: StoryServer, sync: StorySync): StorySync {
     const projects = server.info?.projectsDirectory;
+    const cloud = server.entry.cloud;
+    // A cloud sandbox has its story's project only, where its agent works.
+    if (cloud)
+      return {
+        ...sync,
+        projects: server.info?.workspace
+          ? sync.projects
+              .filter((project) => project.id === cloud.projectId)
+              .map((project) => ({ ...project, path: server.info!.workspace! }))
+          : [],
+        preferences: { ...sync.preferences, runtimePhase: "ready" },
+      };
     return {
       ...sync,
       projects: projects
@@ -523,20 +541,7 @@ export class StoryServers {
 
   /** The queue the windows see: this computer's and every server's. */
   mergeQueue(source: string, queue: QueueState): QueueState {
-    this.queues.set(source, queue);
-    const local = this.queues.get("local");
-    // This computer's first, then each server's.
-    const all = [
-      ...(local ? [local] : []),
-      ...[...this.queues].flatMap(([key, state]) =>
-        key === "local" ? [] : [state],
-      ),
-    ];
-    return {
-      waiting: all.flatMap((state) => state.waiting),
-      starting: all.flatMap((state) => state.starting),
-      localRunning: local?.localRunning ?? queue.localRunning,
-    };
+    return mergeQueues(this.queues, source, queue);
   }
 
   /** A window closed: each server lets its projects and follows go. */
@@ -566,20 +571,31 @@ export class StoryServers {
 
   // ------------------------------------------------------- the servers
 
-  private add(entry: StoryServerEntry) {
-    if (this.servers.has(entry.host)) return;
+  private add(entry: StoryServerEntry, dial?: ServerDial) {
+    const known = this.servers.get(entry.host);
+    if (known) return known;
     const server: StoryServer = new StoryServer(entry, {
       clientVersion: this.deps.clientVersion,
+      dial,
       onEvent: (channel, payload) => {
         if (channel === "engine")
           this.serverEvent(server, payload as EngineHostEvent);
+        if (channel === "terminal") this.terminals.event(payload);
       },
       onRequest: (method, input, signal) =>
         this.serve(server, method, input, signal),
       onState: (connected) => {
         if (!connected) {
+          // A Cloud Sandbox with no turn to run sleeps: woken on use.
+          if (entry.cloud && !cloudActive(entry.cloud.status)) {
+            server.client.close();
+            this.servers.delete(entry.host);
+            return;
+          }
           server.state = "unreachable";
-          server.reason = "The SSH connection to the server is closed.";
+          server.reason = entry.cloud
+            ? "The story's cloud sandbox is not reachable."
+            : "The SSH connection to the server is closed.";
           this.changed();
           return;
         }
@@ -587,7 +603,40 @@ export class StoryServers {
       },
     });
     this.servers.set(entry.host, server);
-    server.client.start();
+    if (!entry.cloud) server.start();
+    return server;
+  }
+
+  /** A Cloud Sandbox story's server, woken while it runs, else on use. */
+  private cloudStory(placement: StoryPlacement) {
+    const cloud = {
+      storyId: placement.storyId,
+      projectId: placement.projectId,
+      title: placement.title ?? "",
+      targetBranch: placement.targetBranch ?? "main",
+      branch: placement.branch ?? null,
+      status: placement.status,
+      consentAt: placement.consentAt,
+    };
+    const known = this.servers.get(placement.runnerId);
+    if (known?.entry.cloud) Object.assign(known.entry.cloud, cloud);
+    const server: StoryServer =
+      known ??
+      this.add(
+        { host: placement.runnerId, name: "Cloud Sandbox", cloud },
+        websocketDial(() => {
+          const wake = this.deps.cloud;
+          if (!wake) throw new Error("Cloud Sandbox needs a Blame account.");
+          return wakeCloudStory(server.entry.cloud!, {
+            ...wake,
+            api: () => this.windowsApi(),
+            projectPath: (id) => this.projectPath(id),
+            log: (line) => this.deps.log(line),
+          });
+        }),
+      );
+    if (cloudActive(cloud.status)) server.start();
+    return server;
   }
 
   /** Connected (again): who it is, then the API, projects and follows. */
@@ -600,8 +649,9 @@ export class StoryServers {
         this.saveEntries();
       }
       // Its API and tunnel, tried again a moment later: a server that just
-      // restarted (an update) may not take the forward at once.
-      for (let attempt = 1; ; attempt += 1) {
+      // restarted (an update) may not take the forward at once. A cloud
+      // sandbox's server has its API from the runner.
+      for (let attempt = 1; !server.entry.cloud; attempt += 1) {
         try {
           await this.connect(server);
           break;
@@ -738,6 +788,8 @@ export class StoryServers {
     signal: AbortSignal,
   ) {
     if (method === "app.syncProject") {
+      // A cloud sandbox has its project from S3, once (cloud-story-sandbox.ts).
+      if (server.entry.cloud) return null;
       const { projectId } = input as { projectId: string };
       return pushProject(this.git(server), this.here(), {
         projectId,
@@ -786,7 +838,15 @@ export class StoryServers {
 
   /** A server, as the Git flows use it. */
   private git(server: StoryServer): GitServer {
+    const cloud = server.entry.cloud;
     return {
+      ...(cloud && {
+        repository: server.info?.workspace,
+        fetchBranch: (root: string, branch: string) =>
+          cloudBranch(cloud, branch, this.windowsApi(), this.deps.cloud).then(
+            (bundle) => fetchBundledBranch(root, branch, bundle),
+          ),
+      }),
       host: server.entry.host,
       target: server.target,
       projectsDirectory: server.info?.projectsDirectory,
@@ -876,7 +936,9 @@ export class StoryServers {
   }
 
   private saveEntries() {
-    const entries = [...this.servers.values()].map((server) => server.entry);
+    const entries = [...this.servers.values()]
+      .filter((server) => !server.entry.cloud)
+      .map((server) => server.entry);
     try {
       writeFileSync(
         this.deps.file,
@@ -889,6 +951,11 @@ export class StoryServers {
       this.deps.log(`could not save the servers: ${String(error)}`);
     }
   }
+}
+
+/** A Cloud Sandbox story queued or running: its sandbox stays awake. */
+function cloudActive(status: string | undefined) {
+  return status === "ready" || status === "in-progress";
 }
 
 /** This computer's own API, which a server reaches only through SSH. */

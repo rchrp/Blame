@@ -9,7 +9,8 @@
 
 import { spawn } from "node:child_process";
 import { connect, createServer, type AddressInfo } from "node:net";
-import { Duplex } from "node:stream";
+import { Duplex, PassThrough } from "node:stream";
+import { createWebSocketStream, WebSocket } from "ws";
 
 export type ServerLink = {
   stream: Duplex;
@@ -39,6 +40,66 @@ export function socketDial(path: string): ServerDial {
       }),
       why: () => reason || "The Blame server's socket closed.",
       gone: new Promise((resolve) => socket.once("close", () => resolve())),
+    };
+  };
+}
+
+/**
+ * A Blame server in a cloud sandbox, by WebSocket through the sandbox's
+ * gateway. Each dial asks where to and with what capability again: a
+ * capability lives seconds, and the sandbox may have been woken elsewhere.
+ */
+export function websocketDial(
+  open: () => Promise<{ url: string; headers?: Record<string, string> }>,
+): ServerDial {
+  return () => {
+    const toServer = new PassThrough();
+    const fromServer = new PassThrough();
+    const stream = Duplex.from({ readable: fromServer, writable: toServer });
+    let reason = "";
+    let socket: WebSocket | undefined;
+    let ended!: () => void;
+    const gone = new Promise<void>((resolve) => (ended = resolve));
+    const opened = (async () => {
+      const target = await open();
+      if (stream.destroyed) throw new Error("The link was closed.");
+      const current = new WebSocket(target.url, {
+        headers: target.headers,
+        maxPayload: 64 * 1024 * 1024,
+      });
+      socket = current;
+      await new Promise<void>((resolve, reject) => {
+        current.once("open", () => resolve());
+        current.once("error", reject);
+        current.once("unexpected-response", (_request, response) =>
+          reject(
+            new Error(
+              `The cloud sandbox refused the connection (HTTP ${response.statusCode}).`,
+            ),
+          ),
+        );
+      });
+      const remote = createWebSocketStream(current);
+      remote.on("error", (error) => (reason ||= error.message));
+      toServer.pipe(remote);
+      remote.pipe(fromServer);
+      current.once("close", (code, why) => {
+        reason ||= why.toString() || `The cloud sandbox closed (${code}).`;
+        stream.destroy();
+        ended();
+      });
+    })();
+    opened.catch((error: unknown) => {
+      reason = error instanceof Error ? error.message : String(error);
+      stream.destroy();
+      ended();
+    });
+    stream.once("close", () => socket?.close());
+    return {
+      stream,
+      opened,
+      why: () => reason || "The connection to the cloud sandbox closed.",
+      gone,
     };
   };
 }

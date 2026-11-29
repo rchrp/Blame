@@ -24,6 +24,11 @@ import {
 } from "../../server/server-install.ts";
 import { releasesRepository } from "../desktop-update-channel.ts";
 import type { StoryServers } from "./story-servers.ts";
+import {
+  removeServerKey,
+  saveServerKey,
+  serverKeys,
+} from "./story-server-keys.ts";
 
 type Arch = "arm64" | "x64";
 
@@ -187,7 +192,7 @@ export function registerStoryServerSetupIpc(options: {
   });
   ipcMain.handle("story-servers:keys", async (event, value: unknown) => {
     guard(event.sender);
-    return servers().keys(target(value).host);
+    return serverKeys(servers().connected(target(value).host));
   });
   ipcMain.handle("story-servers:save-key", async (event, value: unknown) => {
     guard(event.sender);
@@ -201,7 +206,7 @@ export function registerStoryServerSetupIpc(options: {
       throw new Error("Choose the key's provider.");
     if (typeof input.apiKey !== "string" || !input.apiKey.trim())
       throw new Error("Enter the key.");
-    return servers().saveKey(target(value).host, {
+    return saveServerKey(servers().connected(target(value).host), {
       providerId: input.providerId,
       apiKey: input.apiKey.trim(),
       ...(typeof input.label === "string" && input.label.trim()
@@ -216,7 +221,7 @@ export function registerStoryServerSetupIpc(options: {
     guard(event.sender);
     const id = String((value as { id?: unknown } | null)?.id ?? "");
     if (!id) throw new Error("No key to remove.");
-    return servers().removeKey(target(value).host, id);
+    return removeServerKey(servers().connected(target(value).host), id);
   });
 }
 

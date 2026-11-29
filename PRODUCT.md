@@ -31,7 +31,7 @@ Site language in use: "the ADE for verifiable agentic development"; "From story 
 - Workflow: open a Git repository or create a project → configure an AI provider and project Code Practices → write a user story → send it to an agent → review the result in its worktree and preview → request changes, reject, or approve and merge.
 - Lifecycle stages a story moves through: queue, development, review, merge.
 - Quick Chat is for smaller changes, debugging and code exploration outside the backlog.
-- Local execution uses native worktrees on Linux, Lima on macOS and WSL on Windows. Managed Cloud Previews sync a workspace snapshot to a Vercel Sandbox, which is separate from deploying to the user's own Vercel account.
+- Local execution uses native worktrees on Linux, Lima on macOS and WSL on Windows. A Cloud Sandbox story syncs a workspace snapshot to a Vercel Sandbox, where its agent works and its app runs, so it keeps going while the computer sleeps. This is separate from deploying to the user's own Vercel account.
 - The desktop app provides filesystem, Git, terminal and local runtime access; the web frontend alone does not.
 - Users bring their own AI provider credentials. Provider usage is billed by the provider.
 
@@ -40,9 +40,9 @@ Site language in use: "the ADE for verifiable agentic development"; "From story 
 - Core features: backlog-driven development, isolated Git worktrees, Quick Chat, project Code Practices, integrated previews and review, bring-your-own AI providers, Light Semantic Harness, MCP servers, and a security audit area.
 - Ultra mode (switched on per message, in the composer's reasoning menu) lets the lead agent start up to four read-only helper agents in parallel: `explore` reads the code, `research` reads the web, `review` reads the current changes. Helpers cannot edit files or run commands, and the lead stays responsible for the work. Helper agents are not offered with Claude Code. (The website still names the earlier specialist roles.)
 - Account sync restores stories and conversations, Code Practices and preferences, provider connections, and configured MCP servers on another computer.
-- Plans: the free core covers projects, backlog, conversations, local worktrees, local previews and own provider credentials. **Blame Cloud is $20/month** and pays for hosted services: cloud voice transcription, managed Vercel previews and new hosted file uploads. Existing files stay accessible after a subscription ends.
+- Plans: the free core covers projects, backlog, conversations, local worktrees, local previews and own provider credentials. **Blame Cloud is $20/month** and pays for hosted services: cloud voice transcription, Cloud Sandboxes (a story's agent and app in a managed Vercel Sandbox) and new hosted file uploads. Existing files stay accessible after a subscription ends.
 - Licence: AGPL-3.0-only, open source at github.com/rchrp/Blame. Self-hosting is not yet turnkey (see `docs/open-source-readiness.tex`).
-- Terminology to keep: ADE, user story, Code Practices, smart worktrees, Cloud Previews, Quick Chat, Light Semantic Harness, controlled merge, Blame Cloud (never "Premium": the plan pays for hosting, not for features).
+- Terminology to keep: ADE, user story, Code Practices, smart worktrees, Cloud Sandbox (the run mode once called Cloud Preview; its id stays `vercel-compose`), Quick Chat, Light Semantic Harness, controlled merge, Blame Cloud (never "Premium": the plan pays for hosting, not for features).
 - Languages: the product and website are in English. The website also has French legal pages (`app/fr`); no full French UI has been confirmed.
 
 ## Brand Commitments

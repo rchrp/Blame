@@ -37,6 +37,7 @@ import type { BlameServerClient } from "../../server/server-client.ts";
 import {
   StoryServers,
   type StoryPlacement,
+  type StoryServersDeps,
   type StoryServerView,
 } from "./story-servers.ts";
 import { routeWorkspaceCalls } from "../workspace-client.ts";
@@ -64,6 +65,8 @@ export type EngineHostRegistration = {
   storyServers?: {
     /** The file listing them (`servers.json` in the app's data). */
     file: string;
+    /** How Cloud Sandbox stories' sandboxes are woken. */
+    cloud?: StoryServersDeps["cloud"];
   };
   /** Adds what only main knows to a window's call (the git flows'), then makes it. */
   prepareCall?(
@@ -306,7 +309,6 @@ class ServerEngineHost {
   async shutdown() {}
 }
 
-
 let host: EngineHostProcess | ServerEngineHost | undefined;
 let stories: StoryServers | undefined;
 
@@ -359,6 +361,7 @@ export function registerEngineIpcHandlers(
           : engine.router.broadcast(event),
       changed: (views) => tellStoryServers(views),
       log: (line) => log.info(`[story servers] ${line}`),
+      cloud: registration.storyServers.cloud,
     }).start();
     stories = servers;
     engine.router.rewrite = (event) =>
@@ -390,81 +393,102 @@ export function registerEngineIpcHandlers(
       throw new Error("Untrusted story servers request");
     return stories?.removeServer(String(host ?? "")) ?? [];
   });
-  ipcMain.handle("story-servers:place", (event, placements: unknown, projectId: unknown) => {
-    if (!registration.isAppWindow(event.sender))
-      throw new Error("Untrusted story servers request");
-    stories?.place(
-      Array.isArray(placements) ? (placements as StoryPlacement[]) : [],
-      typeof projectId === "string" ? projectId : undefined,
-    );
-    return null;
-  });
-  const known = new Set<number>();
-  ipcMain.handle("engine:call", async (event, method: unknown, input: unknown) => {
-    if (!registration.isAppWindow(event.sender))
-      throw new Error("Untrusted engine request");
-    if (!engineHostMethods.includes(method as EngineHostMethod))
-      throw new Error(`Unknown engine call ${String(method)}`);
-    const viewer = event.sender;
-    // A story, session or worktree of a server: its own engine host.
-    if (stories?.any && sessionMethods.has(String(method)))
-      await stories.placementsKnown(5_000);
-    const target = stories?.engineTarget(method as EngineHostMethod, input);
-    if (target === "split") {
-      if (!engine.router.observe(viewer, "status", input as never))
-        throw new Error("status cannot be called from a window");
-      watchViewer(viewer);
-      return stories!.splitStatus(viewer, input as { sessions: string[] }, (part) =>
-        engine.call("status", part),
+  ipcMain.handle(
+    "story-servers:place",
+    (event, placements: unknown, projectId: unknown) => {
+      if (!registration.isAppWindow(event.sender))
+        throw new Error("Untrusted story servers request");
+      stories?.place(
+        Array.isArray(placements) ? (placements as StoryPlacement[]) : [],
+        typeof projectId === "string" ? projectId : undefined,
       );
-    }
-    if (target && target !== "all") {
+      return null;
+    },
+  );
+  const known = new Set<number>();
+  ipcMain.handle(
+    "engine:call",
+    async (event, method: unknown, input: unknown) => {
+      if (!registration.isAppWindow(event.sender))
+        throw new Error("Untrusted engine request");
+      if (!engineHostMethods.includes(method as EngineHostMethod))
+        throw new Error(`Unknown engine call ${String(method)}`);
+      const viewer = event.sender;
+      // A story, session or worktree of a server: its own engine host.
+      if (stories?.any && sessionMethods.has(String(method)))
+        await stories.placementsKnown(5_000);
+      const target = stories?.engineTarget(method as EngineHostMethod, input);
+      if (target === "split") {
+        if (!engine.router.observe(viewer, "status", input as never))
+          throw new Error("status cannot be called from a window");
+        watchViewer(viewer);
+        return stories!.splitStatus(
+          viewer,
+          input as { sessions: string[] },
+          (part) => engine.call("status", part),
+        );
+      }
+      if (target && target !== "all") {
+        watchViewer(viewer);
+        return stories!.callServer(
+          target,
+          viewer,
+          method as EngineHostMethod,
+          input,
+        );
+      }
+      if (
+        !engine.router.observe(
+          viewer,
+          method as EngineHostMethod,
+          input as never,
+        )
+      )
+        throw new Error(`${String(method)} cannot be called from a window`);
       watchViewer(viewer);
-      return stories!.callServer(target, viewer, method as EngineHostMethod, input);
-    }
-    if (
-      !engine.router.observe(viewer, method as EngineHostMethod, input as never)
-    )
-      throw new Error(`${String(method)} cannot be called from a window`);
-    watchViewer(viewer);
-    if (method === "connect") {
-      // Nothing is told for a window that would sign the others out.
-      const told = engine.router.connect(viewer, input as EngineHostInput<"connect">);
-      if (!told) return null;
-      input = told;
-      const answer = await engine.call("connect", told);
-      // Each server is told what it may use of this connection.
-      stories?.windowsConnected();
+      if (method === "connect") {
+        // Nothing is told for a window that would sign the others out.
+        const told = engine.router.connect(
+          viewer,
+          input as EngineHostInput<"connect">,
+        );
+        if (!told) return null;
+        input = told;
+        const answer = await engine.call("connect", told);
+        // Each server is told what it may use of this connection.
+        stories?.windowsConnected();
+        return answer;
+      }
+      const call = (prepared: unknown) =>
+        engine.call(method as EngineHostMethod, prepared);
+      // A Blame server adds what it knows of its own git flows.
+      const local =
+        registration.prepareCall && !server
+          ? registration.prepareCall(method as EngineHostMethod, input, call)
+          : call(input);
+      if (target !== "all") return local;
+      // The windows' projects and queue are every machine's.
+      const remote = stories!.connectedServers().map((each) =>
+        stories!
+          .callServer(each, viewer, method as EngineHostMethod, input)
+          .then((answer) => ({ each, answer }))
+          .catch(() => undefined),
+      );
+      const [answer, ...others] = await Promise.all([local, ...remote]);
+      if (method === "storyQueueState") {
+        for (const other of others)
+          if (other?.answer && other.each.runnerId)
+            stories!.mergeQueue(other.each.runnerId, other.answer as never);
+        return stories!.mergeQueue("local", answer as never);
+      }
+      if (method === "running")
+        return [
+          ...((answer as string[]) ?? []),
+          ...others.flatMap((other) => (other?.answer as string[]) ?? []),
+        ];
       return answer;
-    }
-    const call = (prepared: unknown) =>
-      engine.call(method as EngineHostMethod, prepared);
-    // A Blame server adds what it knows of its own git flows.
-    const local = registration.prepareCall && !server
-      ? registration.prepareCall(method as EngineHostMethod, input, call)
-      : call(input);
-    if (target !== "all") return local;
-    // The windows' projects and queue are every machine's.
-    const remote = stories!.connectedServers().map((each) =>
-      stories!
-        .callServer(each, viewer, method as EngineHostMethod, input)
-        .then((answer) => ({ each, answer }))
-        .catch(() => undefined),
-    );
-    const [answer, ...others] = await Promise.all([local, ...remote]);
-    if (method === "storyQueueState") {
-      for (const other of others)
-        if (other?.answer && other.each.runnerId)
-          stories!.mergeQueue(other.each.runnerId, other.answer as never);
-      return stories!.mergeQueue("local", answer as never);
-    }
-    if (method === "running")
-      return [
-        ...((answer as string[]) ?? []),
-        ...others.flatMap((other) => (other?.answer as string[]) ?? []),
-      ];
-    return answer;
-  });
+    },
+  );
 
   function watchViewer(viewer: WebContents) {
     if (!known.has(viewer.id)) {
@@ -481,7 +505,8 @@ export function registerEngineIpcHandlers(
         for (const subscription of engine.router.forget(viewer.id))
           void engine.call("unfollow", { subscription }).catch(() => undefined);
         const signOut = engine.router.signOutLeft();
-        if (signOut) void engine.call("connect", signOut).catch(() => undefined);
+        if (signOut)
+          void engine.call("connect", signOut).catch(() => undefined);
       });
     }
   }
@@ -495,6 +520,11 @@ function tellStoryServers(views: StoryServerView[]) {
 }
 
 /** A terminal in a server story's worktree: ssh to it, if a server has it. */
+/** A Cloud Sandbox story's terminal, opened through its sandbox's server. */
+export function storyServerCloudTerminal(path: string) {
+  return stories?.cloudTerminal(path);
+}
+
 export function storyServerTerminal(path: string) {
   return stories?.terminalCommand(path);
 }

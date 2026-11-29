@@ -112,6 +112,7 @@ export default await Env.create(new URL('../', import.meta.url), {
   BLAME_SANDBOX_SNAPSHOT_RETENTION_DAYS: Env.schema.number.optional(),
   BLAME_SANDBOX_DEPLOYMENT_ID: Env.schema.string.optional(),
   BLAME_SANDBOX_EGRESS_ALLOWLIST: Env.schema.string.optional(),
+  BLAME_SANDBOX_AGENT_EGRESS_ALLOWLIST: Env.schema.string.optional(),
   BLAME_PREVIEW_BASELINES_ENABLED: Env.schema.boolean.optional(),
   BLAME_PREVIEW_BASELINE_RETENTION_DAYS: Env.schema.number.optional(),
   BLAME_PREVIEW_BASELINE_MAX_UNREFERENCED: Env.schema.number.optional(),

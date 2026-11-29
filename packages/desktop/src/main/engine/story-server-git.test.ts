@@ -154,3 +154,62 @@ test("a server's story leaves with its work, and joins the project here", async 
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("a Cloud Sandbox story's branch comes from its bundle, checked, into the project here", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { createHash } = await import("node:crypto");
+  const { mkdtemp, readFile, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { fetchBundledBranch } = await import("./story-server-git.ts");
+  const root = await mkdtemp(join(tmpdir(), "blame-cloud-branch-test-"));
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+  try {
+    const here = join(root, "here");
+    const sandbox = join(root, "sandbox");
+    execFileSync("git", ["init", "--quiet", "--initial-branch=main", here]);
+    git(here, "config", "user.email", "demo@example.com");
+    git(here, "config", "user.name", "Demo");
+    await writeFile(join(here, "a.ts"), "1\n");
+    git(here, "add", ".");
+    git(here, "commit", "--quiet", "-m", "first");
+    execFileSync("git", ["clone", "--quiet", here, sandbox]);
+    git(sandbox, "config", "user.email", "agent@example.com");
+    git(sandbox, "config", "user.name", "Agent");
+    git(sandbox, "checkout", "--quiet", "-b", "blame/story-1");
+    await writeFile(join(sandbox, "a.ts"), "2\n");
+    git(sandbox, "commit", "--quiet", "-am", "the story's work");
+    const bundle = join(root, "story.bundle");
+    git(
+      sandbox,
+      "bundle",
+      "create",
+      "--quiet",
+      bundle,
+      "blame/story-1",
+      "^main",
+    );
+    const content = await readFile(bundle);
+    const downloadUrl = `data:application/octet-stream;base64,${content.toString("base64")}`;
+    const sha256 = createHash("sha256").update(content).digest("hex");
+    await assert.rejects(
+      fetchBundledBranch(here, "blame/story-1", {
+        downloadUrl,
+        sha256: "0".repeat(64),
+      }),
+      /checksum/,
+    );
+    await fetchBundledBranch(here, "blame/story-1", { downloadUrl, sha256 });
+    assert.equal(
+      git(here, "log", "-1", "--format=%s", "blame/story-1"),
+      "the story's work",
+    );
+    await assert.rejects(
+      fetchBundledBranch(here, "-bad", { downloadUrl, sha256 }),
+      /not valid/,
+    );
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

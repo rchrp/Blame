@@ -5,7 +5,7 @@ import type { CloudAuthContextValue } from "@/context/cloud-auth"
  * ones that cost money to run. Everything else works without an account.
  */
 const hostedServices = {
-  "cloud-preview": { name: "Cloud Previews", plural: true, premium: true },
+  "cloud-preview": { name: "Cloud Sandboxes", plural: true, premium: true },
   "voice-transcription": {
     name: "Cloud voice transcription",
     plural: false,

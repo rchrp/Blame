@@ -92,6 +92,10 @@ export function hostedRoutes() {
       router
         .post('/:id/component-preview', [PreviewSessionsController, 'componentPreview'])
         .use(middleware.premium({ feature: 'cloud_preview' }))
+      router
+        .post('/:id/agent-server', [PreviewSessionsController, 'agentServer'])
+        .use(middleware.premium({ feature: 'cloud_preview' }))
+      router.post('/keep-awake', [PreviewSessionsController, 'keepAwake'])
     })
     .prefix('preview-sessions')
     .as('preview_sessions')

@@ -1,4 +1,5 @@
 import { dirname, join } from "node:path";
+import { cloudSandboxes } from "./engine/cloud-sandbox-previews.ts";
 import { registerPreviewDevicesIpc } from "./ipc/preview-devices-ipc";
 import {
   app,
@@ -183,6 +184,7 @@ export function registerDesktopIpcHandlers(options: DesktopIpcOptions) {
     desktop: engineDesktopServices(previews),
     storyServers: {
       file: join(app.getPath("userData"), "servers.json"),
+      cloud: cloudSandboxes(previews),
     },
     prepareCall: (method, input, call) =>
       engineGitFlowCall(method, input, call, (worktree) =>

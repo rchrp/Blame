@@ -27,8 +27,9 @@ import { publicAssetUrl } from "@/lib/public-asset-url"
 const premiumFeatures = [
   {
     icon: CloudIcon,
-    title: "Managed cloud previews",
-    description: "Share a running preview of any story, no local setup.",
+    title: "Cloud Sandboxes",
+    description:
+      "Agent and app run in the cloud. Keeps going when your Mac sleeps.",
   },
   {
     icon: MicIcon,
@@ -122,7 +123,7 @@ export function PremiumPanel({
             variants={riseIn}
             className="mt-3 text-[15px] leading-6 text-foreground/65"
           >
-            Cloud previews, voice and uploads, hosted by Blame. Everything
+            Cloud Sandboxes, voice and uploads, hosted by Blame. Everything
             local, and your own AI providers, stay free.
           </motion.p>
           <motion.ul className="mt-7 grid gap-3" variants={staggerContainer(0.08)}>

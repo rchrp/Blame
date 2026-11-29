@@ -3,17 +3,19 @@
 // host (the agents, their stories and tasks) for the clients that attach to
 // its socket, and keeps running when they leave.
 
+import { execFile } from "node:child_process";
 import { appendFileSync, chmodSync, mkdirSync, rmSync } from "node:fs";
 import { connect, createServer, type Server } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { format } from "node:util";
+import { format, promisify } from "node:util";
 import {
   engineHostMethods,
   type EngineHostMethod,
 } from "@blame/agent-runtime/engine-protocol";
 import { serverPaths, type ServerPaths } from "./server-paths.ts";
 import { openWorktrees } from "./server-worktrees.ts";
+import { ServerTerminals } from "./server-terminals.ts";
 import { ServerGateway } from "./server-gateway.ts";
 import {
   callWorkspaceMethod,
@@ -43,10 +45,20 @@ import { ServerCallError } from "./server-protocol.ts";
 import { ingressConfig, ingressRefusal } from "./ingress/ingress-config.ts";
 import { startIngress, type ServerIngress } from "./ingress/server-ingress.ts";
 import { runnerForApi, serverIdentity } from "./server-identity.ts";
+import {
+  CloudGithub,
+  cloudAgentPreview,
+  cloudStorySync,
+  cloudStoryPath,
+  keepSandboxAwake,
+  listenForApps,
+  readCloudConfig,
+} from "./server-cloud.ts";
 import { ClientApiRelay } from "./client-api-relay.ts";
 import { projectMirrors } from "./project-mirrors.ts";
 
 const serverVersion = process.env.BLAME_SERVER_VERSION?.trim() || "development";
+const execFileAsync = promisify(execFile);
 // packages/desktop, from src/server/ or out/server/.
 const applicationPath = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -55,15 +67,26 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   // and log) are the user's alone, whatever is written in them. Worktrees
   // are not: a preview's containers run some steps as root without any
   // capability, which reads only what others may read, as in the app's
-  // runtime VM.
-  process.umask(0o022);
+  // runtime VM. In a story's cloud sandbox, its agent and the project's
+  // code share the workspace through their group: what one writes, the
+  // other may change.
+  // In a story's cloud sandbox: its API and token come from the runner.
+  const cloud = readCloudConfig();
+  // Its story pushes to GitHub itself, with the GitHub App's token.
+  const github = cloud
+    ? new CloudGithub(cloud, {
+        git: (cwd, args) =>
+          execFileAsync("git", args, { cwd }).then(({ stdout }) => stdout),
+      })
+    : undefined;
+  process.umask(cloud ? 0o002 : 0o022);
   for (const directory of [paths.stateDirectory, paths.dataDirectory]) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     chmodSync(directory, 0o700);
   }
   const log = fileLog(paths.log);
   setServerLogger(log);
-  void openWorktrees(log);
+  if (!cloud) void openWorktrees(log);
   // The preview variables people set on this server, sealed with its key.
   configurePreviewVariables(
     join(paths.dataDirectory, "preview-variables.json"),
@@ -91,6 +114,7 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   // name no machine.
   let runner: string | undefined;
   const learnRunner = (connect: unknown) => {
+    if (cloud) return void (runner = cloud.runner);
     const url = (connect as { api?: { url?: string } | null } | undefined)?.api
       ?.url;
     runner = runnerForApi(id, url, (value) => clientApi.carries(value));
@@ -127,6 +151,7 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     log: (line) => log.info(line),
     storyRunner: () => runner,
     mirrors,
+    ...(cloud ? { cloudPreview: cloudAgentPreview(cloud) } : {}),
   });
   const host = engine;
   watchAgentWorkspaces(host.activeWorkspaces);
@@ -210,6 +235,17 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     if (method === "unfollow") follows.get(client.id)?.delete(subscription);
     // An app reaches this server's API through its own forward: the host
     // reaches it on this computer's loopback.
+    // In the cloud, the API is the one the runner gave: no app changes it.
+    if (method === "connect" && cloud) return null;
+    // A cloud sandbox's story reaches GitHub itself, with the App's token.
+    if (
+      cloud &&
+      github &&
+      (method === "storyApprove" || method === "openPullRequest")
+    ) {
+      await github.prepare(cloudStoryPath(cloud.runner));
+      if (method === "storyApprove") input = { ...input, push: true };
+    }
     if (method === "connect") {
       input = await ownApi(input, localApi);
       learnRunner(input);
@@ -275,12 +311,32 @@ export async function serve(paths: ServerPaths = serverPaths()) {
         ingress?.forget(String((input as { worktree?: unknown })?.worktree));
       return result;
     });
+  // A cloud sandbox's terminals, in its story's folder (the app's panel).
+  const terminals = cloud
+    ? new ServerTerminals({
+        root: cloudStoryPath(cloud.runner),
+        emit: (event) => gateway.broadcast("terminal", event),
+      })
+    : undefined;
+  if (terminals) {
+    gateway.serve("terminal.start", (value) =>
+      terminals.start((value ?? {}) as Parameters<typeof terminals.start>[0]),
+    );
+    gateway.serve("terminal.write", (value) =>
+      terminals.write((value ?? {}) as Parameters<typeof terminals.write>[0]),
+    );
+    gateway.serve("terminal.stop", (value) =>
+      terminals.stop((value ?? {}) as Parameters<typeof terminals.stop>[0]),
+    );
+  }
   gateway.serve("server.status", () => ({
     version: serverVersion,
     pid: process.pid,
     clients: gateway.attached,
     id,
     projectsDirectory: mirrors.directory,
+    // A story's cloud sandbox: the path its agent works in.
+    ...(cloud ? { workspace: cloudStoryPath(cloud.runner) } : {}),
   }));
   startWorkspaceServer((channel, payload) =>
     gateway.broadcast(channel, payload),
@@ -295,10 +351,31 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     server.listen(paths.socket, () => resolve());
   });
   chmodSync(paths.socket, 0o600);
+  const apps = cloud
+    ? await listenForApps(cloud.websocketPort, (stream) =>
+        gateway.accept(stream),
+      )
+    : undefined;
+  const awake = cloud
+    ? keepSandboxAwake(
+        cloud,
+        async () =>
+          ((await host.call("running", undefined as never)) as string[])
+            .length > 0,
+        { log: (line) => log.warn(line) },
+      )
+    : undefined;
+  if (cloud) {
+    learnRunner(undefined);
+    void host
+      .call("connect", { api: cloud.api })
+      .catch((error: unknown) => log.warn("could not reach the API", error));
+  }
   // Told in the background: an API that does not answer never holds the
   // socket back. An app that already spoke knows better.
   void (async () => {
     const told = await clientState.load();
+    if (cloud) told.connect = undefined;
     if (told.connect && !appSpoke) learnRunner(told.connect);
     if (told.connect && !appSpoke)
       await host
@@ -311,6 +388,13 @@ export async function serve(paths: ServerPaths = serverPaths()) {
           .catch((error: unknown) =>
             log.warn("could not sync a window again", error),
           );
+    // A cloud sandbox woken with no app open: it knows its story itself.
+    if (cloud && !told.syncs.length && !appSpoke)
+      await cloudStorySync(cloud)
+        .then((sync) => host.call("storySync", sync as never))
+        .catch((error: unknown) =>
+          log.warn("could not sync the cloud story", error),
+        );
   })();
   log.info(
     `Blame server ${serverVersion} listens on ${paths.socket} (pid ${process.pid})`,
@@ -318,6 +402,9 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   const stop = once(async () => {
     await shutdown(server, gateway, host, paths, log);
     await ingress?.close();
+    awake?.stop();
+    terminals?.stopAll();
+    await apps?.close();
     await localApi.close();
     await clientApi.close();
   });

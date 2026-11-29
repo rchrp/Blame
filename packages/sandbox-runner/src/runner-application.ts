@@ -15,7 +15,23 @@ import type {
   RuntimeObservation,
   RuntimeSelection,
 } from "@blame/preview-runtime";
-import { parsePreviewEnvironmentSecrets } from "@blame/preview-runtime";
+import {
+  agentServerSandbox,
+  parsePreviewEnvironmentSecrets,
+} from "@blame/preview-runtime";
+import { AgentServerSupervisor } from "./agent-server/agent-server-supervisor.js";
+import { shareEndpointsWithAgent } from "./agent-server/agent-preview-endpoints.js";
+import {
+  agentProjectState,
+  exportAgentProject,
+  importAgentProject,
+  uploadAgentProjectExport,
+} from "./agent-server/agent-project.js";
+import {
+  addToGroup,
+  ensureIdentity,
+  identity as systemUserIdentity,
+} from "./bootstrap-runtime.js";
 import { removeEnvironmentFiles } from "./supervisor/environment-files.js";
 import type {
   RunnerPreviewStartResult,
@@ -63,6 +79,26 @@ const componentPreviews = new ComponentPreviewSupervisor({
   compose,
   prepareSandbox: () => prepareComponentPreviewSandbox(projectIdentity),
 });
+const agentServers = new AgentServerSupervisor({
+  identity: agentServerIdentity,
+});
+
+// The agent's user: its own, in the runtime group to work in the
+// workspace, and never in docker's (the daemon is the supervisor's alone:
+// the agent's commands run the project's code, and its previews are the
+// runner's own).
+async function agentServerIdentity() {
+  await ensureIdentity(agentServerSandbox.user, false);
+  await addToGroup(agentServerSandbox.user, "blame-runtime");
+  return systemUserIdentity(agentServerSandbox.user);
+}
+
+async function agentIdentities() {
+  return {
+    project: await projectIdentity(),
+    agent: await agentServerIdentity(),
+  };
+}
 
 export class RunnerApplication {
   async dispatch(request: RunnerRequest): Promise<unknown> {
@@ -105,6 +141,20 @@ export class RunnerApplication {
         return componentPreviews.output(request.cursor);
       case "component-preview-stop":
         return componentPreviews.stop();
+      case "agent-server-start":
+        return agentServers.start(await requiredPreparedState(), request);
+      case "agent-server-status":
+        return agentServers.status();
+      case "agent-server-stop":
+        return agentServers.stop();
+      case "agent-project-import":
+        return importAgentProject(request, { identities: agentIdentities });
+      case "agent-project-status":
+        return agentProjectState();
+      case "agent-project-export":
+        return exportAgentProject(request);
+      case "agent-project-export-upload":
+        return uploadAgentProjectExport(request.upload);
       case "surface-action": {
         const state = await requiredPreparedState();
         const service = state.plan?.services.find(
@@ -418,7 +468,7 @@ export class RunnerApplication {
         externallyCompatible: !state.plan!.networking.integratedPreviewRequired,
       };
     });
-    return {
+    const endpoints = {
       revision: state.endpointRevision,
       primaryRouteId:
         routes.find(
@@ -434,6 +484,8 @@ export class RunnerApplication {
         state.plan!.networking.integratedPreviewRequired,
       incompatibilityReasons: state.plan!.networking.incompatibilityReasons,
     };
+    await shareEndpointsWithAgent(endpoints);
+    return endpoints;
   }
 
   private async logs(cursor?: string, serviceId?: string) {
@@ -470,6 +522,13 @@ export class RunnerApplication {
   private async importSource(
     request: Extract<RunnerRequest, { operation: "source-import" }>,
   ) {
+    // A Cloud Sandbox story's workspace is its agent's Git: a preview's
+    // snapshot would replace the agent's work.
+    if (await agentProjectState())
+      throw runnerError(
+        "AGENT_OWNS_WORKSPACE",
+        "This sandbox's workspace belongs to its story's agent.",
+      );
     const state = await readRuntimeState();
     if (state.running && !liveSourceImportAllowed(request.source))
       throw runnerError(

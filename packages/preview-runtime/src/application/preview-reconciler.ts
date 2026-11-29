@@ -324,7 +324,8 @@ export class PreviewReconciler {
   ) {
     if (
       record.profile === "local-container" ||
-      record.state.sync === "discarded"
+      record.state.sync === "discarded" ||
+      record.state.sync === "agent"
     )
       return;
     const preserveConflict = record.state.sync === "conflict";

@@ -85,3 +85,50 @@ async function accountKey(
     return null;
   }
 }
+
+type KeyServer = {
+  call(
+    method: "providers" | "saveCredential" | "deleteCredential",
+    input: unknown,
+  ): Promise<unknown>;
+};
+
+/** The model keys a server keeps for its agents (no secret in them). */
+export async function serverKeys(server: KeyServer) {
+  const answer = (await server.call("providers", {})) as {
+    credentials?: Array<{
+      id: string;
+      providerId: string;
+      label: string;
+      baseUrl: string | null;
+      storage?: string;
+    }>;
+  };
+  return (answer.credentials ?? [])
+    .filter((credential) => credential.storage === "device")
+    .map(({ id, providerId, label, baseUrl }) => ({
+      id,
+      providerId,
+      label,
+      baseUrl,
+    }));
+}
+
+/** A model key entered here for a server: it is kept there, sealed, never here. */
+export async function saveServerKey(
+  server: KeyServer,
+  input: {
+    providerId: string;
+    apiKey: string;
+    label?: string;
+    baseUrl?: string;
+  },
+) {
+  await server.call("saveCredential", { ...input, storage: "device" });
+  return serverKeys(server);
+}
+
+export async function removeServerKey(server: KeyServer, id: string) {
+  await server.call("deleteCredential", { id });
+  return serverKeys(server);
+}

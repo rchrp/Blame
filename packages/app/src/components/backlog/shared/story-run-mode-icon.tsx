@@ -20,7 +20,7 @@ const modes = {
   "vercel-compose": {
     className: "text-sky-600 dark:text-sky-300",
     icon: CloudIcon,
-    label: "Cloud Preview",
+    label: "Cloud Sandbox",
   },
   direct: {
     className: "text-muted-foreground",

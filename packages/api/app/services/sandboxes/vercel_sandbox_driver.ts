@@ -9,6 +9,7 @@ import { currentWorkspaceSnapshotPolicy } from '@blame/preview-runtime/workspace
 import { monitoring } from '#lib/monitoring/metrics'
 import { randomUUID } from 'node:crypto'
 import {
+  agentServerSandbox,
   componentPreviewSandbox,
   PreviewRuntimeError,
   resolveCapabilities,
@@ -163,7 +164,7 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
       timeout,
       snapshotExpiration: this.config.sandbox.snapshotRetentionDays * 86_400_000,
       keepLastSnapshots: { count: 1, deleteEvicted: true },
-      networkPolicy: this.networkPolicy(),
+      networkPolicy: this.networkPolicy(gatewayPorts),
       tags: {
         application: 'blame',
         deployment: shortTag(this.config.sandbox.deploymentId!),
@@ -199,7 +200,7 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
         timeout,
         snapshotExpiration: this.config.sandbox.snapshotRetentionDays * 86_400_000,
         keepLastSnapshots: { count: 1, deleteEvicted: true },
-        networkPolicy: this.networkPolicy(),
+        networkPolicy: this.networkPolicy(gatewayPorts),
       })
       await this.bootstrap(sandbox)
       const handle: VercelRuntimeHandle = {
@@ -240,7 +241,10 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     const payload = vercelHandle(handle)
     payload.generation += 1
     const sandbox = await this.sandbox(payload, true)
-    await sandbox.update({ ports: payload.gatewayPorts, networkPolicy: this.networkPolicy() })
+    await sandbox.update({
+      ports: payload.gatewayPorts,
+      networkPolicy: this.networkPolicy(payload.gatewayPorts),
+    })
     await this.bootstrap(sandbox)
     const handshake = await this.assertHandshake(sandbox, handle)
     await this.runnerCallWithSandbox(sandbox, handle, {
@@ -293,7 +297,7 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
             timeout,
             snapshotExpiration: this.config.sandbox.snapshotRetentionDays * 86_400_000,
             keepLastSnapshots: { count: 1, deleteEvicted: true },
-            networkPolicy: this.networkPolicy(),
+            networkPolicy: this.networkPolicy(payload.gatewayPorts),
             tags: {
               application: 'blame',
               deployment: shortTag(this.config.sandbox.deploymentId!),
@@ -702,7 +706,8 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     await this.providerCall(operation, () => sandbox.delete())
   }
 
-  private async runnerCall<T>(
+  /** @internal also the agent server's (vercel_agent_server_driver.ts). */
+  async runnerCall<T>(
     handle: RuntimeHandle,
     request: Record<string, unknown>,
     options?: RunnerCallOptions
@@ -712,7 +717,8 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     return this.runnerCallWithSandbox<T>(sandbox, handle, request, options)
   }
 
-  private async runnerCallWithSandbox<T>(
+  /** @internal also the agent server's (vercel_agent_server_driver.ts). */
+  async runnerCallWithSandbox<T>(
     sandbox: Sandbox,
     handle: RuntimeHandle,
     request: Record<string, unknown>,
@@ -838,7 +844,8 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     return response
   }
 
-  private sandbox(handle: VercelRuntimeHandle, resume: boolean) {
+  /** @internal also the agent server's (vercel_agent_server_driver.ts). */
+  sandbox(handle: VercelRuntimeHandle, resume: boolean) {
     return this.providerCall('get', () =>
       Sandbox.get({ ...this.credentials(), name: handle.sandboxName, resume })
     )
@@ -864,13 +871,14 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
       })
     }
     await this.providerCall('update', () =>
-      sandbox.update({ ports, networkPolicy: this.networkPolicy() })
+      sandbox.update({ ports, networkPolicy: this.networkPolicy(ports) })
     )
     payload.gatewayPorts = ports
     return this.sandbox(payload, false)
   }
 
-  private async findSandbox(handle: VercelRuntimeHandle, resume: boolean) {
+  /** @internal also the agent server's (vercel_agent_server_driver.ts). */
+  async findSandbox(handle: VercelRuntimeHandle, resume: boolean) {
     try {
       return await this.sandbox(handle, resume)
     } catch (error) {
@@ -895,10 +903,15 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     return token && projectId && teamId ? { token, projectId, teamId } : {}
   }
 
-  private networkPolicy(): NetworkPolicy {
+  // A sandbox with its agent also reaches the model providers and the API.
+  /** @internal also the agent server's (vercel_agent_server_driver.ts). */
+  networkPolicy(ports: readonly number[]): NetworkPolicy {
     return vercelNetworkPolicy([
       ...this.config.sandbox.egressAllowlist,
       ...this.config.artifactTransferHosts,
+      ...(ports.includes(agentServerSandbox.gatewayPort)
+        ? this.config.sandbox.agentEgressAllowlist
+        : []),
     ]) as NetworkPolicy
   }
 
@@ -931,7 +944,8 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     }
   }
 
-  private async providerCall<T>(operation: string, callback: () => Promise<T>) {
+  /** @internal also the agent server's (vercel_agent_server_driver.ts). */
+  async providerCall<T>(operation: string, callback: () => Promise<T>) {
     let lastError: unknown
     for (let attempt = 0; attempt < 4; attempt += 1) {
       try {
@@ -954,7 +968,7 @@ function componentPreviewNotStarted() {
   })
 }
 
-async function measureRuntimePhase<T>(phase: string, operation: () => Promise<T>) {
+export async function measureRuntimePhase<T>(phase: string, operation: () => Promise<T>) {
   const startedAt = performance.now()
   let outcome = 'succeeded'
   try {

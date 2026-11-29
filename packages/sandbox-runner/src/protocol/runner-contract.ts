@@ -118,6 +118,36 @@ export type RunnerRequest = (
       cursor?: ComponentPreviewSandboxCursor;
     }
   | { operation: "component-preview-stop" }
+  | {
+      operation: "agent-server-start";
+      api: { url: string; token: string };
+      storyId: string;
+      routeId: string;
+    }
+  | { operation: "agent-server-status" }
+  | { operation: "agent-server-stop" }
+  | {
+      operation: "agent-project-import";
+      gitName?: string;
+      gitEmail?: string;
+      downloadUrl?: string;
+      sha256?: string;
+      size?: number;
+      github?: { repository: string; token: string };
+      storyId: string;
+      targetBranch: string;
+      branch: string;
+    }
+  | { operation: "agent-project-status" }
+  | { operation: "agent-project-export"; branch: string }
+  | {
+      operation: "agent-project-export-upload";
+      upload: {
+        url: string;
+        headers: Record<string, string>;
+        expiresAt: string;
+      };
+    }
 ) & { fencingToken: number };
 
 export type RunnerSuccess<T = unknown> = { ok: true; result: T };

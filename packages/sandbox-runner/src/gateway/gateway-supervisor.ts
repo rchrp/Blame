@@ -94,7 +94,7 @@ function idValue(flag: "-u" | "-g", user: string) {
   });
 }
 
-async function waitForListener(port: number) {
+export async function waitForListener(port: number) {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     if (await listenerReady(port)) return;
     await new Promise((resolve) => setTimeout(resolve, 50));
