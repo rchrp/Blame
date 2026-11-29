@@ -11,7 +11,9 @@ const providerUrl = 'https://sb-43901-abc.vercel.run'
 
 // A Cloud Sandbox story's sandbox with an injected driver, lock, tokens and
 // capability signer.
-function harness(options: { running?: boolean; host?: string; owner?: string } = {}) {
+function harness(
+  options: { running?: boolean; host?: string; owner?: string; github?: string } = {}
+) {
   const handle = {
     kind: 'vercel-sandbox',
     sandboxName: 'blame-x',
@@ -19,7 +21,8 @@ function harness(options: { running?: boolean; host?: string; owner?: string } =
     generation: 3,
     fencingToken: 1,
     gatewayPorts: [43_000],
-  } as unknown as RuntimeHandle & { gatewayPorts: number[] }
+    ...(options.github ? { agentGithubAccess: options.github } : {}),
+  } as unknown as RuntimeHandle & { gatewayPorts: number[]; agentGithubAccess?: string }
   const calls: Array<[string, unknown]> = []
   const service = new PreviewAgentServerService({
     artifacts: {
@@ -99,6 +102,7 @@ function harness(options: { running?: boolean; host?: string; owner?: string } =
       },
     },
     owner: async (id) => ({ id }) as never,
+    story: async (_owner, id) => (id === storyId ? { projectId: 'project-1' } : undefined),
     apiUrl: () => 'https://api.blame.so/api/v1',
   })
   return { calls, handle, service }
@@ -204,6 +208,51 @@ test.group('Cloud Sandbox agent server', () => {
           size: 1,
         }),
       /unavailable/
+    )
+  })
+
+  test('the level of GitHub access chosen at wake bounds what its server may ask', async ({
+    assert,
+  }) => {
+    const woken = harness()
+    await woken.service.start('user-1', sessionId, 'read')
+    assert.equal(woken.handle.agentGithubAccess, 'read')
+    const name = `server:cloud-${storyId}`
+    await harness({ github: 'write' }).service.assertGithubLevel(
+      'user-1',
+      name,
+      'project-1',
+      'write'
+    )
+    await harness({ github: 'read' }).service.assertGithubLevel('user-1', name, 'project-1', 'read')
+    await assert.rejects(
+      () =>
+        harness({ github: 'read' }).service.assertGithubLevel('user-1', name, 'project-1', 'write'),
+      /read-only/
+    )
+    await assert.rejects(
+      () => harness().service.assertGithubLevel('user-1', name, 'project-1', 'read'),
+      /is off/
+    )
+    await assert.rejects(
+      () =>
+        harness({ github: 'write' }).service.assertGithubLevel(
+          'user-1',
+          name,
+          'other-project',
+          'read'
+        ),
+      /another project/
+    )
+    await assert.rejects(
+      () =>
+        harness({ github: 'write' }).service.assertGithubLevel(
+          'user-1',
+          'server:vps',
+          'project-1',
+          'read'
+        ),
+      /another project/
     )
   })
 

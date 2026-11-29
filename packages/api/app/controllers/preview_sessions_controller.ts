@@ -146,7 +146,13 @@ export default class PreviewSessionsController {
       const sessionId = context.params.id
       switch (body.action) {
         case 'start':
-          return await agentServers.start(ownerUserId, sessionId)
+          return await agentServers.start(
+            ownerUserId,
+            sessionId,
+            body.githubAccess === 'read' || body.githubAccess === 'write'
+              ? body.githubAccess
+              : 'off'
+          )
         case 'stop':
           return await agentServers.stop(ownerUserId, sessionId)
         case 'project-status':

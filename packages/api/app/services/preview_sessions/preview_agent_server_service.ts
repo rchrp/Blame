@@ -9,6 +9,9 @@ import VercelAgentServerDriver, {
   type AgentServerProviderRoute,
 } from '#services/sandboxes/vercel_agent_server_driver'
 import User from '#models/user'
+import UserStory from '#models/user_story'
+import Project from '#models/project'
+import { Exception } from '@adonisjs/core/exceptions'
 import env from '#start/env'
 import {
   agentServerSandbox,
@@ -49,10 +52,15 @@ export type PreviewAgentServerDependencies = {
   tokens?: Pick<ServerTokensService, 'mint'>
   owner?: (ownerUserId: string) => Promise<User>
   apiUrl?: () => string
+  story?: (ownerUserId: string, storyId: string) => Promise<{ projectId: string } | undefined>
 }
 
 // The longest a capability lives; the app asks for a new one before.
 const capabilityTtlSeconds = 60
+
+export type AgentGithubAccess = 'off' | 'read' | 'write'
+
+type AgentHandle = RuntimeHandle & { agentGithubAccess?: AgentGithubAccess }
 
 export type AgentServerGrant = {
   sessionId: string
@@ -73,6 +81,10 @@ export default class PreviewAgentServerService {
   private readonly tokens: Pick<ServerTokensService, 'mint'>
   private readonly owner: (ownerUserId: string) => Promise<User>
   private readonly apiUrl: () => string
+  private readonly story: (
+    ownerUserId: string,
+    storyId: string
+  ) => Promise<{ projectId: string } | undefined>
 
   constructor(dependencies: PreviewAgentServerDependencies = {}) {
     this.artifacts = dependencies.artifacts ?? new WorkspaceArtifactService()
@@ -84,16 +96,23 @@ export default class PreviewAgentServerService {
     this.tokens = dependencies.tokens ?? new ServerTokensService()
     this.owner = dependencies.owner ?? ((id) => User.findOrFail(id))
     this.apiUrl = dependencies.apiUrl ?? publicApiUrl
+    this.story = dependencies.story ?? ownedStory
   }
 
   /**
    * Starts the story's agent in its running sandbox, unless it already runs
    * there: a running server keeps its token and its turn.
    */
-  async start(ownerUserId: string, sessionId: string): Promise<AgentServerGrant> {
+  async start(
+    ownerUserId: string,
+    sessionId: string,
+    githubAccess: AgentGithubAccess = 'off'
+  ): Promise<AgentServerGrant> {
     return this.lock.withLock(sessionId, async ({ fencingToken }) => {
       const { handle, storyId } = await this.runningHandle(ownerUserId, sessionId)
       fenceRuntimeHandle(handle, fencingToken)
+      // What its server may ask GitHub for: the person's choice, now.
+      ;(handle as AgentHandle).agentGithubAccess = githubAccess
       await this.repository.setRuntimeHandle(sessionId, handle)
       const status = await this.driver.agentServerStatus(handle)
       const token = status.running
@@ -173,6 +192,33 @@ export default class PreviewAgentServerService {
     return { project: await this.driver.agentProjectStatus(handle) }
   }
 
+  /**
+   * A Cloud Sandbox server's GitHub token: refused for another project
+   * than its story's, or above the level the person chose for it.
+   */
+  async assertGithubLevel(
+    ownerUserId: string,
+    tokenName: string,
+    projectId: string,
+    level: 'read' | 'write'
+  ) {
+    const storyId = tokenName.startsWith('server:cloud-')
+      ? tokenName.slice('server:cloud-'.length)
+      : ''
+    const story = storyId ? await this.story(ownerUserId, storyId) : undefined
+    if (!story || story.projectId !== projectId)
+      throw githubDenied('This server works for another project.')
+    const session = await this.repository.latestForUserStory(ownerUserId, storyId, 'vercel-compose')
+    const handle = session ? await this.repository.getRuntimeHandle(session.id) : undefined
+    const allowed = (handle as AgentHandle | undefined)?.agentGithubAccess ?? 'off'
+    if (allowed === 'off' || (level === 'write' && allowed !== 'write'))
+      throw githubDenied(
+        allowed === 'off'
+          ? 'GitHub access for the agent is off for this project.'
+          : 'GitHub access for the agent is read-only for this project.'
+      )
+  }
+
   /** Keeps the sandbox awake while its agent works: its server's own call. */
   async keepAwake(ownerUserId: string, storyId: string) {
     const session = await this.repository.latestForUserStory(ownerUserId, storyId, 'vercel-compose')
@@ -246,6 +292,18 @@ export function agentServerRouteId(sessionId: string) {
 
 function publicApiUrl() {
   return `${env.get('APP_URL').replace(/\/$/, '')}/api/v1`
+}
+
+async function ownedStory(ownerUserId: string, storyId: string) {
+  const story = await UserStory.query()
+    .where('id', storyId)
+    .whereIn('projectId', Project.query().select('id').where('userId', ownerUserId))
+    .first()
+  return story ? { projectId: story.projectId } : undefined
+}
+
+function githubDenied(message: string) {
+  return new Exception(message, { status: 403, code: 'E_GITHUB_AGENT_ACCESS_DENIED' })
 }
 
 function denied(message: string) {

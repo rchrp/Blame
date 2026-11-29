@@ -18,6 +18,9 @@ const allowed: Array<[methods: readonly string[], path: RegExp]> = [
   [['POST'], /^\/api\/v1\/web\/search$/],
   // A Cloud Sandbox story's server keeps its sandbox awake during a turn.
   [['POST'], /^\/api\/v1\/preview-sessions\/keep-awake$/],
+  // and pushes its story with the GitHub App's token, for its story's
+  // project only and at the level the person chose (ProjectGithubController).
+  [['POST'], /^\/api\/v1\/projects\/[^/]+\/github\/agent-token$/],
 ]
 
 export function serverMayUse(method: string, path: string) {
