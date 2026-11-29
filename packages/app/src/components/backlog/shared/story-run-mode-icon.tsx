@@ -1,7 +1,14 @@
-import { CloudIcon, ContainerIcon, FolderGit2Icon } from "lucide-react"
+import {
+  CloudIcon,
+  ContainerIcon,
+  FolderGit2Icon,
+  ServerIcon,
+} from "lucide-react"
 
 import type { UserStory } from "@/components/backlog/data/backlog-data"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { usePlatform } from "@/context/platform"
+import { useStoryServers } from "@/lib/story-servers"
 import { cn } from "@/lib/utils"
 
 const modes = {
@@ -20,13 +27,25 @@ const modes = {
     icon: FolderGit2Icon,
     label: "Direct, in the project folder",
   },
+  server: {
+    className: "text-violet-600 dark:text-violet-300",
+    icon: ServerIcon,
+    label: "a Blame server",
+  },
 } as const
 
 // Where a story runs (or will run), as a small colored icon on its card.
 export function StoryRunModeIcon({ story }: { story: UserStory }) {
-  const mode = storyRunModeKey(story)
+  const servers = useStoryServers(usePlatform().storyServers)
+  const mode = story.runnerId ? "server" : storyRunModeKey(story)
   if (!mode) return null
-  const { className, icon: Icon, label } = modes[mode]
+  const { className, icon: Icon } = modes[mode]
+  const server = story.runnerId
+    ? servers.find(({ runnerId }) => runnerId === story.runnerId)
+    : undefined
+  const label = story.runnerId
+    ? `${server?.name ?? modes.server.label}, over SSH`
+    : modes[mode].label
   return (
     <Tooltip>
       <TooltipTrigger asChild>

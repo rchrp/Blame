@@ -14,6 +14,7 @@ import { InitializationPage } from "@/pages/initialization/page"
 import { SecurityPage } from "@/pages/security/page"
 import { BacklogStoreProvider } from "@/components/backlog/data/backlog-store"
 import { StoryServiceSync } from "@/components/backlog/data/story-service-sync"
+import { StoryServerPlacementSync } from "@/components/backlog/data/story-server-placement-sync"
 import { QuickChatStoreProvider } from "@/components/chat/data/quick-chat-store"
 import { EpicStoreProvider } from "@/components/orchestrator/data/epic-store"
 import { ConnectScreen } from "@/components/onboarding/connect-screen"
@@ -231,6 +232,7 @@ export function App() {
           <EpicStoreProvider>
             <EngineConnection />
             <StoryServiceSync />
+            <StoryServerPlacementSync />
             <ProjectInitializationRunner />
             <ProjectCodePracticesRunner />
             <PersonalizationSync />

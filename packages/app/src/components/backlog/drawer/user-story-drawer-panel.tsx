@@ -107,6 +107,7 @@ import {
 } from "@/components/backlog/drawer/drawer-resize-handle"
 import { useLatestCallback } from "@/lib/use-latest-callback"
 import { readStoryRunMode, type StoryRunMode } from "@/lib/runtime-preference"
+import { readStoryRunner } from "@/lib/story-servers"
 import type { Ambition } from "@/lib/personalization"
 import {
   actionInput,
@@ -291,6 +292,9 @@ export function UserStoryDrawerPanel({
   const [pendingAction, setPendingAction] = React.useState<DrawerAction>()
   const [runMode, setRunMode] = React.useState<StoryRunMode | null>(
     userStory?.runMode ?? null
+  )
+  const [runner, setRunner] = React.useState<string | null>(
+    userStory?.runnerId ?? null
   )
   useRuntimeWarmup(mode === "create" && (runMode ?? readStoryRunMode()) === "local-container")
   const [targetBranch, setTargetBranch] = React.useState<string | null>(
@@ -716,6 +720,7 @@ export function UserStoryDrawerPanel({
                 onChangedFileClick={handleOpenDevelopmentDiff}
                 onRunModeChange={changeRunMode}
                 runMode={runMode}
+                runner={runner}
                 onTargetBranchChange={changeTargetBranch}
                 targetBranch={targetBranch}
                 startsAfter={
@@ -806,10 +811,11 @@ export function UserStoryDrawerPanel({
   )
 
   // Applies right away to an existing story; a new one takes it on create.
-  function changeRunMode(next: StoryRunMode) {
+  function changeRunMode(next: StoryRunMode, nextRunner: string | null) {
     setRunMode(next)
+    setRunner(nextRunner)
     if (mode !== "create" && userStory)
-      void onUpdateUserStory(userStory, { runMode: next })
+      void onUpdateUserStory(userStory, { runMode: next, runnerId: nextRunner })
   }
 
   // Like the run mode; the first run locks it with the story's worktree.
@@ -850,6 +856,7 @@ export function UserStoryDrawerPanel({
               summaryFileAttachments
             ),
             runMode: runMode ?? readStoryRunMode(),
+            runnerId: runMode ? runner : readStoryRunner(),
             targetBranch,
             ambition,
             ...(newStartsAfter.length ? { startsAfter: newStartsAfter } : {}),
