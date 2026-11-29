@@ -1,0 +1,172 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import {
+  cloudStoryBranch,
+  wakeCloudStory,
+  type CloudSandboxDeps,
+} from "./cloud-story-sandbox.ts";
+
+const story = {
+  storyId: "story-1",
+  projectId: "project-1",
+  title: "Casual greeting!",
+  targetBranch: "main",
+};
+
+async function project() {
+  const path = await mkdtemp(join(tmpdir(), "blame-cloud-story-"));
+  const git = (...args: string[]) =>
+    execFileSync("git", args, { cwd: path, encoding: "utf8" });
+  git("init", "--quiet", "--initial-branch=main");
+  git("config", "user.email", "demo@example.com");
+  git("config", "user.name", "Demo Person");
+  await writeFile(join(path, "index.ts"), "export {}\n");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "first");
+  return path;
+}
+
+function harness(
+  path: string,
+  options: { session?: "none" | "suspended" } = {},
+) {
+  const calls: Array<{ action?: string; body?: unknown; url: string }> = [];
+  let imported = false;
+  const sessions = { created: 0, resumed: 0 };
+  const deps: CloudSandboxDeps = {
+    api: () => ({ url: "https://api.blame.test/api/v1", token: "app-token" }),
+    previews: {
+      find: async () =>
+        options.session === "none"
+          ? null
+          : {
+              id: "session-1",
+              state: {
+                host: options.session === "suspended" ? "suspended" : "running",
+              },
+            },
+      create: async () => {
+        sessions.created += 1;
+        return { id: "session-1", state: { host: "running" } };
+      },
+      command: async () => {
+        sessions.resumed += 1;
+        return { id: "session-1", state: { host: "resuming" } };
+      },
+      get: async () => ({ id: "session-1", state: { host: "running" } }),
+    },
+    projectPath: () => path,
+    git: async (cwd, args) =>
+      execFileSync("git", args, { cwd, encoding: "utf8" }),
+    log: () => undefined,
+    fetch: (async (url: string, init: RequestInit) => {
+      if (init.method === "PUT") {
+        calls.push({ url, action: "upload" });
+        return new Response("", { status: 200 });
+      }
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      assert.equal(
+        new Headers(init.headers).get("Authorization"),
+        "Bearer app-token",
+      );
+      calls.push({ url, action: String(body.action), body });
+      const answer =
+        body.action === "project-status"
+          ? { project: imported ? { storyId: "story-1" } : null }
+          : body.action === "project-prepare"
+            ? {
+                artifactId: "artifact-1",
+                url: "https://s3.example.test/put",
+                headers: { "content-type": "application/octet-stream" },
+              }
+            : body.action === "project-import"
+              ? ((imported = true), { imported: true })
+              : { url: "wss://sb-43901.vercel.run", capability: "cap" };
+      return new Response(JSON.stringify({ data: answer }));
+    }) as typeof fetch,
+    wakeTimeoutMs: 10_000,
+  };
+  return { calls, deps, sessions };
+}
+
+test("a cloud story's sandbox gets its project once, then its agent is dialed with a capability", async () => {
+  const path = await project();
+  try {
+    const { calls, deps } = harness(path);
+    const target = await wakeCloudStory(story, deps);
+    assert.deepEqual(target, {
+      url: "wss://sb-43901.vercel.run",
+      headers: { "x-blame-preview-capability": "cap" },
+      sessionId: "session-1",
+    });
+    assert.deepEqual(
+      calls.map(({ action }) => action),
+      [
+        "project-status",
+        "project-prepare",
+        "upload",
+        "project-import",
+        "start",
+      ],
+    );
+    const prepared = calls[1]!.body as { sha256: string; size: number };
+    assert.match(prepared.sha256, /^[a-f0-9]{64}$/);
+    assert.ok(prepared.size > 0);
+    assert.deepEqual(calls[3]!.body, {
+      action: "project-import",
+      artifactId: "artifact-1",
+      targetBranch: "main",
+      branch: "blame/story-story-1-casual-greeting",
+      gitName: "Demo Person",
+      gitEmail: "demo@example.com",
+    });
+    // Woken again: the project is there, only the agent is reached.
+    calls.length = 0;
+    await wakeCloudStory(story, deps);
+    assert.deepEqual(
+      calls.map(({ action }) => action),
+      ["project-status", "start"],
+    );
+  } finally {
+    await rm(path, { recursive: true, force: true });
+  }
+});
+
+test("a story with no session gets one, and a sleeping sandbox is woken first", async () => {
+  const path = await project();
+  try {
+    const created = harness(path, { session: "none" });
+    await wakeCloudStory(story, created.deps);
+    assert.equal(created.sessions.created, 1);
+    const sleeping = harness(path, { session: "suspended" });
+    await wakeCloudStory(story, sleeping.deps);
+    assert.equal(sleeping.sessions.resumed, 1);
+  } finally {
+    await rm(path, { recursive: true, force: true });
+  }
+});
+
+test("a cloud story needs an account, and a branch is named from its title until it has one", async () => {
+  const path = await project();
+  try {
+    const { deps } = harness(path);
+    await assert.rejects(
+      wakeCloudStory(story, { ...deps, api: () => undefined }),
+      /Sign in to Blame/,
+    );
+    assert.equal(
+      cloudStoryBranch({ ...story, branch: "blame/kept" }),
+      "blame/kept",
+    );
+    assert.equal(
+      cloudStoryBranch({ ...story, title: "!!!" }),
+      "blame/story-story-1-story",
+    );
+  } finally {
+    await rm(path, { recursive: true, force: true });
+  }
+});
