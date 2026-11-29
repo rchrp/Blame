@@ -1,0 +1,67 @@
+// The agent of a Cloud Sandbox story runs in the story's sandbox: the
+// Blame server (packages/desktop/src/server) next to the preview. The
+// runner starts it as a user of its own with what the API gives it (the
+// API's address and a token for this server alone) and puts its WebSocket,
+// on the sandbox's loopback, behind a gateway of its own on a port reserved
+// when the sandbox is created: apps reach it with a capability, as they
+// reach every preview route.
+
+export const agentServerSandbox = {
+  // Past the plan's gateway ports and the component preview's.
+  gatewayPort: 43_901,
+  // The server's own WebSocket, on the loopback only.
+  websocketPort: 43_910,
+  serviceId: "blame-server",
+  endpointId: "server",
+  // Installed by the runner's image.
+  root: "/opt/blame-server",
+  user: "blame-agent",
+  // Its home, its data (the engine's sessions, its project copies) and
+  // the configuration the runner writes for it: kept by snapshots.
+  home: "/var/lib/blame-agent",
+  configPath: "/var/lib/blame-agent/cloud.json",
+} as const;
+
+export type AgentServerSandboxStart = {
+  api: { url: string; token: string };
+};
+
+export type AgentServerSandboxStatus = {
+  running: boolean;
+  version?: string;
+  pid?: number;
+};
+
+export function parseAgentServerSandboxStart(
+  value: unknown,
+):
+  | { ok: true; value: AgentServerSandboxStart }
+  | { ok: false; message: string } {
+  const record =
+    value && typeof value === "object" && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {};
+  const api =
+    record.api && typeof record.api === "object"
+      ? (record.api as Record<string, unknown>)
+      : {};
+  const url = typeof api.url === "string" ? api.url.trim() : "";
+  const token = typeof api.token === "string" ? api.token.trim() : "";
+  let parsed: URL | undefined;
+  try {
+    parsed = new URL(url);
+  } catch {
+    parsed = undefined;
+  }
+  if (
+    !parsed ||
+    parsed.protocol !== "https:" ||
+    parsed.username ||
+    parsed.password ||
+    url.length > 2_048
+  )
+    return { ok: false, message: "The agent server's API is invalid." };
+  if (!token || token.length > 4_096 || /[\s\0]/.test(token))
+    return { ok: false, message: "The agent server's token is invalid." };
+  return { ok: true, value: { api: { url, token } } };
+}

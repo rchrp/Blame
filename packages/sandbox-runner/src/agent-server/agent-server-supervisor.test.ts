@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { agentServerSandbox } from "@blame/preview-runtime";
+import type { GatewayRoute } from "../gateway/http-forwarder.js";
+import { AgentServerSupervisor } from "./agent-server-supervisor.js";
+
+const routeId = "b".repeat(40);
+const state = { generation: 3, sessionId: "preview-session" };
+const api = { url: "https://api.blame.so/api/v1", token: "server-token" };
+
+async function supervisor() {
+  const directory = await mkdtemp(join(tmpdir(), "blame-agent-server-"));
+  const alive = new Set<number>();
+  const spawned: number[] = [];
+  const gateways: GatewayRoute[][] = [];
+  let nextPid = 100;
+  const paths = {
+    config: join(directory, "home", "cloud.json"),
+    home: join(directory, "home"),
+    pid: join(directory, "agent-server.pid"),
+    root: directory,
+  };
+  await writeFile(join(directory, "version"), "1.3.5-beta.4\n");
+  const servers = new AgentServerSupervisor({
+    identity: async () => ({
+      uid: process.getuid?.() ?? 0,
+      gid: process.getgid?.() ?? 0,
+    }),
+    publicKey: async () => "public key",
+    gateway: {
+      start: async ({ routes }) => void gateways.push(routes),
+      stop: async () => undefined,
+    },
+    spawnServer: async () => {
+      nextPid += 1;
+      alive.add(nextPid);
+      spawned.push(nextPid);
+      return nextPid;
+    },
+    alive: (pid) => alive.has(pid),
+    waitForServer: async () => undefined,
+    paths,
+  });
+  return { directory, alive, spawned, gateways, paths, servers };
+}
+
+test("the agent's server starts once, behind its gateway, with its config for its user only", async () => {
+  const { directory, spawned, gateways, paths, servers } = await supervisor();
+  try {
+    const first = await servers.start(state, { api, routeId });
+    assert.equal(first.started, true);
+    assert.equal(first.running, true);
+    assert.equal(first.version, "1.3.5-beta.4");
+    assert.equal(first.sandboxPort, agentServerSandbox.gatewayPort);
+    assert.deepEqual(JSON.parse(await readFile(paths.config, "utf8")), {
+      api,
+      websocketPort: agentServerSandbox.websocketPort,
+    });
+    assert.equal((await stat(paths.config)).mode & 0o777, 0o600);
+    assert.deepEqual(gateways[0], [
+      {
+        sessionId: "preview-session",
+        routeId,
+        serviceId: agentServerSandbox.serviceId,
+        endpointId: agentServerSandbox.endpointId,
+        generation: 3,
+        logicalPort: agentServerSandbox.websocketPort,
+        sandboxPort: agentServerSandbox.gatewayPort,
+        targetHost: "127.0.0.1",
+        targetPort: agentServerSandbox.websocketPort,
+      },
+    ]);
+    // A second wake with the same token keeps the running server (and its
+    // turn); a new token starts it again.
+    const again = await servers.start(state, { api, routeId });
+    assert.equal(again.started, false);
+    assert.equal(spawned.length, 1);
+    const renewed = await servers.start(state, {
+      api: { ...api, token: "new-token" },
+      routeId,
+    });
+    assert.equal(renewed.started, true);
+    assert.equal(spawned.length, 2);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a server that died is started again", async () => {
+  const { directory, alive, spawned, servers } = await supervisor();
+  try {
+    await servers.start(state, { api, routeId });
+    alive.clear();
+    assert.equal((await servers.status()).running, false);
+    const restarted = await servers.start(state, { api, routeId });
+    assert.equal(restarted.started, true);
+    assert.equal(spawned.length, 2);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("the agent's server refuses an API that is not HTTPS, an empty token or a bad route", async () => {
+  const { directory, servers } = await supervisor();
+  try {
+    for (const request of [
+      { api: { url: "http://api.blame.so", token: "t" }, routeId },
+      { api: { url: "https://user:pass@api.blame.so", token: "t" }, routeId },
+      { api: { url: "https://api.blame.so", token: "" }, routeId },
+      { api: { url: "https://api.blame.so", token: "a b" }, routeId },
+      { api, routeId: "not-a-route" },
+    ])
+      await assert.rejects(servers.start(state, request), {
+        runnerCode: "INVALID_AGENT_SERVER",
+      });
+    await assert.rejects(
+      servers.start({ generation: 0, sessionId: "" }, { api, routeId }),
+      { runnerCode: "ENGINE_NOT_PREPARED" },
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

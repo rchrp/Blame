@@ -15,7 +15,17 @@ import type {
   RuntimeObservation,
   RuntimeSelection,
 } from "@blame/preview-runtime";
-import { parsePreviewEnvironmentSecrets } from "@blame/preview-runtime";
+import {
+  agentServerSandbox,
+  parsePreviewEnvironmentSecrets,
+} from "@blame/preview-runtime";
+import { AgentServerSupervisor } from "./agent-server/agent-server-supervisor.js";
+import {
+  addToGroup,
+  ensureIdentity,
+  groupExists,
+  identity as systemUserIdentity,
+} from "./bootstrap-runtime.js";
 import { removeEnvironmentFiles } from "./supervisor/environment-files.js";
 import type {
   RunnerPreviewStartResult,
@@ -63,6 +73,17 @@ const componentPreviews = new ComponentPreviewSupervisor({
   compose,
   prepareSandbox: () => prepareComponentPreviewSandbox(projectIdentity),
 });
+const agentServers = new AgentServerSupervisor({
+  identity: agentServerIdentity,
+});
+
+// The agent's user: its own, in the docker group (its previews run there).
+async function agentServerIdentity() {
+  await ensureIdentity(agentServerSandbox.user, false);
+  if (await groupExists("docker"))
+    await addToGroup(agentServerSandbox.user, "docker");
+  return systemUserIdentity(agentServerSandbox.user);
+}
 
 export class RunnerApplication {
   async dispatch(request: RunnerRequest): Promise<unknown> {
@@ -105,6 +126,12 @@ export class RunnerApplication {
         return componentPreviews.output(request.cursor);
       case "component-preview-stop":
         return componentPreviews.stop();
+      case "agent-server-start":
+        return agentServers.start(await requiredPreparedState(), request);
+      case "agent-server-status":
+        return agentServers.status();
+      case "agent-server-stop":
+        return agentServers.stop();
       case "surface-action": {
         const state = await requiredPreparedState();
         const service = state.plan?.services.find(

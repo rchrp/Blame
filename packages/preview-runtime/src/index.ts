@@ -5,6 +5,7 @@ export * from "./application/preview-resource-size.js";
 export * from "./compilation/capability-resolver.js";
 export * from "./compilation/manifest-compiler.js";
 export * from "./compilation/production-serving.js";
+export * from "./domain/agent-server-sandbox.js";
 export * from "./domain/component-preview-sandbox.js";
 export * from "./domain/endpoint-map.js";
 export * from "./domain/environment-plan.js";

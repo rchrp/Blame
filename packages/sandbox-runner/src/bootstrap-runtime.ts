@@ -66,7 +66,7 @@ async function ensureJournalWatcher() {
   });
 }
 
-async function ensureIdentity(name: string, group: boolean) {
+export async function ensureIdentity(name: string, group: boolean) {
   if (await commandOk("getent", [group ? "group" : "passwd", name])) return;
   if (group) await requiredCommand("groupadd", ["--system", name]);
   else
@@ -79,7 +79,11 @@ async function ensureIdentity(name: string, group: boolean) {
     ]);
 }
 
-async function addToGroup(user: string, group: string) {
+export function groupExists(name: string) {
+  return commandOk("getent", ["group", name]);
+}
+
+export async function addToGroup(user: string, group: string) {
   await requiredCommand("usermod", ["-a", "-G", group, user]);
 }
 
@@ -87,7 +91,7 @@ async function setPrimaryGroup(user: string, group: string) {
   await requiredCommand("usermod", ["-g", group, user]);
 }
 
-async function identity(user: string) {
+export async function identity(user: string) {
   return { uid: await idValue("-u", user), gid: await idValue("-g", user) };
 }
 

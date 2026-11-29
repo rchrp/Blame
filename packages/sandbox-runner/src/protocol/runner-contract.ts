@@ -118,6 +118,13 @@ export type RunnerRequest = (
       cursor?: ComponentPreviewSandboxCursor;
     }
   | { operation: "component-preview-stop" }
+  | {
+      operation: "agent-server-start";
+      api: { url: string; token: string };
+      routeId: string;
+    }
+  | { operation: "agent-server-status" }
+  | { operation: "agent-server-stop" }
 ) & { fencingToken: number };
 
 export type RunnerSuccess<T = unknown> = { ok: true; result: T };
