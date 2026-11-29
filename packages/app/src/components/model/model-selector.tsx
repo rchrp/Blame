@@ -64,9 +64,9 @@ import {
   openAICompatibleProviderID,
   type RecommendedSelectableModel,
   type SelectableModel,
-  serverUnavailableProviders,
   useModelSelection,
 } from "./model-selection"
+import { serverUnavailableProviders } from "./server-unavailable-providers"
 const providerIconSprite = new URL(
   "../provider-icons/sprite.svg",
   import.meta.url

@@ -14,6 +14,10 @@ import type {
   ProviderListResponse,
   ReasoningSelection,
 } from "@blame/agent-runtime"
+import {
+  isModelState,
+  type ModelSelectionState,
+} from "./model-selection-state.ts"
 import { createProviderListCache } from "./provider-list-cache.ts"
 import { planUsages } from "./plan-usage-cache.ts"
 import { engineProviderClient } from "./provider-client.ts"
@@ -72,13 +76,6 @@ export type ModelGroup = {
   rank: number
 }
 
-type ModelSelectionState = {
-  recent: ModelKey[]
-  hidden: ModelKey[]
-  accounts: Record<string, string>
-  providerFilter?: string
-}
-
 export type RecommendedSelectableModel = ModelRecommendation & {
   model: SelectableModel
 }
@@ -101,23 +98,6 @@ type ModelSelectionOptions = {
   unavailable?: ReadonlyMap<string, string>
   warnOnModelChange?: boolean
 }
-
-/**
- * What a story on a Blame server cannot use yet: a subscription signs in on
- * this computer, and only API keys go to a server.
- */
-export const serverUnavailableProviders: ReadonlyMap<string, string> = new Map(
-  [
-    [
-      "claude-code",
-      "The Claude Code bridge runs on this computer only: a story on a server needs an API key.",
-    ],
-    [
-      "chatgpt",
-      "A ChatGPT subscription is used from this computer only: a story on a server needs an API key.",
-    ],
-  ]
-)
 
 export function useModelSelection(options: ModelSelectionOptions = {}) {
   const providerState = useProviderState()
@@ -985,41 +965,6 @@ function readStoredStates(): Record<string, unknown> {
   } catch {
     return {}
   }
-}
-
-function isModelState(value: unknown): value is ModelSelectionState {
-  if (!value || typeof value !== "object") return false
-  if (!("recent" in value) || !Array.isArray(value.recent)) return false
-  if ("hidden" in value && !Array.isArray(value.hidden)) return false
-  if ("providerFilter" in value && typeof value.providerFilter !== "string")
-    return false
-  if (
-    "accounts" in value &&
-    (!value.accounts ||
-      typeof value.accounts !== "object" ||
-      !Object.values(value.accounts).every((item) => typeof item === "string"))
-  )
-    return false
-  const state = value as {
-    recent: unknown[]
-    hidden?: unknown[]
-    accounts?: Record<string, string>
-  }
-  return (
-    state.recent.every(isModelKey) && (state.hidden ?? []).every(isModelKey)
-  )
-}
-
-function isModelKey(value: unknown): value is ModelKey {
-  if (!value || typeof value !== "object") return false
-  if (!("providerID" in value) || typeof value.providerID !== "string")
-    return false
-  if (!("modelID" in value) || typeof value.modelID !== "string") return false
-  return (
-    !("credentialLabel" in value) ||
-    value.credentialLabel === undefined ||
-    typeof value.credentialLabel === "string"
-  )
 }
 
 function getProviderRank(providerID: string) {
