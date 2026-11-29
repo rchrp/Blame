@@ -81,12 +81,16 @@ function harness(options: { running?: boolean; host?: string; owner?: string } =
           id: sessionId,
           ownerUserId: options.owner ?? 'user-1',
           userStoryId: storyId,
-          state: { host: options.host ?? 'running', preview: 'starting' },
+          revision: 4,
+          state: { host: options.host ?? 'running', preview: 'starting', sync: 'clean' },
         }) as never,
       getRuntimeHandle: async () => handle,
       latestForUserStory: async (_owner, story) =>
         story === storyId ? ({ id: sessionId } as never) : undefined,
       setRuntimeHandle: async () => undefined,
+      save: async (record) => {
+        calls.push(['save', { sync: record.state.sync, source: record.sourceRevision }])
+      },
     },
     tokens: {
       mint: async (_user, serverId) => {
@@ -188,6 +192,10 @@ test.group('Cloud Sandbox agent server', () => {
       branch: 'blame/story-US-001-greeting',
     })
     assert.isTrue(imported.imported)
+    assert.deepEqual(
+      calls.find(([kind]) => kind === 'save'),
+      ['save', { sync: 'agent', source: 'agent:abc' }]
+    )
     assert.deepEqual(await service.projectStatus('user-1', sessionId), { project: null })
     await assert.rejects(
       () =>

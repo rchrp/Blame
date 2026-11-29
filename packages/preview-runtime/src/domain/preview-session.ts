@@ -42,7 +42,9 @@ export type SyncState =
   | "applying"
   | "conflict"
   | "failed"
-  | "discarded";
+  | "discarded"
+  // A Cloud Sandbox story's workspace: its agent's Git, never sent back.
+  | "agent";
 
 export type PreviewSessionState = {
   host: HostState;

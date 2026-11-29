@@ -44,7 +44,7 @@ export type PreviewAgentServerDependencies = {
   lock?: Pick<PreviewDistributedLock, 'withLock'>
   repository?: Pick<
     PreviewSessionRepository,
-    'get' | 'getRuntimeHandle' | 'latestForUserStory' | 'setRuntimeHandle'
+    'get' | 'getRuntimeHandle' | 'latestForUserStory' | 'save' | 'setRuntimeHandle'
   >
   tokens?: Pick<ServerTokensService, 'mint'>
   owner?: (ownerUserId: string) => Promise<User>
@@ -154,6 +154,14 @@ export default class PreviewAgentServerService {
           ? { gitName: input.gitName, gitEmail: input.gitEmail }
           : {}),
       })
+      // The workspace is the agent's from now: never sent back, never
+      // replaced by a preview's source.
+      const session = await this.repository.get(sessionId)
+      if (session && (session.state.sync !== 'agent' || !session.sourceRevision)) {
+        session.state.sync = 'agent'
+        session.sourceRevision = `agent:${imported.head}`
+        await this.repository.save(session, session.revision)
+      }
       await this.lease.renew(sessionId, ownerUserId)
       return imported
     })
