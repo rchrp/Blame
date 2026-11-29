@@ -12,7 +12,7 @@ You see the change work before you merge it.
 
 _Worktrees isolate code. Blame isolates the whole app._
 
-**No account needed** · **Runs on your computer** · **No Docker Desktop needed on macOS and Windows**
+**No account needed** · **Works with your Claude or ChatGPT plan** · **Runs on your computer**
 
 [![Latest release](https://img.shields.io/github/v/release/rchrp/Blame?label=release&color=3b5bdb)](https://github.com/rchrp/Blame/releases/latest)
 [![CI](https://github.com/rchrp/Blame/actions/workflows/ci.yml/badge.svg)](https://github.com/rchrp/Blame/actions/workflows/ci.yml)
@@ -46,7 +46,7 @@ Most agent apps give each task a worktree: a separate folder with its own copy o
 
 When something visible changed, the agent's reply can include screenshots of the page or the component it changed. Open the running app when you want to click through it yourself. Then **Approve & Merge** (a local merge, with no push), **Request Changes**, or **Reject**. The arrow next to Approve & Merge also offers **Approve, Merge & Push** and **Open PR**. Nothing a task does in its own worktree reaches your branch until you merge it.
 
-Blame runs the agents for you, on the AI provider you connect: an API key, a local model, a ChatGPT sign-in, or your own Claude Code. [Which providers](#faq).
+Blame runs the agents for you, on the AI provider you connect: your Claude plan through Claude Code, your ChatGPT plan, an API key, or a local model. [Which providers](#faq). On macOS and Windows, the containers run in Blame's own VM, so you do not need Docker Desktop.
 
 ## How it works
 
@@ -116,7 +116,7 @@ shasum -a 256 -c SHA256SUMS --ignore-missing
 ## Quick start
 
 1. Open Blame and choose **Continue without an account**, or sign in. Blame remembers the choice.
-2. Connect an AI provider: an API key, any OpenAI-compatible endpoint (local models included), or a subscription sign-in. The [FAQ](#faq) lists them.
+2. Connect an AI provider: your Claude plan through Claude Code, your ChatGPT plan, an API key, or any OpenAI-compatible endpoint (local models included). The [FAQ](#faq) lists them.
 3. Open a Git repository, or create a new project from a web stack. Blame reads how the project runs. If it finds a database, choose **Isolated database (Blame)** to give each task a fresh one.
 4. Write two or three tasks in the backlog (Blame calls them user stories) and send each one to an agent. They run at the same time.
 5. When a task is in review, open its **Preview** tab and press **Start** to try its own running copy of the app. Then **Approve & Merge**, **Request Changes**, or **Reject**.
@@ -161,7 +161,7 @@ These are good tools, and all of them can run agents in git worktrees. The diffe
 | Live preview of each task's app         | ✓, started by Blame                                       | ✓, a browser per worktree                | ✓, on the ports it detects                                          | ✓, a Preview URL setting                 | ✓, you start the dev server                       | ✓, from `.claude/launch.json`    | ✓, a built-in browser         |
 | Ports per task                          | Automatic                                                 | Not assigned                             | Not assigned                                                        | A range of 10                            | A range of 10                                     | Set in `launch.json`, moved on conflict | Not documented          |
 | Database and services per task, locally | **Automatic, in containers**                              | Your own recipe (experimental)           | Your own setup script                                               | Shared (docs suggest one run at a time)  | Your own Docker Compose setup                     | Not documented                   | Your own setup scripts        |
-| Agents                                  | Its own engine, on the provider you connect, Claude Code included | Any CLI agent                            | Any CLI agent                                                       | Claude Code, Codex, Cursor, OpenCode     | 34 CLI agents                                     | Claude                           | Codex                         |
+| Agents                                  | Its own engine, on your Claude or ChatGPT plan or your own keys | Any CLI agent                            | Any CLI agent                                                       | Claude Code, Codex, Cursor, OpenCode     | 34 CLI agents                                     | Claude                           | Codex                         |
 | Account required                        | No                                                        | Not documented for the core app          | Yes                                                                 | GitHub login                             | No                                                | Claude subscription              | ChatGPT account               |
 
 Checked on November 29, 2026, against each project's own docs or code. Something wrong or out of date? [Open an issue](https://github.com/rchrp/Blame/issues) and it gets fixed.
