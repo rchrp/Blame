@@ -15,6 +15,7 @@ import {
 } from "@blame/agent-runtime/engine-protocol";
 import { serverPaths, type ServerPaths } from "./server-paths.ts";
 import { openWorktrees } from "./server-worktrees.ts";
+import { ServerTerminals } from "./server-terminals.ts";
 import { ServerGateway } from "./server-gateway.ts";
 import {
   callWorkspaceMethod,
@@ -307,6 +308,24 @@ export async function serve(paths: ServerPaths = serverPaths()) {
         ingress?.forget(String((input as { worktree?: unknown })?.worktree));
       return result;
     });
+  // A cloud sandbox's terminals, in its story's folder (the app's panel).
+  const terminals = cloud
+    ? new ServerTerminals({
+        root: cloudStoryPath(cloud.runner),
+        emit: (event) => gateway.broadcast("terminal", event),
+      })
+    : undefined;
+  if (terminals) {
+    gateway.serve("terminal.start", (value) =>
+      terminals.start((value ?? {}) as Parameters<typeof terminals.start>[0]),
+    );
+    gateway.serve("terminal.write", (value) =>
+      terminals.write((value ?? {}) as Parameters<typeof terminals.write>[0]),
+    );
+    gateway.serve("terminal.stop", (value) =>
+      terminals.stop((value ?? {}) as Parameters<typeof terminals.stop>[0]),
+    );
+  }
   gateway.serve("server.status", () => ({
     version: serverVersion,
     pid: process.pid,
@@ -374,6 +393,7 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     await shutdown(server, gateway, host, paths, log);
     await ingress?.close();
     awake?.stop();
+    terminals?.stopAll();
     await apps?.close();
     await localApi.close();
     await clientApi.close();

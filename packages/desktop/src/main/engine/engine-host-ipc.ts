@@ -520,6 +520,11 @@ function tellStoryServers(views: StoryServerView[]) {
 }
 
 /** A terminal in a server story's worktree: ssh to it, if a server has it. */
+/** A Cloud Sandbox story's terminal, opened through its sandbox's server. */
+export function storyServerCloudTerminal(path: string) {
+  return stories?.cloudTerminal(path);
+}
+
 export function storyServerTerminal(path: string) {
   return stories?.terminalCommand(path);
 }

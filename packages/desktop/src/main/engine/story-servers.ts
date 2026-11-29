@@ -24,6 +24,7 @@ import {
   type ServerDial,
   type SshTarget,
 } from "../../server/server-dial.ts";
+import { mergeQueues, ServerTerminalHub } from "./story-server-terminal.ts";
 import {
   wakeCloudStory,
   type CloudSandboxDeps,
@@ -212,6 +213,7 @@ export class StoryServers {
   private readonly streams = new Map<string, string>();
   // Each machine's queue, the windows' being all of them together.
   private readonly queues = new Map<string, QueueState>();
+  private readonly terminals = new ServerTerminalHub();
   // Until a window said which stories are on servers, a call about a
   // session waits: on the wrong host, reading a session ends its turn.
   private placed = false;
@@ -287,6 +289,12 @@ export class StoryServers {
    * A terminal in a worktree a server has: ssh with a terminal there, in
    * that folder, through the server's own SSH connection.
    */
+  /** A Cloud Sandbox story's terminal, through its sandbox's server. */
+  cloudTerminal(path: string) {
+    const server = this.forPath(path);
+    return server?.entry.cloud ? this.terminals.open(server, path) : undefined;
+  }
+
   /** SSH to a server's folder; none for a cloud sandbox (no SSH there). */
   terminalCommand(path: string) {
     const server = this.forPath(path);
@@ -532,20 +540,7 @@ export class StoryServers {
 
   /** The queue the windows see: this computer's and every server's. */
   mergeQueue(source: string, queue: QueueState): QueueState {
-    this.queues.set(source, queue);
-    const local = this.queues.get("local");
-    // This computer's first, then each server's.
-    const all = [
-      ...(local ? [local] : []),
-      ...[...this.queues].flatMap(([key, state]) =>
-        key === "local" ? [] : [state],
-      ),
-    ];
-    return {
-      waiting: all.flatMap((state) => state.waiting),
-      starting: all.flatMap((state) => state.starting),
-      localRunning: local?.localRunning ?? queue.localRunning,
-    };
+    return mergeQueues(this.queues, source, queue);
   }
 
   /** A window closed: each server lets its projects and follows go. */
@@ -584,6 +579,7 @@ export class StoryServers {
       onEvent: (channel, payload) => {
         if (channel === "engine")
           this.serverEvent(server, payload as EngineHostEvent);
+        if (channel === "terminal") this.terminals.event(payload);
       },
       onRequest: (method, input, signal) =>
         this.serve(server, method, input, signal),
