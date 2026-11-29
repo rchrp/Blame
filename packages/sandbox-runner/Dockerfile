@@ -129,11 +129,17 @@ RUN mkdir -p /opt/blame/bin \
 # Linux engine by scripts/sandbox-runner-release.mjs. It runs as blame-agent,
 # never in the docker group, started by the runner with what the API gives
 # it (packages/sandbox-runner/src/agent-server).
+# npm-legacy vendors tar, so use the same verified tar as the runner's npm.
 COPY packages/sandbox-runner/dist/blame-server-linux-x64.tar.gz /tmp/blame-server.tar.gz
 RUN mkdir -p /opt/blame-server \
     && tar -xzf /tmp/blame-server.tar.gz -C /opt/blame-server \
     && cd /opt/blame-server/lib \
     && npm install --omit=dev --legacy-peer-deps --no-audit --no-fund --loglevel=error \
+    && npm_legacy_dir="$(node -p 'require("node:path").dirname(require.resolve("npm-legacy/package.json", { paths: ["/opt/blame-server/lib/workspace/agent-runtime"] }))')" \
+    && test -f "$npm_legacy_dir/node_modules/tar/package.json" \
+    && rm -rf "$npm_legacy_dir/node_modules/tar" \
+    && cp -R /usr/local/lib/node_modules/npm/node_modules/tar "$npm_legacy_dir/node_modules/tar" \
+    && test "$(node -p 'require(process.argv[1]).version' "$npm_legacy_dir/node_modules/tar/package.json")" = "$NPM_TAR_VERSION" \
     && chmod -R a+rX,go-w /opt/blame-server \
     && useradd --system --create-home --home-dir /var/lib/blame-agent --gid blame-runtime --shell /bin/bash blame-agent \
     && chmod 0700 /var/lib/blame-agent \
