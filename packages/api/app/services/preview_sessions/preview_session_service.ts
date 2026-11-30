@@ -66,6 +66,8 @@ export type CreateManagedPreviewInput = {
   resourceSize?: { vcpus: number; memoryGb: number }
   /** The resolved variables, kept encrypted apart from the plan. */
   environment?: PreviewEnvironmentSecrets
+  /** Its story's agent will run in its sandbox. */
+  agentServer?: boolean
 }
 
 export type PreviewSessionServiceDependencies = {
@@ -222,6 +224,7 @@ export default class PreviewSessionService {
           : undefined,
         resourceSize,
         cloudUploadConsentAt: consentAt,
+        agentServer: input.agentServer,
       })
       if (baseline?.providerSnapshotId && !session.baselineId) {
         await this.baselines

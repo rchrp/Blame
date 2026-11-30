@@ -12,7 +12,18 @@ const providerUrl = 'https://sb-43901-abc.vercel.run'
 // A Cloud Sandbox story's sandbox with an injected driver, lock, tokens and
 // capability signer.
 function harness(
-  options: { running?: boolean; host?: string; owner?: string; github?: string } = {}
+  options: {
+    running?: boolean
+    host?: string
+    owner?: string
+    github?: string
+    runner?: string
+    /** The project its sandbox already holds, by its target branch. */
+    holds?: string
+    /** Where its story already merges back. */
+    targetBranch?: string
+    launchFails?: boolean
+  } = {}
 ) {
   const handle = {
     kind: 'vercel-sandbox',
@@ -24,6 +35,7 @@ function harness(
     ...(options.github ? { agentGithubAccess: options.github } : {}),
   } as unknown as RuntimeHandle & { gatewayPorts: number[]; agentGithubAccess?: string }
   const calls: Array<[string, unknown]> = []
+  let targetBranch = options.targetBranch
   const service = new PreviewAgentServerService({
     artifacts: {
       prepareProjectUpload: async (input) => {
@@ -65,6 +77,35 @@ function harness(
         calls.push(['keep', (runtime as unknown as { sandboxName: string }).sandboxName])
         return true
       },
+      launchAgent: async (runtime, input) => {
+        calls.push(['launch', input])
+        if (options.launchFails) throw new Error('the provider did not answer')
+        const there = options.holds
+          ? { storyId, branch: 'blame/kept', targetBranch: options.holds, head: 'abc' }
+          : null
+        if (!there && !input.project) return { launched: false, project: null }
+        if (there && input.project && input.project.targetBranch !== there.targetBranch)
+          return { launched: false, project: there }
+        ;(runtime as typeof handle).gatewayPorts.push(agentServerSandbox.gatewayPort)
+        return {
+          launched: true,
+          generation: 3,
+          providerUrl,
+          sessionId,
+          running: true,
+          version: 'runner-0.3.15',
+          started: !options.running,
+          project: there
+            ? { ...there, imported: false }
+            : {
+                storyId,
+                branch: input.project!.branch,
+                targetBranch: input.project!.targetBranch!,
+                head: 'abc',
+                imported: true,
+              },
+        }
+      },
       agentServerStatus: async () => ({ running: options.running ?? false }),
       startAgentServer: async (runtime, input) => {
         calls.push(['start', input])
@@ -97,6 +138,7 @@ function harness(
           ownerUserId: options.owner ?? 'user-1',
           userStoryId: storyId,
           revision: 4,
+          runnerVersion: options.runner,
           state: { host: options.host ?? 'running', preview: 'starting', sync: 'clean' },
         }) as never,
       getRuntimeHandle: async () => handle,
@@ -114,11 +156,22 @@ function harness(
         calls.push(['mint', serverId])
         return 'oat_server_token'
       },
+      offer: async (_user, serverId) => {
+        calls.push(['offer', serverId])
+        return {
+          token: 'oat_offered_token',
+          used: async () => void calls.push(['token used', serverId]),
+          unused: async () => void calls.push(['token unused', serverId]),
+        }
+      },
     },
     owner: async (id) => ({ id }) as never,
     story: async (_owner, id) => (id === storyId ? { projectId: 'project-1' } : undefined),
-    recordTargetBranch: async (id, targetBranch) => {
-      calls.push(['target', { id, targetBranch }])
+    recordTargetBranch: async (id, branch, instead) => {
+      calls.push(['target', { id, targetBranch: branch, ...(instead ? { instead } : {}) }])
+      if (targetBranch !== instead) return false
+      targetBranch = branch
+      return true
     },
     github: {
       issueAgentToken: async () => ({ repository: 'me/shop', token: 'ghs_token' }) as never,
@@ -176,6 +229,138 @@ test.group('Cloud Sandbox agent server', () => {
     assert.isUndefined(calls.find(([kind]) => kind === 'mint'))
     assert.notProperty(calls.find(([kind]) => kind === 'start')?.[1] as object, 'api')
     assert.isFalse(grant.started)
+  })
+
+  const project = {
+    artifactId: 'artifact-1',
+    targetBranch: 'main',
+    branch: 'blame/story-1',
+    gitName: 'Demo Person',
+    gitEmail: 'demo@example.com',
+  }
+  const kinds = (calls: Array<[string, unknown]>) => calls.map(([kind]) => kind)
+
+  test('launches a story in one request, its sandbox held and its branch known before its agent starts', async ({
+    assert,
+  }) => {
+    const { calls, handle, service } = harness({ runner: '0.3.15' })
+    const grant = await service.launch('user-1', sessionId, { githubAccess: 'write', project })
+    // Nothing may replace its sandbox once its agent may work there.
+    assert.deepEqual(kinds(calls).slice(0, 6), [
+      'download',
+      'save',
+      'target',
+      'offer',
+      'launch',
+      'token used',
+    ])
+    const before = calls.slice(0, kinds(calls).indexOf('launch'))
+    assert.deepInclude(before, ['save', { sync: 'agent', source: undefined }])
+    assert.deepInclude(before, ['target', { id: storyId, targetBranch: 'main' }])
+    const { artifactId, ...source } = project
+    assert.equal(artifactId, 'artifact-1')
+    assert.deepEqual(calls.find(([kind]) => kind === 'launch')?.[1], {
+      api: { url: 'https://api.blame.so/api/v1', token: 'oat_offered_token' },
+      storyId,
+      routeId: agentServerRouteId(sessionId),
+      project: {
+        ...source,
+        downloadUrl: 'https://s3.example.test/get',
+        sha256: 'a'.repeat(64),
+        size: 10,
+      },
+    })
+    assert.equal(handle.agentGithubAccess, 'write')
+    assert.equal(handle.fencingToken, 9)
+    assert.isTrue('started' in grant && grant.started)
+    assert.notInclude(kinds(calls), 'mint')
+  })
+
+  test('a running agent reached again keeps its token and its turn', async ({ assert }) => {
+    const { calls, service } = harness({ runner: '0.3.15', running: true, holds: 'main' })
+    const grant = await service.launch('user-1', sessionId)
+    assert.isFalse('started' in grant && grant.started)
+    assert.include(kinds(calls), 'token unused')
+    assert.notInclude(kinds(calls), 'token used')
+    assert.notInclude(kinds(calls), 'mint')
+  })
+
+  test('a sandbox with no project asks for it, and its agent does not start', async ({
+    assert,
+  }) => {
+    for (const runner of ['0.3.15', '0.3.14', undefined]) {
+      const { calls, service } = harness({ runner })
+      assert.deepEqual(await service.launch('user-1', sessionId), { needsProject: true })
+      assert.notInclude(kinds(calls), 'start')
+      assert.notInclude(kinds(calls), 'mint')
+      assert.notInclude(kinds(calls), 'token used')
+      // Nothing of its story is there: it may still be replaced.
+      assert.notInclude(kinds(calls), 'save')
+    }
+  })
+
+  test('a project already there from another branch is where its story merges back', async ({
+    assert,
+  }) => {
+    const { calls, service } = harness({ runner: '0.3.15', holds: 'next' })
+    await service.launch('user-1', sessionId, { project })
+    const launches = calls.filter(([kind]) => kind === 'launch').map(([, input]) => input)
+    assert.lengthOf(launches, 2)
+    assert.notProperty(launches[1] as object, 'project')
+    // Corrected before its agent starts, the second time.
+    const targets = calls.slice(0, kinds(calls).lastIndexOf('launch'))
+    assert.deepEqual(targets.filter(([kind]) => kind === 'target').at(-1)?.[1], {
+      id: storyId,
+      targetBranch: 'next',
+      instead: 'main',
+    })
+    // A branch the person chose is never changed.
+    const chosen = harness({ runner: '0.3.15', holds: 'next', targetBranch: 'main' })
+    await chosen.service.launch('user-1', sessionId, { project })
+    assert.isEmpty(
+      chosen.calls.filter(([kind, input]) => kind === 'target' && 'instead' in (input as object))
+    )
+  })
+
+  test('when what became of a launch is unknown, neither token is taken back', async ({
+    assert,
+  }) => {
+    const { calls, service } = harness({ runner: '0.3.15', launchFails: true })
+    await assert.rejects(() => service.launch('user-1', sessionId, { project }), /did not answer/)
+    assert.notInclude(kinds(calls), 'token used')
+    assert.notInclude(kinds(calls), 'token unused')
+    assert.deepInclude(calls, ['save', { sync: 'agent', source: undefined }])
+  })
+
+  test('a sandbox with an older runner launches step by step, as before', async ({ assert }) => {
+    const { calls, service } = harness({ runner: '0.3.14' })
+    await service.launch('user-1', sessionId, { project })
+    assert.deepEqual(
+      kinds(calls).filter((kind) => ['import', 'mint', 'start', 'launch', 'offer'].includes(kind)),
+      ['import', 'mint', 'start']
+    )
+    // Its work is held, and its branch known, before its agent starts.
+    const before = calls.slice(0, kinds(calls).indexOf('start'))
+    assert.deepInclude(before, ['save', { sync: 'agent', source: 'agent:abc' }])
+    assert.deepInclude(before, ['target', { id: storyId, targetBranch: 'main' }])
+  })
+
+  test("a project's upload is prepared while its sandbox is made, never for another person", async ({
+    assert,
+  }) => {
+    const upload = { sha256: 'b'.repeat(64), size: 42 }
+    const making = harness({ host: 'provisioning' })
+    await making.service.prepareProject('user-1', sessionId, upload)
+    assert.deepEqual(kinds(making.calls), ['prepare'])
+    for (const options of [{ owner: 'user-2' }, { host: 'destroyed' }])
+      await assert.rejects(
+        () => harness(options).service.prepareProject('user-1', sessionId, upload),
+        /unavailable/
+      )
+    await assert.rejects(
+      () => harness({ owner: 'user-2', runner: '0.3.15' }).service.launch('user-1', sessionId),
+      /unavailable/
+    )
   })
 
   test("refuses another person's sandbox and one that is not awake", async ({ assert }) => {

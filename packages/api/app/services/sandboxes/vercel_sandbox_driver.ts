@@ -6,7 +6,11 @@ import { vercelNetworkPolicy } from '#services/sandboxes/vercel_network_policy'
 import WorkspaceArtifactService from '#services/workspace_artifacts/workspace_artifact_service'
 import { Sandbox, Snapshot, type NetworkPolicy } from '@vercel/sandbox'
 import { monitoring } from '#lib/monitoring/metrics'
-import { randomUUID } from 'node:crypto'
+import {
+  bootstrapRunner,
+  providerCall,
+  requestRunner,
+} from '#services/sandboxes/vercel_runner_calls'
 import {
   agentServerSandbox,
   componentPreviewSandbox,
@@ -14,6 +18,7 @@ import {
   resolveCapabilities,
   runtimeCapabilities,
   runtimeHandle,
+  withAgentServerGatewayPort,
   withComponentPreviewGatewayPort,
   type ComponentPreviewSandboxCursor,
   type ComponentPreviewSandboxOutput,
@@ -40,16 +45,14 @@ import {
 import {
   capabilityKeysMatch,
   backgroundRunnerCallOptions,
-  delay,
   desiredPorts,
   effectiveSandboxTimeoutMinutes,
   handshakeFailure,
   hasAgentServer,
   inactiveObservation,
+  publishesAgentServer,
   ownedSnapshotIdForDeletion,
-  providerFailure,
   providerResourceMissing,
-  retryableProviderError,
   runnerFailure,
   sandboxNameFor,
   sandboxRunMs,
@@ -59,8 +62,20 @@ import {
   type VercelRuntimeHandle,
   type RunnerCallOptions,
 } from '#services/sandboxes/vercel_sandbox_support'
-type RunnerResponse<T> =
-  { ok: true; result: T } | { ok: false; error: { code: string; message: string } }
+type NewSandboxSettings = {
+  name: string
+  persistent: boolean
+  ports: number[]
+  resources: { vcpus: number }
+  timeout: number
+  snapshotExpiration: number
+  keepLastSnapshots: { count: number; deleteEvicted: boolean }
+  networkPolicy: NetworkPolicy
+  tags: Record<string, string>
+}
+
+/** What makes and finds sandboxes; replaced in tests. */
+export type SandboxProvider = Pick<typeof Sandbox, 'create' | 'get' | 'getOrCreate'>
 
 type RunnerEndpointMap = {
   revision: number
@@ -90,10 +105,6 @@ export type ComponentPreviewProviderRoute = {
   sessionId: string
 }
 
-const runnerBinary = '/opt/blame/bin/blame-sandbox-runner'
-const runnerControlBinary = '/opt/blame/bin/blame-runnerctl'
-const runnerRequestDirectory = '/run/blame/control/requests'
-
 export default class VercelSandboxDriver implements PreviewRuntimeDriver {
   readonly profile = 'vercel-compose' as const
 
@@ -104,7 +115,8 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     // The preview's variables, decrypted only for the runner request.
     private readonly environment: (
       sessionId: string
-    ) => Promise<PreviewEnvironmentSecrets | undefined> = loadPreviewEnvironment
+    ) => Promise<PreviewEnvironmentSecrets | undefined> = loadPreviewEnvironment,
+    private readonly provider: SandboxProvider = Sandbox
   ) {}
 
   limits() {
@@ -149,62 +161,51 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
       })
     }
     this.assertResourceSize(input.resourceSize)
-    // The component preview server's port is declared with the preview's.
-    const gatewayPorts = withComponentPreviewGatewayPort(desiredPorts(input.plan))
+    // The component preview server's port is declared with the preview's,
+    // and its agent's server's for a story that runs there.
+    const previewPorts = withComponentPreviewGatewayPort(desiredPorts(input.plan))
+    const plannedPorts = input.agentServer ? withAgentServerGatewayPort(previewPorts) : previewPorts
     const sandboxName = sandboxNameFor(input.sessionId)
     const timeout =
       effectiveSandboxTimeoutMinutes(
         this.config.sandbox.timeoutMinutes,
         this.config.sandbox.vercelPlan
       ) * 60_000
-    const sandboxOptions = {
-      ...this.credentials(),
-      name: sandboxName,
+    const settings = (ports: number[]) => ({
       persistent: true,
-      ports: gatewayPorts,
+      ports,
       resources: { vcpus: input.resourceSize.vcpus },
       timeout,
-      snapshotExpiration: this.config.sandbox.snapshotRetentionDays * 86_400_000,
+      // Its story's work is only there: never gone with time.
+      snapshotExpiration: hasAgentServer({ gatewayPorts: ports })
+        ? 0
+        : this.config.sandbox.snapshotRetentionDays * 86_400_000,
       keepLastSnapshots: { count: 1, deleteEvicted: true },
-      networkPolicy: this.networkPolicy(gatewayPorts),
-      tags: {
-        application: 'blame',
-        deployment: shortTag(this.config.sandbox.deploymentId!),
-        session: shortTag(input.sessionId),
-      },
-    }
-    const sandbox = await measureRuntimePhase(
+      networkPolicy: this.networkPolicy(ports),
+    })
+    const { sandbox, made } = await measureRuntimePhase(
       input.source ? 'baseline.restore' : 'sandbox.create',
-      async () => {
-        if (!input.source) {
-          return this.providerCall('create', () =>
-            Sandbox.getOrCreate({ ...sandboxOptions, image: this.config.sandbox.image! })
-          )
-        }
-        if (!/^snap_[a-zA-Z0-9_-]+$/.test(input.source.snapshotId)) {
-          throw runnerFailure('BASELINE_SNAPSHOT_INVALID', 'Baseline snapshot identity is invalid.')
-        }
-        const existing = await this.findSandboxByName(sandboxName, true)
-        if (existing) return existing
-        return this.providerCall('baseline-restore', () =>
-          Sandbox.create({
-            ...sandboxOptions,
-            source: { type: 'snapshot', snapshotId: input.source!.snapshotId },
-          })
+      () =>
+        this.makeSandbox(
+          {
+            ...settings(plannedPorts),
+            name: sandboxName,
+            tags: {
+              application: 'blame',
+              deployment: shortTag(this.config.sandbox.deploymentId!),
+              session: shortTag(input.sessionId),
+            },
+          },
+          input.source
         )
-      }
     )
+    // One that was there may have its story's work, which is only there: it
+    // stays its agent's, and is kept whatever fails next.
+    const keepsWork = !made && publishesAgentServer(sandbox)
+    const gatewayPorts = keepsWork ? withAgentServerGatewayPort(plannedPorts) : plannedPorts
     try {
-      await sandbox.update({
-        persistent: true,
-        ports: gatewayPorts,
-        resources: { vcpus: input.resourceSize.vcpus },
-        timeout,
-        snapshotExpiration: this.config.sandbox.snapshotRetentionDays * 86_400_000,
-        keepLastSnapshots: { count: 1, deleteEvicted: true },
-        networkPolicy: this.networkPolicy(gatewayPorts),
-      })
-      await this.bootstrap(sandbox)
+      // One made now has them already.
+      if (!made) await sandbox.update(settings(gatewayPorts))
       const handle: VercelRuntimeHandle = {
         kind: 'vercel-sandbox',
         sandboxName,
@@ -215,7 +216,7 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
         resourceVcpus: input.resourceSize.vcpus,
       }
       const runtime = runtimeHandle(handle)
-      const handshake = await this.assertHandshake(sandbox, runtime)
+      const handshake = await this.boot(sandbox, runtime, keepsWork)
       if (input.source) {
         await this.runnerCallWithSandbox(sandbox, runtime, {
           operation: 'resume-host',
@@ -234,8 +235,48 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
         },
       }
     } catch (error) {
-      await sandbox.delete().catch(() => undefined)
+      if (!keepsWork) await sandbox.delete().catch(() => undefined)
       throw error
+    }
+  }
+
+  // A sandbox of its session's name: made, or found when an earlier try made
+  // it and its answer never came.
+  private async makeSandbox(
+    settings: NewSandboxSettings,
+    source: ProvisionInput['source']
+  ): Promise<{ sandbox: Sandbox; made: boolean }> {
+    if (source && !/^snap_[a-zA-Z0-9_-]+$/.test(source.snapshotId)) {
+      throw runnerFailure('BASELINE_SNAPSHOT_INVALID', 'Baseline snapshot identity is invalid.')
+    }
+    const image = this.config.sandbox.image!
+    const options = { ...this.credentials(), ...settings }
+    try {
+      const sandbox = await this.providerCall(source ? 'baseline-restore' : 'create', () =>
+        this.provider.create(
+          source
+            ? { ...options, source: { type: 'snapshot', snapshotId: source.snapshotId } }
+            : { ...options, image }
+        )
+      )
+      return { sandbox, made: true }
+    } catch (error) {
+      const existing = await this.findSandboxByName(options.name, Boolean(source)).catch(
+        () => undefined
+      )
+      if (!existing) throw error
+      if (source) return { sandbox: existing, made: false }
+      // Made again if it can no longer start (its snapshot expired).
+      let made = false
+      const sandbox = await this.providerCall('create', () =>
+        this.provider.getOrCreate({
+          ...options,
+          image,
+          resume: true,
+          onCreate: async () => void (made = true),
+        })
+      )
+      return { sandbox, made }
     }
   }
 
@@ -243,12 +284,15 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     const payload = vercelHandle(handle)
     payload.generation += 1
     const sandbox = await this.sandbox(payload, true)
-    await sandbox.update({
-      ports: payload.gatewayPorts,
-      networkPolicy: this.networkPolicy(payload.gatewayPorts),
-    })
-    await this.bootstrap(sandbox)
-    const handshake = await this.assertHandshake(sandbox, handle, hasAgentServer(payload))
+    // Its runner boots without the network, whose settings are there before
+    // anything that uses it starts.
+    const [handshake] = await Promise.all([
+      this.boot(sandbox, handle, hasAgentServer(payload)),
+      sandbox.update({
+        ports: payload.gatewayPorts,
+        networkPolicy: this.networkPolicy(payload.gatewayPorts),
+      }),
+    ])
     await this.runnerCallWithSandbox(sandbox, handle, {
       operation: 'resume-host',
       sessionId: payload.sessionId,
@@ -307,9 +351,8 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
             },
           })
         )
-        await this.bootstrap(sandbox)
         const restored = runtimeHandle({ ...payload })
-        await this.assertHandshake(sandbox, restored)
+        await this.boot(sandbox, restored)
         await this.runnerCallWithSandbox(sandbox, restored, {
           operation: 'resume-host',
           sessionId: payload.sessionId,
@@ -743,56 +786,8 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     request: Record<string, unknown>,
     options: RunnerCallOptions = {}
   ) {
-    const payload = vercelHandle(handle)
-    const requestPath = `${runnerRequestDirectory}/${randomUUID()}.json`
-    await sandbox.asUser('root').writeFiles([
-      {
-        path: requestPath,
-        content: JSON.stringify({ ...request, fencingToken: payload.fencingToken }),
-        mode: 0o600,
-      },
-    ])
-    const command = await this.providerCall('runner', () =>
-      sandbox.runCommand({
-        cmd: 'flock',
-        args: [
-          '--exclusive',
-          '--conflict-exit-code',
-          '75',
-          '--wait',
-          String(options.lockWaitSeconds ?? 120),
-          '/run/blame/control/runner.lock',
-          runnerControlBinary,
-          '--request',
-          requestPath,
-        ],
-        sudo: true,
-        timeoutMs: options.timeoutMs ?? 120_000,
-      })
-    )
-    if (command.exitCode === 75 && options.busyProviderCode) {
-      throw new PreviewRuntimeError({
-        code: 'PROVIDER_UNAVAILABLE',
-        message: 'The preview runner is busy with an interactive operation.',
-        providerCode: options.busyProviderCode,
-        retryable: true,
-      })
-    }
-    const output = await command.stdout()
-    let response: RunnerResponse<T>
-    try {
-      response = JSON.parse(output) as RunnerResponse<T>
-    } catch {
-      if (command.exitCode !== 0) {
-        throw runnerFailure('RUNNER_COMMAND_FAILED', 'Sandbox runner request failed.')
-      }
-      throw runnerFailure('RUNNER_PROTOCOL_INVALID', 'Sandbox runner returned an invalid response.')
-    }
-    if (!response.ok) throw runnerFailure(response.error.code, response.error.message)
-    if (command.exitCode !== 0) {
-      throw runnerFailure('RUNNER_COMMAND_FAILED', 'Sandbox runner request failed.')
-    }
-    return response.result
+    const { fencingToken } = vercelHandle(handle)
+    return requestRunner<T>(sandbox, { ...request, fencingToken }, options)
   }
 
   private publishPlannedRoutes(handle: VercelRuntimeHandle, plan: PreviewExecutionPlan) {
@@ -819,17 +814,11 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     }
   }
 
-  private async bootstrap(sandbox: Sandbox) {
-    const result = await this.providerCall('runner-bootstrap', () =>
-      sandbox.runCommand({ cmd: runnerBinary, args: ['bootstrap'], sudo: true, timeoutMs: 120_000 })
-    )
-    if (result.exitCode !== 0)
-      throw runnerFailure('RUNNER_BOOTSTRAP_FAILED', 'Sandbox runner bootstrap failed.')
-  }
-
-  private async assertHandshake(sandbox: Sandbox, handle: RuntimeHandle, keepsWork = false) {
-    const response = await this.runnerCallWithSandbox<RuntimeProtocolHandshake>(sandbox, handle, {
+  // Boots the sandbox's runner, then checks that it can be used.
+  private async boot(sandbox: Sandbox, handle: RuntimeHandle, keepsWork = false) {
+    const response = await bootstrapRunner<RuntimeProtocolHandshake>(sandbox, {
       operation: 'handshake',
+      fencingToken: vercelHandle(handle).fencingToken,
     })
     const failure = handshakeFailure(response, sandbox.image, this.config.sandbox, keepsWork)
     if (failure) throw runnerFailure(failure.code, failure.message)
@@ -839,7 +828,7 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
   /** @internal also the agent server's (vercel_agent_server_driver.ts). */
   sandbox(handle: VercelRuntimeHandle, resume: boolean) {
     return this.providerCall('get', () =>
-      Sandbox.get({ ...this.credentials(), name: handle.sandboxName, resume })
+      this.provider.get({ ...this.credentials(), name: handle.sandboxName, resume })
     )
   }
 
@@ -882,7 +871,7 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
   private async findSandboxByName(name: string, resume: boolean) {
     try {
       return await this.providerCall('get', () =>
-        Sandbox.get({ ...this.credentials(), name, resume })
+        this.provider.get({ ...this.credentials(), name, resume })
       )
     } catch (error) {
       if (providerResourceMissing(error)) return undefined
@@ -942,18 +931,8 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
   }
 
   /** @internal also the agent server's (vercel_agent_server_driver.ts). */
-  async providerCall<T>(operation: string, callback: () => Promise<T>) {
-    let lastError: unknown
-    for (let attempt = 0; attempt < 4; attempt += 1) {
-      try {
-        return await callback()
-      } catch (error) {
-        lastError = error
-        if (!retryableProviderError(error) || attempt === 3) break
-        await delay(Math.min(2000, 150 * 2 ** attempt + Math.floor(Math.random() * 100)))
-      }
-    }
-    throw providerFailure(operation, lastError)
+  providerCall<T>(operation: string, callback: () => Promise<T>) {
+    return providerCall(operation, callback)
   }
 }
 

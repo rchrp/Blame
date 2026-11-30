@@ -70,6 +70,11 @@ export function hasAgentServer(handle: Pick<VercelRuntimeHandle, 'gatewayPorts'>
   return handle.gatewayPorts.includes(agentServerSandbox.gatewayPort)
 }
 
+/** The same, as the provider says: what a sandbox with no handle publishes. */
+export function publishesAgentServer(sandbox: { routes?: Array<{ port?: number }> }) {
+  return Boolean(sandbox.routes?.some(({ port }) => port === agentServerSandbox.gatewayPort))
+}
+
 /**
  * Why a sandbox's runner cannot be used, if it cannot. A sandbox that keeps
  * its story's work is woken with the runner it was made with, whatever the

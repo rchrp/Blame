@@ -102,6 +102,7 @@ test.group('Cloud Sandbox stories started with no app open', () => {
         profile: 'vercel-compose',
         previewManifest: { services: [] },
         cloudUploadConsentAt: '2026-11-01T10:00:00.000Z',
+        agentServer: true,
       },
     ])
     const asleep = harness({ session: { host: 'suspended' } })

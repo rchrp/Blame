@@ -68,7 +68,11 @@ export class PreviewOrchestrator implements PreviewSessionBackend {
     };
     await this.repository.create(record);
     return this.lock.withLock(record.id, async ({ fencingToken }) =>
-      previewSessionView(await this.reconciler.reconcile(record, fencingToken)),
+      previewSessionView(
+        await this.reconciler.reconcile(record, fencingToken, {
+          agentServer: input.agentServer,
+        }),
+      ),
     );
   }
 

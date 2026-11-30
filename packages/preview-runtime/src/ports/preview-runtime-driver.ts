@@ -46,6 +46,8 @@ export type ProvisionInput = {
   plan: PreviewExecutionPlan;
   resourceSize: { vcpus: number; memoryGb: number };
   source?: RuntimeProvisionSource;
+  /** A story's agent will run there: its server's port is declared at once. */
+  agentServer?: boolean;
 };
 
 export type RuntimeProvisionSource = {
