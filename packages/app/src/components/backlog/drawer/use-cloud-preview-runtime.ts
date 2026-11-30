@@ -9,6 +9,15 @@ import { toast } from "sonner"
 
 import type { ProjectRunnerPendingOperation } from "@/components/backlog/board/project-runner-types"
 import {
+  CloudPreviewUnavailable,
+  errorAfterLookup,
+  nextReach,
+  sessionToControl,
+  unknownReach,
+  type CloudPreviewError,
+  type CloudPreviewLookup,
+} from "@/components/backlog/drawer/cloud-preview-lookup"
+import {
   acquireCloudPreviewControl,
   activeCloudPreviewControl,
   beginCloudPreviewControl,
@@ -85,14 +94,9 @@ export function useCloudPreviewRuntime(input: {
 }) {
   const auth = useCloudAuth()
   const [session, setSession] = React.useState<PreviewSessionView>()
-  // Whether the API answered about the session, the last time it was asked.
-  const [reach, setReach] = React.useState<"unknown" | "known" | "lost">(
-    "unknown"
-  )
-  const [error, setError] = React.useState<{
-    message: string
-    code?: string
-  }>()
+  const [reached, setReached] = React.useState(unknownReach)
+  const reach = reached.state
+  const [error, setError] = React.useState<CloudPreviewError>()
   const [pendingOperation, setPendingOperation] =
     React.useState<ProjectRunnerPendingOperation>()
   const stoppingSessionIdRef = React.useRef<string | undefined>(undefined)
@@ -122,49 +126,41 @@ export function useCloudPreviewRuntime(input: {
     },
     [storageId]
   )
-  // Looks the story's session up: the API says that there is none, or does
-  // not answer, which is not the same.
   const userStoryId = input.userStoryId
   const findRef = React.useRef<{
     key: string
-    found: Promise<PreviewSessionView | undefined>
+    lookup: Promise<CloudPreviewLookup>
   }>(undefined)
-  const find = React.useCallback((): Promise<
-    PreviewSessionView | undefined
-  > => {
-    if (!client || !storageId || !userStoryId) return Promise.resolve(undefined)
+  const find = React.useCallback((): Promise<CloudPreviewLookup> => {
+    if (!client || !storageId || !userStoryId)
+      return Promise.resolve({ status: "none" })
     // One at a time: an API that hangs is not asked again on top of it.
-    if (findRef.current?.key === storageId) return findRef.current.found
+    if (findRef.current?.key === storageId) return findRef.current.lookup
     const silent = window.setTimeout(() => {
-      setReach("lost")
+      setReached((current) => nextReach(current, "silent"))
       // It may never answer, even once the API does: another one may.
       findRef.current = undefined
     }, silentApiMs)
-    const found = client
+    const lookup = client
       .findForUserStory({ userStoryId, profile: "vercel-compose" })
       .then(
-        ({ session: found }) => {
-          setReach("known")
-          setError((current) =>
-            current && connectionError(current.message) ? undefined : current
-          )
-          if (found) return found
-          if (!activeCloudPreviewControl(userStoryId))
-            clearCloudPreviewSession(localStorage, storageId)
-          return undefined
-        },
-        (cause: unknown) => {
-          // Signed out, or no longer allowed: the API did answer.
-          setReach(connectionError(readableError(cause)) ? "lost" : "known")
-          return undefined
-        }
+        ({ session }): CloudPreviewLookup =>
+          session ? { status: "found", session } : { status: "none" },
+        (cause: unknown): CloudPreviewLookup => ({ status: "failed", cause })
       )
+      .then((answer) => {
+        setReached((current) => nextReach(current, answer.status))
+        setError((current) => errorAfterLookup(current, answer.status))
+        if (answer.status === "none" && !activeCloudPreviewControl(userStoryId))
+          clearCloudPreviewSession(localStorage, storageId)
+        return answer
+      })
       .finally(() => {
         window.clearTimeout(silent)
-        if (findRef.current?.found === found) findRef.current = undefined
+        if (findRef.current?.lookup === lookup) findRef.current = undefined
       })
-    findRef.current = { key: storageId, found }
-    return found
+    findRef.current = { key: storageId, lookup }
+    return lookup
   }, [client, storageId, userStoryId])
 
   React.useEffect(() => {
@@ -187,8 +183,8 @@ export function useCloudPreviewRuntime(input: {
       setSession(value)
     }
     const unsubscribe = subscribeCloudPreviewSession(storageId, accept)
-    void find().then((found) => {
-      if (found && !cancelled) updateSession(found)
+    void find().then((answer) => {
+      if (answer.status === "found" && !cancelled) updateSession(answer.session)
     })
     return () => {
       cancelled = true
@@ -236,17 +232,20 @@ export function useCloudPreviewRuntime(input: {
   }, [client, input.enabled, sessionId, updateSession])
 
   // Kept current while it shows. In the background, a story with no session
-  // has nothing to follow until its sandbox is made.
-  const follows = Boolean(sessionId) || !input.autoStart || reach === "lost"
+  // has nothing to follow until its sandbox is made, once the API said so.
+  const follows = Boolean(sessionId) || !input.autoStart || reached.failures > 0
   React.useEffect(() => {
     if (!managed || !client || !input.enabled || !storageId || !follows) return
     const interval = window.setInterval(
       () => {
         // The session's events still come; the window reads again once shown.
         if (document.visibilityState === "hidden") return
-        void find().then((found) => {
-          if (found && stoppingSessionIdRef.current !== found.id)
-            updateSession(found)
+        void find().then((answer) => {
+          if (
+            answer.status === "found" &&
+            stoppingSessionIdRef.current !== answer.session.id
+          )
+            updateSession(answer.session)
         })
       },
       sessionId && reach !== "lost" ? sessionPollMs : sessionSearchMs
@@ -320,12 +319,11 @@ export function useCloudPreviewRuntime(input: {
           return true
         }
         // Its sandbox may be known to the API only.
-        active ??= await find()
+        active ??= sessionToControl(
+          await find(),
+          input.sandboxed && action !== "stop"
+        )
         if (!active && action === "stop") return undefined
-        if (!active && input.sandboxed)
-          throw new Error(
-            "The story's cloud sandbox is gone. Send its agent a message to make a new one."
-          )
         if (!active) {
           const { manifest: previewManifest } = await startSetup(true)
           const operationId = await pendingCreationOperation(
@@ -463,7 +461,15 @@ export function useCloudPreviewRuntime(input: {
           { message: readableError(error) },
           { place: "cloud" }
         )
-        setError({ code: report.code, message: report.detail })
+        setError({
+          code: report.code,
+          message: report.detail,
+          ...(error instanceof CloudPreviewUnavailable
+            ? { until: error.until }
+            : report.kind === "connection"
+              ? { until: "answered" }
+              : {}),
+        })
         // Its tab says it, but over a page, or for a start in the background.
         if (input.autoStart || action === "stop" || active?.endpointMap)
           toast.error(report.title, {
@@ -529,12 +535,6 @@ function storySetupFiles(
         worktree,
       }) ?? Promise.resolve(undefined),
   }
-}
-
-function connectionError(message: string) {
-  return (
-    previewFailureReport({ message }, { place: "cloud" }).kind === "connection"
-  )
 }
 
 function stoppedCloudPreviewSession(session: PreviewSessionView) {

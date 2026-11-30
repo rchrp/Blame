@@ -196,7 +196,7 @@ function awayText({ place, server }: PreviewStateInput) {
     return {
       title: "Blame can't reach the cloud",
       description:
-        "Check your connection. The preview is back here once it answers.",
+        "Check your connection if this lasts. The preview is back here once it answers.",
     }
   return server
     ? {

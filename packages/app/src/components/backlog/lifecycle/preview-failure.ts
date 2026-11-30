@@ -147,6 +147,9 @@ const messageKinds: Array<[PreviewFailureKind, RegExp[]]> = [
       /\bregistry[\w.-]*\.(?:io|org|com)\b[^\n]*\b(?:ECONNRESET|ETIMEDOUT|timeout)\b/i,
     ],
   ],
+  // An answer of Blame's API with no code: what it says comes first.
+  ["account", [/\bCloud preview request failed \(40[13]\)/]],
+  ["provider", [/\bCloud preview request failed \((?:429|5\d\d)\)/]],
 ]
 
 function failureText(
