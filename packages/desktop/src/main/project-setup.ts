@@ -329,6 +329,12 @@ async function startProjectComposeOperation(
   } catch (error) {
     await appendServiceLogTail(worktree);
     if (!stale || !(error instanceof Error)) throw error;
+    // Docker's own settings: no repair of the setup helps.
+    if (
+      error instanceof PreviewRuntimeError &&
+      error.code === "preview_docker_userns_remap"
+    )
+      throw error;
     throw new PreviewRuntimeError(
       "preview_setup_stale",
       `${stale} (${error.message})`,
