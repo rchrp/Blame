@@ -195,6 +195,9 @@ async function storyToBring(t: { after(fn: () => Promise<void>): void }) {
   git(project, "config", "user.email", "me@example.com");
   await commit(project, "one");
   git(directory, "clone", "-q", project, copy);
+  // The agent commits here too, where this computer may have no name.
+  git(copy, "config", "user.name", "Me");
+  git(copy, "config", "user.email", "me@example.com");
   git(copy, "checkout", "-q", "--detach");
   git(copy, "worktree", "add", "-q", "-b", branch, agent, "main");
   await commit(agent, "agent one");
