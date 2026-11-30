@@ -121,7 +121,9 @@ export async function createWorktree(input: CreateWorktreeInput) {
       return why;
     });
     if (!why) return worktreeResult(context);
-    // It stays as it is, and the story gets another.
+    // It stays as it is, and the story gets another: never the same again.
+    if (notTaken.get(context.worktree) === why)
+      throw new Error(`The worktree ${context.worktree} cannot be used.`);
     notTaken.set(context.worktree, why);
   }
 }
@@ -183,8 +185,8 @@ async function prepareWorktreeCreation(context: WorktreeCreationContext) {
   );
 }
 
-// Why the worktree found without a record is not taken, when it is not: it
-// is not as a new one, or cannot be restored or read though Git works.
+// Why the worktree found is not taken, when it is not: without a record, it
+// is not as a new one; or it cannot be restored or read though Git works.
 async function takeOrMakeWorktree(
   context: WorktreeCreationContext,
 ): Promise<NotTaken | undefined> {
@@ -203,12 +205,10 @@ async function takeOrMakeWorktree(
       isAsNew(context, await startCommit(context)),
     );
   };
-  const taken = unrecorded
-    ? await clearAnswer(take, async () => {
-        await assertNotBeingMade(storyWorktreeLock(storyId), mode);
-        await startCommit(context);
-      })
-    : await take();
+  const taken = await clearAnswer(take, async () => {
+    await assertNotBeingMade(storyWorktreeLock(storyId), mode);
+    await startCommit(context);
+  });
   if (!taken) return taken === false ? "used" : "unreadable";
   if (!locked) await lockStoryWorktree(context);
 }
@@ -306,21 +306,24 @@ async function deleteNewBranch(context: WorktreeCreationContext) {
   if (!stdout.trim()) await git(["branch", "-D", branch]);
 }
 
-// The target's last commit: a checkout's uncommitted changes stay there.
-function storyStartPoint({ targetBranch }: WorktreeCreationContext) {
-  return targetBranch ? `refs/heads/${targetBranch}` : "HEAD";
+// The target's last commit, when the story has none of its own: a
+// checkout's uncommitted changes stay there.
+function storyStartPoint({ from, targetBranch }: WorktreeCreationContext) {
+  const branch = from ?? targetBranch;
+  return branch ? `refs/heads/${branch}` : "HEAD";
 }
 
 async function completeWorktreeCreation(context: WorktreeCreationContext) {
   const { repositoryRoot, startedAt, timings, worktree } = context;
+  // First: whatever fails next, the other ones are said.
+  for (const other of context.others ?? [])
+    await tellOtherWorktree(worktree, other);
   await timedWorktreeCreateStep(timings, "env sync", () =>
     prepareStoryEnvFiles(repositoryRoot, worktree),
   );
   invalidateSetupEnvironment(worktree);
   removedWorktrees.delete(worktree);
   await appendWorktreeCreateTimings(worktree, timings, startedAt);
-  for (const other of context.others ?? [])
-    await tellOtherWorktree(worktree, other);
 }
 
 // In Blame's log, and first in the story's own.

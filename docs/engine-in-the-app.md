@@ -248,12 +248,18 @@ A story is a `development-story` session (`engine/purposes/development-story.ts`
   gone gets it back from its index
   (`workspaces/story-worktree-repair.ts`): it is made apart, then put where
   there is none. While Git still makes the worktree, the story waits. A
-  command that could not run fails the try: only a clear answer (another
-  story's worktree, another project's folder, one that lacks what Git needs,
-  work without a record) gives the story another worktree. The other one
-  stays as it is, and Blame's log and the new one's say where. A story whose
-  branch is checked out in the project says so: another branch would start
-  without its commits.
+  command that could not run fails the try. A story leaves the worktree it
+  recorded only for a clear reason: it lacks what Git needs; its folder is
+  gone and cannot be restored; Git does not know that folder, even an empty
+  one a stopped try left, or it is another project's or story's; the project
+  was moved; or the run mode changed. It then goes on in another worktree,
+  from the branch it recorded and its commits (unless that is now another
+  story's). The other one stays as it is, with its other changes. Blame's
+  log says where at each try until the story records the new one, as does
+  that one's setup log, which its preview's setup may empty. One whose
+  folder is there but Git cannot use may hold work, so it is waited for: the
+  error says to move that folder. A story whose branch is checked out
+  elsewhere says so, and waits.
 - **Turns** (`stories/turns.ts`): a message while the agent works is queued
   by the engine (or steered into the turn with Send now); a message to a
   paused or reviewed story makes it work again, said before the turn starts.

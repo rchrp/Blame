@@ -54,13 +54,19 @@ fi`;
 export async function restoreStoryWorktree(input: StoryWorktree, data: string) {
   const { mode, storyId, worktree } = input;
   const lock = storyWorktreeLock(storyId);
-  const failure = `The story's worktree ${worktree} could not be restored.`;
-  await run("sh", ["-c", restoreScript, lock, data, worktree], {
+  const failed = await run("sh", ["-c", restoreScript, lock, data, worktree], {
     execution: workspaceExecution(mode),
-  }).catch((error: unknown) => {
-    throw scriptError(failure, error);
-  });
-  if ((await findWorktree(input))?.state !== "ready") throw new Error(failure);
+  }).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  // It also fails when another one that Blame stopped waiting for did it.
+  const found = await findWorktree(input).catch(() => undefined);
+  if (found?.state !== "ready")
+    throw scriptError(
+      `The story's worktree ${worktree} could not be restored.`,
+      failed,
+    );
 }
 
 // What Git keeps in a worktree while it is in the middle of something.
