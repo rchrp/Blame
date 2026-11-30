@@ -1,5 +1,6 @@
 import { test } from '@japa/runner'
 import {
+  commandForSandbox,
   keepsAgentWork,
   samePublishedPorts,
   usesCurrentRunner,
@@ -24,6 +25,20 @@ test.group('Preview session runner reuse', () => {
       }) as never
     assert.isTrue(samePublishedPorts(plan(43_000, 43_001), plan(43_001, 43_000)))
     assert.isFalse(samePublishedPorts(plan(43_000), plan(43_000, 43_001)))
+  })
+
+  test("stopping a preview or closing the app never puts an open story's agent to sleep", ({
+    assert,
+  }) => {
+    const agent = { state: { sync: 'agent' } }
+    const preview = { state: { sync: 'clean' } }
+    const suspend = { type: 'suspend-host' } as const
+    assert.deepEqual(commandForSandbox(suspend, agent, true), { type: 'stop-services' })
+    // Its story is over, or it has only a preview: it sleeps at once.
+    assert.deepEqual(commandForSandbox(suspend, agent, false), suspend)
+    assert.deepEqual(commandForSandbox(suspend, preview, true), suspend)
+    const resume = { type: 'resume-host' } as const
+    assert.deepEqual(commandForSandbox(resume, agent, true), resume)
   })
 
   test('recreates a preview started with another runner', ({ assert }) => {

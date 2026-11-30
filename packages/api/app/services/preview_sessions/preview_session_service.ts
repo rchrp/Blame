@@ -25,7 +25,9 @@ import PreviewProjectBaselineService, {
 } from '#services/preview_baselines/preview_project_baseline_service'
 import { previewRuntimeConfig, type PreviewRuntimeConfig } from '#config/preview_runtime'
 import {
+  commandForSandbox,
   keepsAgentWork,
+  openStoryStatuses,
   samePublishedPorts,
   sourceImportUnchanged,
   usesCurrentRunner,
@@ -272,10 +274,15 @@ export default class PreviewSessionService {
   async command(
     ownerUserId: string,
     sessionId: string,
-    command: PreviewSessionCommand,
+    asked: PreviewSessionCommand,
     operationId: string
   ) {
     const before = await this.get(ownerUserId, sessionId)
+    const open = await UserStory.query()
+      .where('id', before.userStoryId)
+      .whereIn('status', [...openStoryStatuses])
+      .first()
+    const command = commandForSandbox(asked, before, Boolean(open))
     if (['start-services', 'start-agent', 'resume-host'].includes(command.type)) {
       this.quota.assertRuntimeEnabled(ownerUserId)
       await this.quota.assertBudget(ownerUserId)

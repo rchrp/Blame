@@ -698,8 +698,9 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
   // Its own only: `currentSnapshotId` may be a baseline other sandboxes use.
   private ownSnapshots(name: string) {
     return this.providerCall('list-snapshots', async () => {
-      const listed = await Snapshot.list({ ...this.credentials(), name })
-      return (await listed.toArray()).map(({ id }) => id)
+      const pages = await Snapshot.list({ ...this.credentials(), name })
+      const snapshots = await pages.toArray()
+      return snapshots.map(({ id }) => id)
     })
   }
 

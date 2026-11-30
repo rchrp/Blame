@@ -213,9 +213,11 @@ export default class PreviewAgentServerService {
 
   // The workspace is the agent's from now: never sent back, never replaced
   // by a preview's source.
-  private async imported<
-    Imported extends { head: string; storyId: string; targetBranch: string },
-  >(ownerUserId: string, sessionId: string, imported: Imported) {
+  private async imported<Imported extends { head: string; storyId: string; targetBranch: string }>(
+    ownerUserId: string,
+    sessionId: string,
+    imported: Imported
+  ) {
     // Before its agent starts, which reads where its story merges back: in
     // the sandbox, the branch checked out is the story's own.
     await this.recordTargetBranch(imported.storyId, imported.targetBranch)
