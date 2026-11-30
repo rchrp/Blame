@@ -377,3 +377,34 @@ test("a turn's end that fails to be written is written again, and told once", as
     api.restore();
   }
 });
+
+test("what a stopped service still writes never reaches the API of the next test", async () => {
+  const api = fakeApi([row("story", "a")]);
+  const fake = fakeHost();
+  const call = fake.host.call;
+  let goOn!: () => void;
+  const held = new Promise<void>((resolve) => (goOn = resolve));
+  fake.host.call = async (method, input) => {
+    if (method === "createSession") await held;
+    return call(method, input);
+  };
+  const { service: stories, close } = await service(fake.host);
+  try {
+    // Over for its test once the story is in progress; its start goes on.
+    await sync(stories, [{ id: "a", path: "/a" }]);
+    await settle(() => api.stories.get("story")!.status === "in-progress");
+    stories.stop();
+    api.restore();
+    // The next test's API has a story of the same id.
+    const next = fakeApi([row("story", "a", working("session"))]);
+    goOn();
+    await settle(() => fake.calls.some(({ method }) => method === "send"));
+    assert.deepEqual(next.requests, [], "nothing asked of the next API");
+    assert.equal(next.stories.get("story")!.engineSessionId, "session");
+    assert.equal(api.stories.get("story")!.agentStatus, "Running");
+    next.restore();
+  } finally {
+    await close();
+    api.restore();
+  }
+});

@@ -14,13 +14,29 @@ import { StoryService, type StoryServiceOptions } from "./service.js";
 export type Row = Record<string, unknown> & { id: string; projectId: string };
 type Request = { method: string; path: string; at: number };
 
+// A service can work on once its test is over: a start goes on to its last
+// write. Each fake API has an address of its own, so that such a write goes
+// to the API of its own test, never to the next test's, whose stories often
+// have the same ids. `fetch` stays the fake one between tests for the same
+// reason: that write would fail on the network, and be tried again later.
+const apis = new Map<string, typeof fetch>();
+const realFetch = globalThis.fetch;
+const fakeFetch = (async (url: string, init?: RequestInit) =>
+  (apis.get(new URL(url).origin) ?? realFetch)(url, init)) as typeof fetch;
+let latestUrl = "http://api.test/api/v1";
+
 /**
  * The account's API, in memory: stories, their PATCH and DELETE, and the
- * project's environment. `fail` makes requests matching a test answer 500
- * (once, or until stopped); `hold` keeps answers back until released (a
- * held PATCH is applied when released).
+ * project's environment. The hosts made after it (`fakeHost`) ask it; `url`
+ * is an earlier one's, when it stands for the same API after a relaunch.
+ * `fail` makes requests matching a test answer 500 (once, or until stopped);
+ * `hold` keeps answers back until released (a held PATCH is applied when
+ * released); `restore` takes away what a test put over `fetch`.
  */
-export function fakeApi(rows: Row[]) {
+export function fakeApi(
+  rows: Row[],
+  url = `http://api-${apis.size + 1}.test/api/v1`,
+) {
   const stories = new Map(rows.map((row) => [row.id, { ...row }]));
   const requests: Request[] = [];
   const failures: Array<{
@@ -31,8 +47,7 @@ export function fakeApi(rows: Row[]) {
     match: (request: Request) => boolean;
     gate: Promise<void>;
   }> = [];
-  const original = globalThis.fetch;
-  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+  const answer = (async (url: string, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(url);
     const path = pathname.replace(/^\/api\/v1/, "");
     const method = init?.method ?? "GET";
@@ -87,7 +102,11 @@ export function fakeApi(rows: Row[]) {
       return json({ initialization: null, practices: [] });
     return new Response("{}", { status: 404 });
   }) as typeof fetch;
+  apis.set(new URL(url).origin, answer);
+  latestUrl = url;
+  globalThis.fetch = fakeFetch;
   return {
+    url,
     stories,
     requests,
     fail: (matches: (request: Request) => boolean, always = false) => {
@@ -101,7 +120,7 @@ export function fakeApi(rows: Row[]) {
       holds.push({ match, gate });
       return release;
     },
-    restore: () => (globalThis.fetch = original),
+    restore: () => (globalThis.fetch = fakeFetch),
   };
 }
 
@@ -168,7 +187,7 @@ export function fakeHost() {
   const worktrees = new Set<string>();
   const order: string[] = [];
   const removeDelay = { ms: 0 };
-  const connection = { url: "http://api.test/api/v1", token: "token" };
+  const connection = { url: latestUrl, token: "token" };
   const host = {
     api: () => connection,
     storedSessions: async () => [...stored],
