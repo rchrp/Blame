@@ -284,7 +284,7 @@ export const linkScript = `gone() {
   test ! -e "$1" || return 1
   up=$1
   while test ! -e "$up"; do up=$(dirname "$up"); done
-  test -x "$up" || exit 1
+  test ! -d "$up" || test -x "$up" || exit 1
 }
 if gone "$1"; then echo no-folder
 elif gone "$1/.git"; then echo no-link

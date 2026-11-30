@@ -68,11 +68,15 @@ fi
 there checkout-index --all --quiet || true
 if test "$files" = "$folder"; then
   # Git makes each file before it writes it: killed in between, it leaves an
-  # empty one, which holds nothing. One that Git does not have stays.
+  # empty one, which holds nothing. Only one still empty is written again, as
+  # a missing one is: what a killed repair left may still run, and must not
+  # replace what is written since.
   (
     export GIT_DIR="$data" GIT_WORK_TREE="$folder"
-    cd "$folder"
-    find . -type f -size 0 -exec git checkout-index --force --quiet -- {} +
+    cd "$folder" || exit
+    find . -type f -size 0 -exec git --literal-pathspecs ls-files -z -- {} + |
+      xargs -0 sh -c 'for file do test -s "$file" || rm -f -- "$file"; done
+        git checkout-index --quiet -- "$@"' sh
   ) || true
 fi
 # A conflict's files are not written: their index says what they are.

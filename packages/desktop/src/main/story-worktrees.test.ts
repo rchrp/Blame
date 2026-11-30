@@ -180,6 +180,14 @@ async function filesOf(worktree: string) {
   return files;
 }
 
+/** Waits for something that should come at once: it never comes after that. */
+async function until(check: () => boolean | Promise<boolean>) {
+  for (const end = Date.now() + 15_000; !(await check());) {
+    assert.ok(Date.now() < end, `It never came: ${check}`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
 const dataOf = (worktree: string) =>
   git(worktree, "rev-parse", "--absolute-git-dir");
 
@@ -372,8 +380,7 @@ async function filling(t: TestContext, root: string) {
     return ended;
   };
   t.after(() => finish().catch(() => undefined));
-  while (!existsSync(join(worktree, "app.txt")))
-    await new Promise((resolve) => setTimeout(resolve, 20));
+  await until(() => existsSync(join(worktree, "app.txt")));
   return {
     branch,
     worktree,
@@ -507,8 +514,7 @@ n=0; while [ ! -e "${go}" ]; do n=$((n+1)); [ $n -lt 200 ] || exit 1; sleep 0.05
     const ready = async () =>
       existsSync(join(worktree, ".git")) &&
       (await findWorktree({ ...place, worktree }))?.state === "ready";
-    while (!(await ready()))
-      await new Promise((resolve) => setTimeout(resolve, 20));
+    await until(ready);
     const tried = story(root, "Sign in with a passkey");
     await assert.rejects(tried.start(), /Git is still making/);
     await writeFile(go, "");
@@ -1044,12 +1050,14 @@ test(
     const parent = await mkdtemp(join(scratch, "links-"));
     const git = join(parent, "git");
     await mkdir(git);
+    await writeFile(join(git, "file"), "");
     const cases: Array<[string, string, string | undefined]> = [
       ["no-link", "none", undefined],
       ["no-link", "empty", ""],
       ["no-link", "not a link", "something else\n"],
       ["no-link", "zeroes", "\0".repeat(40)],
       ["no-link", "lost", `gitdir: ${join(parent, "gone")}\n`],
+      ["no-link", "through a file", `gitdir: ${join(git, "file", "gone")}\n`],
       ["linked", "absolute", `gitdir: ${git}\n`],
       ["linked", "relative", "gitdir: ../git\n"],
     ];
@@ -1154,6 +1162,62 @@ for (const lost of ["folder", "index", "folder and index"])
       assert.deepEqual(siblings, [basename(first.worktree)]);
     },
   );
+
+test(
+  "what a killed repair left running never replaces what is written since",
+  posixOnly,
+  async (t) => {
+    const { root } = await project(t);
+    const names = ["a", "b", "c", "d", "e", "f"].map((name) => `${name}.txt`);
+    for (const name of names) await writeFile(join(root, name), `${name}\n`);
+    await writeFile(join(root, ".gitattributes"), "a.txt filter=slow\n");
+    git(root, "add", "-A");
+    git(root, "commit", "-qm", "files");
+    const tried = story(root, "Add login");
+    const first = await tried.start();
+    const data = dataOf(first.worktree);
+    // Only the first one to write it waits.
+    const [held, go] = ["held", "go"].map((name) => join(root, ".git", name));
+    git(root, "config", "filter.slow.clean", "cat");
+    git(
+      root,
+      "config",
+      "filter.slow.smudge",
+      `if mkdir "${held}" 2>/dev/null; then n=0; while [ ! -e "${go}" ]; do n=$((n+1)); [ $n -lt 200 ] || exit 1; sleep 0.05; done; fi; cat`,
+    );
+    await rm(join(data, "index"));
+    for (const name of names) await writeFile(join(first.worktree, name), "");
+    const repair = spawn(
+      "sh",
+      ["-c", repairScript, "repair", data, first.worktree],
+      { detached: true, stdio: "ignore" },
+    );
+    const ended = once(repair, "exit");
+    const running = () => {
+      try {
+        return process.kill(-repair.pid!, 0);
+      } catch {
+        return false;
+      }
+    };
+    t.after(() => writeFile(go!, "").catch(() => undefined));
+    await until(() => existsSync(held!));
+    repair.kill("SIGKILL");
+    await ended;
+    assert.ok(running(), "what it ran goes on");
+    assert.deepEqual(await tried.start(), first);
+    for (const name of names)
+      await writeFile(join(first.worktree, name), "work\n");
+    await writeFile(go!, "");
+    await until(() => !running());
+    for (const name of names)
+      assert.equal(
+        await readFile(join(first.worktree, name), "utf8"),
+        "work\n",
+        name,
+      );
+  },
+);
 
 test(
   "a repair adds nothing to a folder another project took",
