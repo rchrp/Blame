@@ -43,6 +43,10 @@ test("a setup that is not the cause is never offered a repair", () => {
       "docker",
     ],
     ["spawn docker ENOENT", "docker"],
+    [
+      "The Docker that runs this preview uses userns-remap: its containers run as other users of its computer, which cannot write to the story's files. The project's setup is not the cause and needs no change.",
+      "docker-settings",
+    ],
     ["write /var/lib/docker/tmp/x: no space left on device", "disk"],
     ["npm error code ENOSPC", "disk"],
     ["Bind for 127.0.0.1:3000 failed: port is already allocated", "port"],

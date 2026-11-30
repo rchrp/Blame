@@ -18,6 +18,8 @@ export type PreviewFailureKind =
   | "files"
   | "disk"
   | "docker"
+  /** Docker runs, with settings no preview works with: its message says which. */
+  | "docker-settings"
   | "port"
   | "runtime"
   | "network"
@@ -107,6 +109,7 @@ const messageKinds: Array<[PreviewFailureKind, RegExp[]]> = [
       /^(?:Failed to fetch|fetch failed)$/i,
     ],
   ],
+  ["docker-settings", [/\bThe Docker that runs this preview uses\b/]],
   [
     "docker",
     [
@@ -177,6 +180,8 @@ function failureText(
         title: "Docker doesn't answer",
         explanation: `Check that Docker runs ${on}, then restart the preview.`,
       }
+    case "docker-settings":
+      return { title: "Docker's settings stop the preview" }
     case "port":
       return {
         title: "A port the preview needs is taken",
