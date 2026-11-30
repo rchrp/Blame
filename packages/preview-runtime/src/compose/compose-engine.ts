@@ -600,6 +600,7 @@ export class ComposeEngine {
   private async hasImages(images: string[]) {
     const names = [...new Set(images)];
     if (!names.length) return true;
+    if (!names.every(fixedImage)) return false;
     const result = await this.options.host
       .run("docker", ["image", "inspect", "--format", "{{.Id}}", ...names], {
         timeoutMs: 15_000,
@@ -731,6 +732,16 @@ async function imageFingerprint(
   const contextHash = context ? await fingerprints.buildContext?.(context) : "";
   if (contextHash === undefined) return undefined;
   return sha256(JSON.stringify(item.container), contextHash);
+}
+
+/**
+ * An image Compose keeps once it is here. It pulls `latest`, named or
+ * implied, at each start, as it may have changed.
+ */
+function fixedImage(image: string) {
+  if (image.includes("@")) return true;
+  const tag = /:([^/:]+)$/.exec(image)?.[1];
+  return tag !== undefined && tag !== "latest";
 }
 
 /** The image an item runs, unless it is built from the worktree. */

@@ -255,6 +255,33 @@ test("pulls only when Docker lacks an image the services need", async () => {
   assert.ok((await pulls([])) > 0);
 });
 
+test("leaves to Compose the images it pulls again at each start", async () => {
+  const pulls = async (image: string) => {
+    const host = new FakeHost();
+    host.images.add(image).add("node:24");
+    const engine = engineFor(host, "story-a");
+    const withImage = plan();
+    for (const service of withImage.services)
+      if (service.id === "db") service.container = { image };
+    await engine.prepare(renderCompose(withImage, target("story-a")), owner);
+    await engine.start(withImage, ["db"], fingerprints);
+    return host.commands.filter((command) => command.includes("pull")).length;
+  };
+  for (const image of [
+    "postgres:17",
+    "localhost:5000/team/postgres:17",
+    "postgres@sha256:0123",
+    "postgres:latest@sha256:0123",
+  ])
+    assert.equal(await pulls(image), 0, image);
+  for (const image of [
+    "minio/minio",
+    "minio/minio:latest",
+    "localhost:5000/minio",
+  ])
+    assert.equal(await pulls(image), 1, image);
+});
+
 test("stops without removing containers unless asked", async () => {
   const host = new FakeHost();
   const engine = engineFor(host, "story-a");
