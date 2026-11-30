@@ -174,6 +174,23 @@ export function previewPageUrl<Url>(input: {
   return input.link === "connected" ? input.last : undefined
 }
 
+/**
+ * How a run configuration stands. One that is meant to run, but that nothing
+ * started, is stopped and waits for Start: its host says that nothing is
+ * under way. An older host says so of a preview it only prepared.
+ */
+export function configurationStatus<Status extends string>(
+  runtime:
+    | { lifecycle?: PreviewLifecycleState; statuses: Record<string, Status> }
+    | undefined,
+  configurationId: string
+): Status | "stopped" {
+  const status = runtime?.statuses[configurationId] ?? "stopped"
+  return status === "starting" && runtime?.lifecycle?.status === "idle"
+    ? "stopped"
+    : status
+}
+
 /** Whether the preview runs, with a page or without one. */
 export function previewRuns(
   runtime:

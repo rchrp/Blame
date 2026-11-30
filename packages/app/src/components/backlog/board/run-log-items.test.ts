@@ -91,6 +91,24 @@ test("counts the services a configuration depends on as running too", () => {
   })
 })
 
+test("says no service is starting before its preview is", () => {
+  assert.deepEqual(
+    previewServiceStatuses(
+      {
+        configurations: [configuration("app", ["web"])],
+        lifecycle: {
+          phase: "idle",
+          since: "2026-11-30T10:00:00.000Z",
+          status: "idle",
+        },
+        statuses: { app: "starting" },
+      },
+      ["web"]
+    ),
+    { web: "stopped" }
+  )
+})
+
 test("keeps the best status of a service shared by two configurations", () => {
   const statuses = previewServiceStatuses(
     {

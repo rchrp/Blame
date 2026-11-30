@@ -15,6 +15,7 @@ import {
   type StorySetupRead,
 } from "./preview-setup.ts"
 import {
+  configurationStatus,
   previewErrorPlace,
   previewLink,
   previewPageUrl,
@@ -254,6 +255,26 @@ test("what failed is told where it can be tried again, never as a start that was
     previewRuns({ desiredStatus: "running", previewUrl: "http://localhost" }),
     true
   )
+})
+
+test("a configuration that nothing started yet waits for Start", () => {
+  const status = (
+    value: "error" | "running" | "starting" | "stopped",
+    now?: ReturnType<typeof lifecycle>
+  ) =>
+    configurationStatus(
+      { statuses: { web: value }, ...(now ? { lifecycle: now } : {}) },
+      "web"
+    )
+  // Prepared by a host that says it is meant to run.
+  assert.equal(status("starting", lifecycle("idle", "idle")), "stopped")
+  assert.equal(status("starting", lifecycle("starting", "pending")), "starting")
+  // A host that does not say where it is: as it says.
+  assert.equal(status("starting"), "starting")
+  assert.equal(status("running", lifecycle("idle", "idle")), "running")
+  assert.equal(status("error", lifecycle("idle", "idle")), "error")
+  assert.equal(configurationStatus({ statuses: {} }, "web"), "stopped")
+  assert.equal(configurationStatus(undefined, "web"), "stopped")
 })
 
 test("a sandbox that moves for its agent alone starts and stops no preview", () => {
