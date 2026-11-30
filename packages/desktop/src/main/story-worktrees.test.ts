@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
 import {
@@ -8,6 +9,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -39,7 +41,7 @@ const scratch = await realpath(
 );
 process.env.LIMA_HOME = join(scratch, "lima");
 process.env.BLAME_CLOUD_WORKTREE_ROOT = join(scratch, "worktrees");
-// A Git that fails once when asked to, as a busy computer's may.
+// A Git that fails when asked to, as a busy computer's may: once, or always.
 const failing = join(scratch, "failing");
 if (process.platform !== "win32") {
   const real = execFileSync("sh", ["-c", "command -v git"], {
@@ -51,7 +53,10 @@ if (process.platform !== "win32") {
     `#!/bin/sh
 if [ -f "${failing}" ]; then
   case "$PWD|$*" in
-    $(cat "${failing}")) rm -f "${failing}"; echo "fork: try again" >&2; exit 1;;
+    $(cat "${failing}"))
+      [ -f "${failing}.always" ] || rm -f "${failing}"
+      echo "fork: try again" >&2
+      exit 1;;
   esac
 fi
 exec "${real}" "$@"
@@ -61,13 +66,18 @@ exec "${real}" "$@"
 }
 const { createWorktree, removeGitWorktree } =
   await import("./story-worktrees.ts");
-const { storyWorktreeLock } = await import("./workspaces/story-place.ts");
+const { findWorktree, storyWorktreeLock } =
+  await import("./workspaces/story-place.ts");
+const { repairScript } = await import("./workspaces/story-worktree-repair.ts");
 
 test.after(() => rm(scratch, { recursive: true, force: true }));
 
-const storyId = "019a3f9c-2a1e-7b4d-9c1f-0a1b2c3d4e5f";
-const otherStoryId = "019a3f9c-2b07-7e11-8a42-9f8e7d6c5b4a";
-const thirdStoryId = "019a3f9c-0000-7000-8000-00000000abcd";
+// Each run has its own: another one's Git would name the same stories. Their
+// end is what names their branches.
+const run = randomUUID().slice(0, -12);
+const storyId = `${run}0a1b2c3d4e5f`;
+const otherStoryId = `${run}9f8e7d6c5b4a`;
+const thirdStoryId = `${run}00000000abcd`;
 
 function git(cwd: string, ...args: string[]) {
   return execFileSync("git", args, {
@@ -458,6 +468,38 @@ test(
   },
 );
 
+test(
+  "what fills another worktree never holds a story back",
+  posixOnly,
+  async (t) => {
+    const { root } = await project(t);
+    const tried = story(root, "Add login");
+    const first = await tried.start();
+    // Another project's, or one that never ends.
+    const other = spawn(
+      process.execPath,
+      [
+        ...["-e", "setTimeout(() => undefined, 60_000)"],
+        "reset --hard --no-recurse-submodules",
+      ],
+      {
+        env: { ...process.env, GIT_WORK_TREE: `${scratch}/another` },
+        stdio: "ignore",
+      },
+    );
+    const ended = once(other, "exit");
+    t.after(async () => {
+      other.kill("SIGKILL");
+      await ended;
+    });
+    await once(other, "spawn");
+    await rm(join(dataOf(first.worktree), "index"));
+    tried.rename("Sign in with a passkey");
+    assert.deepEqual(await tried.start(), first);
+    assertComplete(first.worktree, first.branch);
+  },
+);
+
 // Sent back from another computer, a story has no record, but what it did
 // may still be here.
 for (const [what, work] of [
@@ -622,8 +664,11 @@ test("what was only in the index of a worktree whose folder is gone comes back w
   const head = git(first.worktree, "rev-parse", "HEAD");
   await rm(first.worktree, { recursive: true });
   // What an earlier repair left when it was stopped.
-  await mkdir(`${first.worktree}.blame-repair.1`);
-  await writeFile(join(`${first.worktree}.blame-repair.1`, "app.txt"), "ap");
+  await mkdir(`${first.worktree}.blame-repair.99999999`);
+  await writeFile(
+    join(`${first.worktree}.blame-repair.99999999`, "app.txt"),
+    "ap",
+  );
   tried.rename("Sign in with a passkey");
   assert.deepEqual(await tried.start(), first);
   assert.equal(git(first.worktree, "rev-parse", "HEAD"), head);
@@ -636,7 +681,7 @@ test("what was only in the index of a worktree whose folder is gone comes back w
     "work\n",
   );
   assert.deepEqual(worktrees(), [first.worktree]);
-  assert.ok(!existsSync(`${first.worktree}.blame-repair.1`));
+  assert.ok(!existsSync(`${first.worktree}.blame-repair.99999999`));
 });
 
 test("a worktree that could not be repaired is repaired by a later try", async (t) => {
@@ -654,7 +699,11 @@ test("a worktree that could not be repaired is repaired by a later try", async (
     git(root, "config", "filter.large.smudge", "false");
     for (let tries = 0; tries < 2; tries += 1)
       await assert.rejects(tried.start(), (error: Error) => {
-        assert.match(error.message, /could not be repaired/);
+        // Without a record, another one is tried, which fails too.
+        assert.match(
+          error.message,
+          recorded ? /could not be repaired/ : /smudge filter/,
+        );
         // Not the script that failed, which says nothing to a person.
         assert.doesNotMatch(error.message, /set -e/);
         return true;
@@ -762,6 +811,215 @@ test("the project's current code never replaces a file of the worktree", async (
     assert.equal(git(next.worktree, "rev-parse", "HEAD"), current);
   }
 });
+
+// As a power cut leaves it: Git never writes an empty index.
+for (const recorded of [true, false])
+  test(`a worktree with an empty index file gets its index back, ${recorded ? "with" : "without"} a record`, async (t) => {
+    const { root } = await project(t);
+    const tried = story(root, "Add login");
+    const first = await (recorded ? tried.start() : tried.startUnrecorded());
+    const data = dataOf(first.worktree);
+    await writeFile(join(data, "index"), "");
+    // What a repair killed as it read the branch leaves, by any name.
+    await writeFile(join(data, "blame-index.99999999"), "");
+    await writeFile(join(data, "blame-index.99999999.lock"), "");
+    tried.rename("Sign in with a passkey");
+    assert.deepEqual(await tried.start(), first);
+    assertComplete(first.worktree, first.branch);
+    assert.deepEqual(
+      (await readdir(data)).filter((name) => name.startsWith("blame-")),
+      [],
+    );
+  });
+
+test("an unrecorded worktree Git cannot read never holds its story back", async (t) => {
+  const { root } = await project(t);
+  const tried = story(root, "Add login");
+  const first = await tried.startUnrecorded();
+  const index = join(dataOf(first.worktree), "index");
+  await writeFile(index, "not an index");
+  const next = await tried.start();
+  assert.notEqual(next.worktree, first.worktree);
+  assertComplete(next.worktree, next.branch);
+  assert.equal(await readFile(index, "utf8"), "not an index");
+});
+
+test("a conflict survives the loss of its folder", async (t) => {
+  const { root, moveOn } = await project(t);
+  const tried = story(root, "Add login");
+  const first = await tried.start();
+  await writeFile(join(first.worktree, "app.txt"), "story\n");
+  git(first.worktree, "commit", "-qam", "story");
+  await moveOn();
+  assert.throws(() => git(first.worktree, "merge", "main"));
+  await rm(first.worktree, { recursive: true });
+  tried.rename("Sign in with a passkey");
+  assert.deepEqual(await tried.start(), first);
+  assert.match(git(first.worktree, "status", "--porcelain"), /^UU app\.txt$/m);
+  assert.equal(
+    await readFile(join(first.worktree, "notes.txt"), "utf8"),
+    "notes\n",
+  );
+});
+
+test("a story keeps its worktree when its project is moved", async (t) => {
+  const parent = await mkdtemp(join(scratch, "moved-"));
+  const before = join(parent, "before", basename(parent));
+  await project(t, before);
+  const tried = story(before, "Add login");
+  const first = await tried.start();
+  await writeFile(join(first.worktree, "app.txt"), "work\n");
+  await rename(join(parent, "before"), join(parent, "after"));
+  const moved = story(
+    join(parent, "after", basename(parent)),
+    "Sign in with a passkey",
+  );
+  Object.assign(moved.record, tried.record);
+  assert.deepEqual(await moved.start(), first);
+  assert.equal(
+    git(first.worktree, "status", "--porcelain", "--", ":!.blame"),
+    "M app.txt",
+  );
+  assert.equal(
+    await readFile(join(first.worktree, "app.txt"), "utf8"),
+    "work\n",
+  );
+});
+
+test("a worktree with relative links is found again once its folder is gone", async (t) => {
+  const { root, worktrees } = await project(t);
+  git(root, "config", "worktree.useRelativePaths", "true");
+  const tried = story(root, "Add login");
+  const first = await tried.start();
+  const link = await readFile(join(dataOf(first.worktree), "gitdir"), "utf8");
+  if (!link.startsWith("..")) return t.skip("This Git has no relative links");
+  git(first.worktree, "commit", "-q", "--allow-empty", "-m", "work");
+  const work = git(first.worktree, "rev-parse", "HEAD");
+  await rm(first.worktree, { recursive: true });
+  tried.rename("Sign in with a passkey");
+  assert.deepEqual(await tried.start(), first);
+  assert.equal(git(first.worktree, "rev-parse", "HEAD"), work);
+  assertComplete(first.worktree, first.branch);
+  assert.deepEqual(worktrees(), [first.worktree]);
+});
+
+// In the runtime VM, a command that takes long is run again next to itself.
+for (const lost of ["folder", "index", "folder and index"])
+  test(
+    `repairs that run at the same time leave a whole worktree, its ${lost} lost`,
+    posixOnly,
+    async (t) => {
+      const { root } = await project(t);
+      for (let file = 0; file < 150; file += 1)
+        await writeFile(join(root, `file-${file}.txt`), `${file}\n`);
+      git(root, "add", "-A");
+      git(root, "commit", "-qm", "files");
+      const tried = story(root, "Add login");
+      const first = await tried.start();
+      const data = dataOf(first.worktree);
+      const place = {
+        mode: "cloud-mirror" as const,
+        repositoryRoot: root,
+        worktree: first.worktree,
+      };
+      // The last round kills none: it removes what the others left.
+      for (let round = 0; round < 13; round += 1) {
+        if (lost !== "index") await rm(first.worktree, { recursive: true });
+        else
+          for (let file = 0; file < 150; file += 2)
+            await rm(join(first.worktree, `file-${file}.txt`));
+        if (lost !== "folder") {
+          await rm(join(data, "index"));
+          await writeFile(join(data, "index.lock"), "");
+        }
+        await Promise.all(
+          [0, 1, 2].map(async (copy) => {
+            await new Promise((resolve) =>
+              setTimeout(resolve, copy * Math.random() * 40),
+            );
+            const repair = spawn(
+              "sh",
+              ["-c", repairScript, "repair", data, first.worktree],
+              { stdio: "ignore" },
+            );
+            // As when Blame, or the runtime VM, is killed.
+            const killed =
+              round % 3 === 2 && copy === 0
+                ? setTimeout(() => repair.kill("SIGKILL"), Math.random() * 60)
+                : undefined;
+            await once(repair, "exit");
+            clearTimeout(killed);
+          }),
+        );
+        // What counts as ready has all its files. If not, a try repairs it.
+        if ((await findWorktree(place))?.state === "ready")
+          assertComplete(first.worktree, first.branch);
+        assert.deepEqual(await tried.start(), first);
+        assertComplete(first.worktree, first.branch);
+        assert.ok(!existsSync(join(data, "index.lock")));
+      }
+      const siblings = await readdir(join(first.worktree, ".."));
+      assert.deepEqual(siblings, [basename(first.worktree)]);
+    },
+  );
+
+test(
+  "a repair adds nothing to a folder another project took",
+  posixOnly,
+  async (t) => {
+    const mine = await project(t);
+    const other = await project(t);
+    const first = await story(mine.root, "Add login").start();
+    const theirs = await story(other.root, "Add login", otherStoryId).start();
+    const data = dataOf(first.worktree);
+    // It was this story's when the repair was asked for.
+    await rm(join(data, "index"));
+    await rm(join(theirs.worktree, "notes.txt"));
+    const kept = await filesOf(theirs.worktree);
+    const link = await readFile(join(theirs.worktree, ".git"), "utf8");
+    const repair = spawn(
+      "sh",
+      ["-c", repairScript, "repair", data, theirs.worktree],
+      { stdio: "ignore" },
+    );
+    const [code] = await once(repair, "exit");
+    assert.notEqual(code, 0);
+    assert.deepEqual(await filesOf(theirs.worktree), kept);
+    assert.equal(await readFile(join(theirs.worktree, ".git"), "utf8"), link);
+    assert.ok(!existsSync(join(data, "index")));
+  },
+);
+
+test(
+  "a recorded worktree is waited for, however often it cannot be read",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const { root, branches, worktrees } = await project(t);
+    t.after(async () => {
+      await rm(failing, { force: true });
+      await rm(`${failing}.always`, { force: true });
+    });
+    const tried = story(root, "Add login");
+    const first = await tried.start();
+    await writeFile(join(first.worktree, "app.txt"), "work\n");
+    tried.rename("Sign in with a passkey");
+    await writeFile(`${failing}.always`, "");
+    for (const pattern of ["*|rev-parse --show-prefix*", "*|worktree list*"]) {
+      await writeFile(failing, pattern);
+      for (let tries = 0; tries < 3; tries += 1)
+        await assert.rejects(tried.start(), /try again/);
+    }
+    await rm(`${failing}.always`);
+    await rm(failing);
+    assert.deepEqual(await tried.start(), first);
+    assert.equal(
+      await readFile(join(first.worktree, "app.txt"), "utf8"),
+      "work\n",
+    );
+    assert.deepEqual(branches(), [first.branch]);
+    assert.deepEqual(worktrees(), [first.worktree]);
+  },
+);
 
 // A command that could not run says nothing: it must not cost a story the
 // worktree it worked in, or give it another one.

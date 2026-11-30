@@ -11,6 +11,7 @@ import { workspaceExecution, type WorkspaceMode } from "../workspace-mode.ts";
 import { run } from "../workspace-runtime.ts";
 import { runRuntimeGit } from "../workspace-runtime-git.ts";
 import {
+  assertNotBeingFilled,
   assertNotBeingMade,
   clearAnswer,
   findWorktree,
@@ -29,57 +30,78 @@ type StoryWorktree = {
 // $0 is the story's lock, so that `ps` says whose worktree it repairs.
 // Each part is done before what shows that it is: a folder has its link to
 // Git once it has its files, and the index comes last. So a repair that is
-// stopped is done again, and one that runs late finds nothing to do.
-const repairScript = `set -e
+// stopped is done again, and one that runs late finds nothing to do. Two may
+// run at once (a command that takes long is run again in the runtime VM):
+// each works on its own, then puts in place only what is not there yet.
+export const repairScript = `set -e
 unset GIT_INDEX_FILE
-data=$1 folder=$2 linked=$3
+data=$1 folder=$2 files=$2
+index=$data/blame-index.$$
 there() { git --git-dir="$data" --work-tree="$files" "$@"; }
 test -d "$data"
+trap 'rm -f "$index" "$index.lock"
+  if test "$files" != "$folder"; then rm -rf "$files"; fi' EXIT
+# What a killed one left.
+for old in "$folder".blame-repair.* "$data"/blame-index.*; do
+  pid=\${old##*.blame-repair.}
+  pid=\${pid##*/blame-index.}
+  if ! kill -0 "\${pid%.lock}" 2>/dev/null; then rm -rf "$old"; fi
+done
 if test -e "$folder/.git"; then
-  if test "$linked" != linked; then
-    test "$(cat "$folder/.git")" = "gitdir: $data"
+  link=$(sed -n 's/^gitdir: //p' "$folder/.git")
+  case $link in /*) ;; *) link=$folder/$link ;; esac
+  if test ! -e "$link"; then
+    printf 'gitdir: %s\\n' "$data" > "$folder/.git"
+    link=$data
   fi
-  if test -e "$data/index"; then exit 0; fi
-  files=$folder
+  # Another project's since: nothing is added to it.
+  test "$(cd "$link" && pwd -P)" = "$(cd "$data" && pwd -P)"
+  if test -s "$data/index"; then exit 0; fi
 else
   test ! -e "$folder"
-  rm -rf "$folder".blame-repair.*
   files=$folder.blame-repair.$$
   mkdir "$files"
 fi
-if test ! -e "$data/index"; then
-  rm -f "$data/blame-index"
-  export GIT_INDEX_FILE="$data/blame-index"
+if test ! -s "$data/index"; then
+  export GIT_INDEX_FILE="$index"
   there read-tree HEAD
 fi
 # It leaves a file that is already there as it is, and says so as a failure.
 there checkout-index --all --quiet || true
+# A conflict's files are not written: their index says what they are.
 missing=$(there ls-files --deleted)
+conflicts=$(there ls-files --unmerged | cut -f 2-)
+missing=$(printf '%s\\n' "$missing" | grep -vxF -e "$conflicts" || true)
 test -z "$missing"
 if test "$files" != "$folder"; then
   printf 'gitdir: %s\\n' "$data" > "$files/.git"
   test ! -e "$folder"
   mv "$files" "$folder"
+  # Made in the meantime, it now has this one in it.
+  inside=$folder/\${files##*/}
+  if test -e "$inside"; then
+    rm -rf "$inside"
+    exit 1
+  fi
 fi
-if test -n "\${GIT_INDEX_FILE:-}"; then
-  rm -f "$data/index.lock"
-  mv "$data/blame-index" "$data/index"
+if test ! -s "$data/index"; then
+  rm -f "$data/index.lock" "$data/index"
+  mv -n "$index" "$data/index"
 fi`;
 
-/** Gives a worktree back its folder, its missing files or its index. */
+/** Gives a worktree back its folder, its link, its missing files or its index. */
 export async function repairStoryWorktree(
   input: StoryWorktree,
-  { data, linked }: Extract<FoundWorktree, { state: "broken" }>,
+  { data }: Extract<FoundWorktree, { state: "broken" }>,
 ) {
   const { mode, storyId, worktree } = input;
   const lock = storyWorktreeLock(storyId);
   const locked = [{ lock, path: worktree }];
-  await assertNotBeingMade(locked, mode, { filling: true });
-  await run(
-    "sh",
-    ["-c", repairScript, lock, data, worktree, linked ? "linked" : ""],
-    { execution: workspaceExecution(mode) },
-  ).catch((error: unknown) => {
+  await assertNotBeingMade(locked, mode);
+  await assertNotBeingFilled(worktree, mode);
+  await run("sh", ["-c", repairScript, lock, data, worktree], {
+    execution: workspaceExecution(mode),
+  }).catch((error: unknown) => {
     throw scriptError(
       `The story's worktree ${worktree} could not be repaired.`,
       error,

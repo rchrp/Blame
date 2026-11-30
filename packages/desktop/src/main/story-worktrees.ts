@@ -32,6 +32,9 @@ import {
 } from "./workspace-runtime-git.ts";
 import { commandText } from "./workspaces/workspace-git-service";
 import {
+  assertNotBeingFilled,
+  assertNotBeingMade,
+  clearAnswer,
   storyPlace,
   storyWorktreeLock,
   type StoryPlace,
@@ -176,33 +179,45 @@ async function prepareWorktreeCreation(context: WorktreeCreationContext) {
   );
 }
 
-// False when the worktree found without a record holds something.
+// False when the worktree found without a record is not to be taken: it
+// holds something, or cannot be repaired or read though Git works.
 async function takeOrMakeWorktree(context: WorktreeCreationContext) {
-  const { found, timings } = context;
+  const { found, mode, storyId, timings, unrecorded, worktree } = context;
   if (!found) {
     await assertWorktreePathAvailable(context);
     await addStoryWorktree(context);
     return true;
   }
-  if (found.state === "broken")
-    await timedWorktreeCreateStep(timings, "worktree repair", () =>
-      repairStoryWorktree(context, found),
+  const take = async () => {
+    if (found.state === "broken")
+      await timedWorktreeCreateStep(timings, "worktree repair", () =>
+        repairStoryWorktree(context, found),
+      );
+    if (!unrecorded) return true;
+    return timedWorktreeCreateStep(timings, "unrecorded worktree", async () =>
+      takeUnrecordedWorktree(context, await startCommit(context)),
     );
-  if (context.unrecorded && !(await takeUnrecorded(context))) return false;
+  };
+  const lock = storyWorktreeLock(storyId);
+  const taken = unrecorded
+    ? await clearAnswer(take, async () => {
+        await assertNotBeingMade([{ lock, path: worktree }], mode);
+        await assertNotBeingFilled(worktree, mode);
+        await startCommit(context);
+      })
+    : await take();
+  if (!taken) return false;
   await lockStoryWorktree(context);
   return true;
 }
 
-async function takeUnrecorded(context: WorktreeCreationContext) {
-  const { mode, repositoryRoot, timings } = context;
-  return timedWorktreeCreateStep(timings, "unrecorded worktree", async () => {
-    const { stdout } = await runRuntimeGit(
-      repositoryRoot,
-      ["rev-parse", "--verify", storyStartPoint(context)],
-      workspaceExecution(mode),
-    );
-    return takeUnrecordedWorktree(context, stdout.trim());
-  });
+async function startCommit(context: WorktreeCreationContext) {
+  const { stdout } = await runRuntimeGit(
+    context.repositoryRoot,
+    ["rev-parse", "--verify", storyStartPoint(context)],
+    workspaceExecution(context.mode),
+  );
+  return stdout.trim();
 }
 
 async function lockStoryWorktree(context: WorktreeCreationContext) {
