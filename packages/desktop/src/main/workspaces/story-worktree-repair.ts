@@ -26,9 +26,9 @@ type StoryWorktree = {
 
 // $0 is the story's lock: the next try waits while this one runs. What Git
 // keeps of the worktree is only read: its index may be all that is left of
-// some files, and its HEAD of some commits. The folder is put in place with
-// `mv -T`, which never puts it in one made in the meantime. macOS has none:
-// there, it is taken back out.
+// some files, and its HEAD of some commits. GNU's `mv -nT` puts the folder
+// in place only where there is none, all at once, but may not say that it
+// did not. macOS has none: there, one put inside another is taken back out.
 export const restoreScript = `set -e
 unset GIT_INDEX_FILE
 data=$1 folder=$2 files=$2.blame-restore.$$
@@ -37,7 +37,10 @@ mkdir "$files"
 trap 'rm -rf "$files"' EXIT
 git --git-dir="$data" --work-tree="$files" checkout-index --all --quiet
 printf 'gitdir: %s\\n' "$data" > "$files/.git"
-if mv -T "$files" "$folder" 2>/dev/null; then exit; fi
+if mv -nT "$files" "$folder" 2>/dev/null; then
+  test ! -e "$files"
+  exit
+fi
 test ! -e "$folder"
 test ! -L "$folder"
 mv "$files" "$folder"

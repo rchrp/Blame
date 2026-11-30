@@ -240,8 +240,9 @@ A story is a `development-story` session (`engine/purposes/development-story.ts`
   title is by then (`workspaces/story-place.ts` in the desktop): those the
   story recorded, else, for a try that stopped before that, the worktree
   whose Git lock names the story, taken only as a new one would be: at the
-  project's current code, with no change. Nothing brings it there. Git writes
-  a new worktree's index last: one with no index may still be Git's, and is never used.
+  project's current code, with no change. Nothing brings it there. Git fills
+  a new worktree in a folder that only one start can make, and writes its
+  index last: one with no index may still be Git's, and is never used.
   Nothing is repaired in a folder that is there. One whose whole folder is
   gone gets it back from its index
   (`workspaces/story-worktree-repair.ts`): it is made apart, then put where

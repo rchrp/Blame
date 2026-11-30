@@ -73,7 +73,7 @@ exec "${real}" "$@"
     { mode: 0o755 },
   );
 }
-const { createWorktree, removeGitWorktree } =
+const { addScript, createWorktree, removeGitWorktree } =
   await import("./story-worktrees.ts");
 const { findWorktree, linkScript, storyWorktreeLock } =
   await import("./workspaces/story-place.ts");
@@ -1542,8 +1542,10 @@ test(
     const parent = join(theirs.worktree, "..");
     const link = join(parent, "link");
     await symlink(join(parent, "unplugged"), link);
+    const claimed = join(parent, "claimed");
+    await mkdir(claimed);
     // Each was not there when the restore was asked for.
-    for (const folder of [theirs.worktree, link]) {
+    for (const folder of [theirs.worktree, link, claimed]) {
       const kept = await filesOf(theirs.worktree);
       const beside = await readdir(parent);
       const restore = spawn(
@@ -1555,6 +1557,7 @@ test(
       assert.notEqual(code, 0);
       assert.deepEqual(await filesOf(theirs.worktree), kept);
       assert.deepEqual(await readdir(parent), beside);
+      assert.deepEqual(await readdir(claimed), []);
     }
   },
 );
@@ -1634,6 +1637,93 @@ test("a story whose branch is checked out in the project says so, and keeps its 
   assert.deepEqual(await tried.start(), first);
   assert.equal(git(first.worktree, "rev-parse", "HEAD"), work);
 });
+
+// Git finds an empty folder free: two of them at once mixed their files, or
+// one removed the other's.
+for (const where of [
+  "two projects whose folders have the same name",
+  "one project",
+])
+  test(`stories of ${where} that start together never share a worktree`, async (t) => {
+    for (let round = 0; round < 12; round += 1) {
+      const parent = await mkdtemp(join(scratch, "together-"));
+      const mine = await project(t, join(parent, "mine", basename(parent)));
+      const other =
+        where === "one project"
+          ? mine
+          : await project(t, join(parent, "other", basename(parent)));
+      for (const { root } of new Set([mine, other])) {
+        for (let file = 0; file < 40; file += 1)
+          await writeFile(join(root, `file-${file}.txt`), `${root}\n`);
+        git(root, "add", "-A");
+        git(root, "commit", "-qm", "files");
+      }
+      const tried = [
+        story(mine.root, "Untitled user story"),
+        story(other.root, "Untitled user story", otherStoryId),
+      ];
+      const made = await Promise.all(
+        tried.map(async (each, index) => {
+          await new Promise((resolve) =>
+            setTimeout(resolve, index * Math.random() * 6),
+          );
+          // One of them may have to be tried again.
+          return each.start().catch(() => undefined);
+        }),
+      );
+      for (const [index, each] of tried.entries())
+        made[index] ??= await each.start();
+      assert.notEqual(made[0]!.worktree, made[1]!.worktree);
+      for (const [index, { root }] of [mine, other].entries()) {
+        const { branch, worktree } = made[index]!;
+        assertComplete(worktree, branch);
+        assert.equal(
+          git(
+            worktree,
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-common-dir",
+          ),
+          join(root, ".git"),
+        );
+        assert.equal(
+          await readFile(join(worktree, "file-39.txt"), "utf8"),
+          `${root}\n`,
+        );
+      }
+    }
+  });
+
+test(
+  "a worktree is made in a folder that only it made, once",
+  posixOnly,
+  async (t) => {
+    const { root } = await project(t);
+    const folder = join(await mkdtemp(join(scratch, "add-")), "worktree");
+    git(root, "branch", "story");
+    const add = async (...args: string[]) => {
+      const adding = spawn("sh", ["-c", addScript, "lock", folder, ...args], {
+        cwd: root,
+        stdio: "ignore",
+      });
+      return (await once(adding, "exit"))[0] as number;
+    };
+    // One that fails leaves nothing.
+    assert.notEqual(await add("worktree", "add", folder, "missing"), 0);
+    assert.ok(!existsSync(folder));
+    // Run twice, as in the runtime VM: one makes it, the other leaves it.
+    const codes = await Promise.all(
+      [0, 1].map(() => add("worktree", "add", folder, "story")),
+    );
+    assert.deepEqual(codes.filter((code) => code === 0).length, 1);
+    assertComplete(folder, "story");
+    // Nor is one that is there taken, even empty.
+    git(root, "worktree", "remove", "--force", folder);
+    await mkdir(folder);
+    assert.notEqual(await add("worktree", "add", folder, "story"), 0);
+    assert.deepEqual(await readdir(folder), []);
+  },
+);
 
 test("a story whose branch another story's worktree has keeps its commits too", async (t) => {
   const { root } = await project(t);

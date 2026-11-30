@@ -2,6 +2,7 @@
 // (workspaces/story-place.ts), on its branch, from its target branch (the
 // project folder itself in Direct mode), and Git's part of removing it.
 
+import { mkdir, rmdir } from "node:fs/promises";
 import { type RuntimeProfileId } from "@blame/preview-runtime";
 import { isProjectFolder } from "./worktree-safety";
 import { inspectWorktreeRemoval } from "./worktree-removal.ts";
@@ -21,6 +22,7 @@ import {
   mkdir as mkdirRuntime,
   resolveWorkspacePath as resolveRuntimePath,
   rm as rmRuntime,
+  run,
   runtimeManagedPath,
 } from "./workspace-runtime";
 import {
@@ -33,6 +35,7 @@ import { commandText } from "./workspaces/workspace-git-service";
 import {
   assertNotBeingMade,
   clearAnswer,
+  scriptError,
   storyPlace,
   storyWorktreeLock,
   type NotTaken,
@@ -228,8 +231,48 @@ async function lockStoryWorktree(context: WorktreeCreationContext) {
   );
 }
 
-// Git refuses a folder or a branch another worktree has, so that no two
-// stories ever share one.
+// Git fills a folder that is there when it is empty, but two of them may
+// find it so at the same time, then mix their files, or remove the other's.
+// Making it is what only one can do. In the runtime VM, it is one command:
+// run a second time, it finds the folder there.
+export const addScript = `folder=$1
+shift
+mkdir "$folder" || exit
+git "$@" && exit
+code=$?
+rmdir "$folder" 2>/dev/null
+exit "$code"`;
+
+async function addInNewFolder(
+  context: WorktreeCreationContext,
+  args: string[],
+) {
+  const { mode, repositoryRoot, storyId, worktree } = context;
+  const execution = workspaceExecution(mode);
+  if (runtimeManagedPath(worktree)) {
+    const lock = storyWorktreeLock(storyId);
+    await run("sh", ["-c", addScript, lock, worktree, ...args], {
+      cwd: repositoryRoot,
+      execution,
+    }).catch((error: unknown) => {
+      throw scriptError(`The worktree ${worktree} could not be made.`, error);
+    });
+    return;
+  }
+  await mkdir(worktree).catch((error: NodeJS.ErrnoException) => {
+    throw error.code === "EEXIST"
+      ? new Error(`There is already a folder in ${worktree}.`, { cause: error })
+      : error;
+  });
+  try {
+    await runRuntimeGit(repositoryRoot, args, execution);
+  } catch (error) {
+    // Git may have removed it, or left it as it was.
+    await rmdir(worktree).catch(() => undefined);
+    throw error;
+  }
+}
+
 async function addStoryWorktree(context: WorktreeCreationContext) {
   const { branch, mode, repositoryRoot, storyId, timings, worktree } = context;
   const git = (args: string[]) =>
@@ -249,7 +292,9 @@ async function addStoryWorktree(context: WorktreeCreationContext) {
     worktree,
   });
   try {
-    await timedWorktreeCreateStep(timings, "git worktree add", () => git(args));
+    await timedWorktreeCreateStep(timings, "git worktree add", () =>
+      addInNewFolder(context, args),
+    );
   } catch (error) {
     // Git removes a worktree it could not fill, not the branch made for it,
     // which nothing would say is this story's. Git refuses it while a
