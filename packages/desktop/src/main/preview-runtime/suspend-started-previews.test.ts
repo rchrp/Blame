@@ -3,7 +3,11 @@ import test from "node:test";
 import { suspendStartedPreviews } from "./suspend-started-previews.ts";
 
 test("suspends the started cloud previews on quit, not a working agent", async () => {
-  const sessions: Record<string, { host: string; agent: string }> = {
+  const sessions: Record<
+    string,
+    { host: string; agent: string; sync?: string }
+  > = {
+    story: { host: "running", agent: "idle", sync: "agent" },
     web: { host: "running", agent: "idle" },
     agent: { host: "running", agent: "running" },
     asleep: { host: "suspended", agent: "idle" },

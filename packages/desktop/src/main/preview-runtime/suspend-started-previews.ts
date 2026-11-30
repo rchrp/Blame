@@ -15,8 +15,9 @@ type Client = {
 
 /**
  * Suspends the cloud previews a desktop started, so a closed Blame stops
- * paying for them at once instead of after the idle timeout. A preview
- * whose cloud agent is still working keeps running.
+ * paying for them at once instead of after the idle timeout. A Cloud
+ * Sandbox story's is left alone: its agent goes on with no app open, uses
+ * its preview, and its sandbox sleeps once it is done.
  */
 export async function suspendStartedPreviews(
   client: Client,
@@ -27,6 +28,7 @@ export async function suspendStartedPreviews(
       const session = await client.get(sessionId);
       if (
         session.state.agent === "running" ||
+        session.state.sync === "agent" ||
         ["suspended", "suspending", "destroyed", "destroying"].includes(
           session.state.host,
         )
