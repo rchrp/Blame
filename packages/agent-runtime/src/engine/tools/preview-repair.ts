@@ -4,7 +4,9 @@
 // keeps the repaired setup for its next repair.
 
 import type { PreviewInitialization } from "../../preview-selection.js";
+import type { ApiConnection } from "../../types.js";
 import type { EngineModelChoice } from "../protocol.js";
+import { storyApi } from "../stories/api.js";
 import type {
   RepairProjectInitializationResult,
   RepairProjectInitializationTask,
@@ -30,6 +32,8 @@ export type PreviewRepairServices = Pick<
   repairInitialization?(
     input: RepairProjectInitializationTask,
   ): Promise<RepairProjectInitializationResult>;
+  /** The user's API connection now: the story itself is read there. */
+  connection?(): ApiConnection | undefined;
 };
 
 /** The repair a story's preview tools offer; undefined without the services. */
@@ -62,11 +66,15 @@ export function storyPreviewRepair(
         reason: repair.reason,
         status: "not_repairable",
       };
+    const runConfigurationId =
+      (await chosenRunConfiguration(services, preview)) ??
+      initialization.runConfigurationId;
     const applied = await applyPreviewInitialization({
       databaseMode: "compose",
       previewManifest,
       reason: repair.reason,
       repairSessionId: repair.session,
+      ...(runConfigurationId ? { runConfigurationId } : {}),
       runConfigurations,
       storyId: preview.storyId ?? "preview-repair",
       worktree: preview.worktree,
@@ -84,6 +92,25 @@ export function storyPreviewRepair(
       status: applied.status,
     };
   };
+}
+
+/**
+ * The run configuration the story has now. The session's is the one it had
+ * when its tools were listed, or the one its request names while its own
+ * was being chosen (stories/first-configuration.ts).
+ */
+async function chosenRunConfiguration(
+  { connection }: PreviewRepairServices,
+  { storyId }: PreviewRuntimeContext,
+) {
+  const api = connection?.();
+  if (!api || !storyId) return undefined;
+  return storyApi(api)
+    .get(storyId)
+    .then(
+      ({ story }) => story.runConfigurationId,
+      () => undefined,
+    );
 }
 
 /** What the preview says now, for the repair agent. */
