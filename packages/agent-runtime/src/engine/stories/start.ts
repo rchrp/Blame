@@ -160,7 +160,10 @@ export async function startStory(
   if (
     onServer &&
     !inSandbox &&
-    !(await required(desktop.syncProject)({ root: projectPath }))
+    !(await required(desktop.syncProject)({
+      root: projectPath,
+      targetBranch: story.targetBranch ?? null,
+    }))
   )
     return { wait: { kind: "no-project" } };
   // Git won't commit the story's work without a name and an email, which the

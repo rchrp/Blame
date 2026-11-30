@@ -224,15 +224,20 @@ async function copyServer(
       ),
       mirrors: projectMirrors(directory),
     });
-    return (method: string, root: string) =>
-      request(method as never, { root }, new AbortController().signal);
+    return (method: string, root: string, targetBranch?: string) =>
+      request(
+        method as never,
+        { root, ...(targetBranch ? { targetBranch } : {}) },
+        new AbortController().signal,
+      );
   };
   return {
     directory,
     mirrors,
     copy: mirrors.pathOf("p1"),
     call: (method: string, root: string) => started()(method, root),
-    sync: () => started()("syncProject", mirrors.pathOf("p1")),
+    sync: (targetBranch?: string) =>
+      started()("syncProject", mirrors.pathOf("p1"), targetBranch),
     /** What an app's first sync leaves. */
     async made() {
       await mirrors.prepare({
@@ -467,6 +472,17 @@ exec "${process.execPath}" "${pipe}" "${socket}"
     await writeFile(refusal, "");
     assert.equal(await server.sync(), true);
     assert.equal(inCopy(), "two");
+
+    // The branch the story starts from, which is not the folder's. No window
+    // told the app of this story: they only tell those of their project.
+    for (const value of ["release one", "release two"]) {
+      git(project, "switch", "-q", "-C", "release");
+      commit(value);
+      git(project, "switch", "-q", "main");
+      assert.equal(await server.sync("release"), true);
+      assert.equal(git(copy, "log", "-1", "--format=%s", "release"), value);
+      assert.equal(inCopy(), "two");
+    }
 
     // The last window closed: the app runs on, and so does the queue.
     mine.windowClosed(1);

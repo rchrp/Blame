@@ -322,6 +322,26 @@ test("a server's story whose project was sent still waits for Git's name, whose 
   }
 });
 
+for (const targetBranch of ["release", null])
+  test(`a server is sent ${targetBranch ? "the branch its story starts from" : "no more than the project for a story with no branch of its own"}`, async () => {
+    const server = await onServer();
+    Object.assign(server.api.stories.get("story")!, { targetBranch });
+    const inputs: unknown[] = [];
+    Object.assign(server.fake.host.desktop, {
+      syncProject: async (input: unknown) => {
+        inputs.push(input);
+        return true;
+      },
+    });
+    try {
+      await server.start();
+      await server.started();
+      assert.deepEqual(inputs, [{ root: "/srv/a", targetBranch }]);
+    } finally {
+      await server.close();
+    }
+  });
+
 for (const [mode, runner, runMode] of [
   ["Direct", undefined, "direct"],
   ["a Local Container", undefined, "local-container"],

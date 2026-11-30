@@ -790,7 +790,10 @@ export class StoryServers {
     if (method === "app.syncProject") {
       // A cloud sandbox has its project from S3, once (cloud-story-sandbox.ts).
       if (server.entry.cloud) return null;
-      const { projectId } = input as { projectId: string };
+      const { projectId, targetBranch } = input as {
+        projectId: string;
+        targetBranch?: string | null;
+      };
       // With no window left the app runs on, and each server's queue with
       // the last one's projects (StoryWindows): they are still sent.
       const syncs = this.deps.windowSyncs();
@@ -801,6 +804,8 @@ export class StoryServers {
       };
       return pushProject(this.git(server), here, {
         projectId,
+        targetBranch,
+        // The windows only tell the stories of the project they show.
         targetBranches: [...this.stories.values()].flatMap((story) =>
           story.projectId === projectId && story.targetBranch
             ? [story.targetBranch]

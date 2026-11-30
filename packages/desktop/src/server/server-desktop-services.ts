@@ -172,15 +172,16 @@ function serverServices({
     checkHostDependencies: async (input) =>
       (await checkWorkspaceHostDependencies(input)) as { ok: boolean },
     // A story placed here is about to start: the app that has its project
-    // open pushes its branch to the copy first, with the identity it
-    // commits with. With no such app, the copy serves as it is, unless its
+    // open pushes its branch to the copy first, with the one the story
+    // starts from (no window may have told it) and the identity it commits
+    // with. With no such app, the copy serves as it is, unless its
     // last sync failed. One whose app left meanwhile failed too: its push
     // may have stopped anywhere.
-    syncProject: async ({ root }) => {
+    syncProject: async ({ root, targetBranch }) => {
       const projectId = mirrors?.projectOf(root);
       if (!mirrors || !projectId) return true;
       try {
-        await ask("app.syncProject", { projectId, root });
+        await ask("app.syncProject", { projectId, root, targetBranch });
       } catch (error) {
         if (noAppHasIt(error)) return mirrors.usable(projectId);
         const failure =
