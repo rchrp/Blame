@@ -196,25 +196,28 @@ export async function scenarios({
     await delay(50);
   };
   // Every text the drawer shows from now on, and how far its layout moves.
-  const watch = () =>
-    evaluate(`(() => {
+  // From a closed drawer: what the last story showed is not this one's.
+  const watch = async () => {
+    await closeDrawer();
+    return evaluate(`(() => {
       window.__watch?.stop();
       const seen = new Set();
       const read = () => seen.add((${drawer}?.innerText ?? "").replace(/\\s+/g, " "));
       const mutations = new MutationObserver(read);
       mutations.observe(document.body, { characterData: true, childList: true, subtree: true });
-      const shifts = [];
+      const shifts = [], began = performance.now();
       const layout = new PerformanceObserver((list) => {
         for (const entry of list.getEntries())
           for (const source of entry.sources ?? [])
             if (source.node?.closest?.("[data-vaul-drawer]"))
-              shifts.push({ value: Math.round(entry.value * 1000) / 1000, from: source.previousRect.toJSON(), to: source.currentRect.toJSON(), node: (source.node.className || source.node.nodeName).toString().slice(0, 80) });
+              shifts.push({ at: Math.round(entry.startTime - began), value: Math.round(entry.value * 1000) / 1000, from: source.previousRect.toJSON(), to: source.currentRect.toJSON(), node: (source.node.className || source.node.nodeName).toString().slice(0, 80) });
       });
       layout.observe({ type: "layout-shift" });
       read();
       window.__watch = { seen, shifts, stop() { mutations.disconnect(); layout.disconnect(); } };
       return true;
     })()`);
+  };
   const watched = () =>
     evaluate(`(() => {
       window.__watch.stop();
@@ -587,7 +590,7 @@ export async function scenarios({
         ...(place === "cloud"
           ? { workspaceMode: "cloud-mirror", runMode: "vercel-compose" }
           : { workspaceMode: "local-container", runMode: "local-container" }),
-        ...(place === "server" ? { runnerId: "server:vps1" } : {}),
+        ...(place.startsWith("server") ? { runnerId: "server:vps1" } : {}),
       },
     );
   const previewTab = `${drawer}?.querySelector('[role="tabpanel"][data-state="active"]')`;
@@ -625,7 +628,7 @@ export async function scenarios({
     never(seen, "No services");
     never(seen, "Cloud preview");
     never(seen, "No preview environment");
-    check("the layout stayed put while it loaded", shifts.length <= 1, JSON.stringify(shifts.slice(0, 3)));
+    check("the layout stayed put while it loaded", shifts.length === 0, JSON.stringify(shifts.slice(0, 3)));
     await both("30-preview-not-started");
 
     // A start, opened halfway, then its steps.
@@ -707,22 +710,35 @@ export async function scenarios({
     await watch();
     await open(story, "Preview");
     await delay(350);
+    check("nothing is said of it before its server answers", !(await text(drawer)).includes("not started"));
     await shot("40-server-loading");
     await expectText("The preview is not started", 8_000, drawer);
     await delay(3_000);
     const { seen, shifts } = await watched();
     never(seen, "No services");
     never(seen, "No preview environment");
-    check("the layout stayed put while it loaded", shifts.length <= 2, JSON.stringify(shifts.slice(0, 4)));
-    // Its logs, on a slow link.
-    await watch();
-    await click(`${drawer}.querySelector('[aria-label="Run logs"], [title="Run logs"]')`).catch(() => undefined);
+    check("the layout stayed put while it loaded", shifts.length === 0, JSON.stringify(shifts.slice(0, 4)));
+    await click(`${drawer}.querySelector('[aria-label="Run logs"], [title="Run logs"]')`);
     await delay(600);
-    await shot("41-server-logs-loading");
-    await delay(2_800);
-    never((await watched()).seen, "No services");
     await shot("42-server-logs");
-    await click(`${drawer}.querySelector('[aria-label="Preview"], [title="Preview"]')`).catch(() => undefined);
+
+    // Opened on its logs, on a slow link, while it starts there.
+    worktree("/drive/server-busy", {
+      [stateCall]: { delay: 4_000, value: runtime([web], { desiredStatus: "running", lifecycle: { phase: "starting", status: "pending", since: ago(0), step: "Preparing containers" }, statuses: { web: "starting" } }) },
+      "list-project-services": { delay: 4_000, value: ["web", "database"] },
+      "read-file": { value: JSON.stringify(manifest) },
+    });
+    const busy = await reviewed("Already starting", "server-busy");
+    await watch();
+    await open(busy, "Preview");
+    await click(`${drawer}.querySelector('[aria-label="Run logs"], [title="Run logs"]')`);
+    await expectText("Loading logs", 1_500, drawer);
+    await shot("41-server-logs-loading");
+    await click(`${drawer}.querySelector('[aria-label="Preview"], [title="Preview"]')`);
+    await expectText("Starting the preview", 8_000, drawer);
+    const { seen: early } = await watched();
+    for (const guess of ["not started", "No services"]) never(early, guess);
+    await open(story, "Preview");
 
     // What the VPS really answered: no repair, and where it happened.
     const denied = "Compose run failed (exit code 1): Error: EACCES: permission denied, open '/workspace/_tmp_42_5f1c'";
