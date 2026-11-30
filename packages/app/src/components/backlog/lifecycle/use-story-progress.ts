@@ -7,12 +7,12 @@ import {
 } from "@/components/backlog/data/story-queue-store"
 import {
   storyPlace,
-  type StoryServer,
+  storyServerOf,
 } from "@/components/backlog/lifecycle/story-place"
 import { storyProgress } from "@/components/backlog/lifecycle/story-progress"
 import { usePlatform } from "@/context/platform"
 import { readStoryRunMode } from "@/lib/runtime-preference"
-import { useStoryServers } from "@/lib/story-servers"
+import { useStoryServers, useStoryServersKnown } from "@/lib/story-servers"
 import { useStoryMove } from "@/pages/backlog/story-transitions"
 
 /** Where a story runs, with the person's server when it runs on one. */
@@ -20,13 +20,10 @@ export function useStoryPlace(
   story: Pick<UserStory, "runMode" | "runnerId" | "workspaceMode"> | undefined
 ) {
   const servers = useStoryServers(usePlatform().storyServers)
-  const runnerId = story?.runnerId
-  const server: StoryServer | undefined = runnerId
-    ? servers.find((each) => each.runnerId === runnerId)
-    : undefined
+  const known = useStoryServersKnown()
   return {
     place: story ? storyPlace(story, readStoryRunMode()) : ("local" as const),
-    server,
+    server: storyServerOf(story?.runnerId, servers, known),
   }
 }
 

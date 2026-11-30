@@ -29,6 +29,22 @@ export type StoryServer = {
   reason?: string
 }
 
+/**
+ * The server a story names: one this computer does not have, once it knows
+ * its servers. Until then, nothing is said of its link.
+ */
+export function storyServerOf(
+  runnerId: string | null | undefined,
+  servers: readonly (StoryServer & { runnerId: string | null })[],
+  known: boolean
+): StoryServer | undefined {
+  if (!runnerId) return undefined
+  const server = servers.find((each) => each.runnerId === runnerId)
+  return server ?? (known ? undefined : unknownServer)
+}
+
+const unknownServer: StoryServer = { name: "its server", state: "connected" }
+
 export type PlaceStep = { doing: string; done: string; next: string }
 
 export type PlaceWords = {

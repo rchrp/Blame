@@ -4,7 +4,12 @@ import test from "node:test"
 import type { StoryWaitReason } from "@blame/agent-runtime/engine-protocol"
 
 import { nextStoryQueueEntries } from "../data/story-queue-entries.ts"
-import { storyPlace, type StoryPlace, type StoryServer } from "./story-place.ts"
+import {
+  storyPlace,
+  storyServerOf,
+  type StoryPlace,
+  type StoryServer,
+} from "./story-place.ts"
 import { storyProgress, type StoryProgressInput } from "./story-progress.ts"
 
 const places: StoryPlace[] = ["direct", "local", "server", "cloud"]
@@ -328,6 +333,26 @@ test("a story on a server this computer does not have says so", () => {
     assert.equal(shown.attention, true)
     assert.equal(shown.text, "Its server is not set up on this computer")
   }
+})
+
+test("a server is only missing once this window knows its servers", () => {
+  const servers = [{ ...vps, runnerId: "server:a" }]
+  assert.equal(storyServerOf("server:a", servers, true), servers[0])
+  assert.equal(storyServerOf("server:b", servers, true), undefined)
+  assert.equal(storyServerOf(null, servers, false), undefined)
+  const unknown = storyServerOf("server:a", [], false)
+  for (const status of ["ready", "in-progress", "in-review"] as const) {
+    const shown = progress("server", { server: unknown, story: { status } })
+    assert.equal(shown.attention, false, status)
+    assert.notEqual(shown.text, "Its server is not set up on this computer")
+  }
+  assert.equal(
+    progress("server", {
+      queue: { starting: true, step: "machine" },
+      server: unknown,
+    }).text,
+    "Connecting to its server"
+  )
 })
 
 test("what the person asks for shows at once, until it is done", () => {
