@@ -39,8 +39,8 @@ import {
   type StoryPlace,
 } from "./workspaces/story-place.ts";
 import {
+  isAsNew,
   restoreStoryWorktree,
-  takeUnrecordedWorktree,
 } from "./workspaces/story-worktree-repair.ts";
 import {
   removingWorktrees,
@@ -181,7 +181,7 @@ async function prepareWorktreeCreation(context: WorktreeCreationContext) {
 }
 
 // Why the worktree found without a record is not taken, when it is not: it
-// holds something, or it cannot be restored or read though Git works.
+// is not as a new one, or cannot be restored or read though Git works.
 async function takeOrMakeWorktree(
   context: WorktreeCreationContext,
 ): Promise<NotTaken | undefined> {
@@ -197,7 +197,7 @@ async function takeOrMakeWorktree(
       );
     if (!unrecorded) return true;
     return timedWorktreeCreateStep(timings, "unrecorded worktree", async () =>
-      takeUnrecordedWorktree(context, await startCommit(context)),
+      isAsNew(context, await startCommit(context)),
     );
   };
   const taken = unrecorded
@@ -206,7 +206,7 @@ async function takeOrMakeWorktree(
         await startCommit(context);
       })
     : await take();
-  if (!taken) return taken === false ? "holds-something" : "unreadable";
+  if (!taken) return taken === false ? "used" : "unreadable";
   if (!locked) await lockStoryWorktree(context);
 }
 

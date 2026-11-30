@@ -204,6 +204,9 @@ async function until(check: () => boolean | Promise<boolean>) {
 const dataOf = (worktree: string) =>
   git(worktree, "rev-parse", "--absolute-git-dir");
 
+// Windows itself has no `sh`, and no groups of processes.
+const posixOnly = { skip: process.platform === "win32" };
+
 test("a story renamed between two tries keeps its branch and worktree", async (t) => {
   const { root, branches, worktrees } = await project(t);
   const tried = story(root, "Add login");
@@ -233,15 +236,13 @@ test("a try that recorded nothing is found again, renamed or not", async (t) => 
 test("a try stopped by its env files or a hook is finished by the next one", async (t) => {
   const { root, branches, worktrees } = await project(t);
   await writeFile(join(root, ".env"), "KEY=value\n");
+  const hook = join(root, ".git", "hooks", "post-checkout");
   // What Blame keeps in the worktree needs a folder of that name.
-  await writeFile(join(root, ".blame"), "not a folder\n");
-  git(root, "add", ".blame");
-  git(root, "commit", "-qm", "in the way");
+  await writeFile(hook, "#!/bin/sh\n: > .blame\n", { mode: 0o755 });
   const tried = story(root, "Add login");
   await assert.rejects(tried.startUnrecorded());
-  git(root, "rm", "-q", ".blame");
-  git(root, "commit", "-qm", "no longer in the way");
-  const hook = join(root, ".git", "hooks", "post-checkout");
+  const [stopped] = worktrees();
+  await rm(join(stopped!, ".blame"));
   await writeFile(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
   const other = story(root, "Add login", otherStoryId);
   await assert.rejects(other.startUnrecorded());
@@ -257,10 +258,6 @@ test("a try stopped by its env files or a hook is finished by the next one", asy
   );
   for (const { branch, worktree } of made) {
     assert.equal(git(worktree, "branch", "--show-current"), branch);
-    assert.equal(
-      git(worktree, "rev-parse", "HEAD"),
-      git(root, "rev-parse", "main"),
-    );
     assert.equal(await readFile(join(worktree, ".env"), "utf8"), "KEY=value\n");
   }
   assert.deepEqual({ branches: branches(), worktrees: worktrees() }, left);
@@ -335,28 +332,106 @@ test("a new story starts from its target branch's last commit, without uncommitt
   assertComplete(made.worktree, made.branch);
 });
 
-test("a try that recorded nothing goes on from the project's current code", async (t) => {
-  const { root, branches, moveOn } = await project(t);
+test("a try that recorded nothing starts from the project's current code", async (t) => {
+  const { root, moveOn, worktrees } = await project(t);
   const tried = story(root, "Add login");
   const first = await tried.startUnrecorded();
-  const current = await moveOn();
-  assert.deepEqual(await tried.startUnrecorded(), first);
-  assert.equal(git(first.worktree, "rev-parse", "HEAD"), current);
-  assert.equal(
-    await readFile(join(first.worktree, "app.txt"), "utf8"),
-    "newer app\n",
-  );
   // Its folder lost, all the same.
   await rm(first.worktree, { recursive: true });
-  const newest = git(root, "rev-parse", "HEAD");
-  assert.deepEqual(await tried.start(), first);
-  assert.equal(git(first.worktree, "rev-parse", "HEAD"), newest);
+  tried.rename("Sign in with a passkey");
+  assert.deepEqual(await tried.startUnrecorded(), first);
   assertComplete(first.worktree, first.branch);
-  assert.deepEqual(branches(), [first.branch]);
+  // It is never moved to it: the story gets another, which the next ones keep.
+  const before = git(first.worktree, "rev-parse", "HEAD");
+  tried.rename("Add login");
+  const current = await moveOn();
+  const next = await tried.startUnrecorded();
+  assert.notEqual(next.worktree, first.worktree);
+  assert.equal(git(next.worktree, "rev-parse", "HEAD"), current);
+  assert.equal(git(first.worktree, "rev-parse", "HEAD"), before);
+  tried.rename("Sign in with a passkey");
+  for (let tries = 0; tries < 2; tries += 1)
+    assert.deepEqual(await tried.start(), next);
+  assert.deepEqual(worktrees().sort(), [first.worktree, next.worktree]);
 });
 
-// Windows itself has no `sh`, and no groups of processes.
-const posixOnly = { skip: process.platform === "win32" };
+// Git's fast-forward replaces a submodule's folder by what the current code
+// has there, and deletes the work in it.
+for (const kind of ["a submodule", "a repository put there"])
+  test(
+    `the work in ${kind} is kept when the project's current code has something else there`,
+    posixOnly,
+    async (t) => {
+      const { root } = await project(t);
+      const library = await project(t);
+      const file = ["-c", "protocol.file.allow=always"];
+      git(
+        root,
+        ...file,
+        "submodule",
+        "--quiet",
+        "add",
+        library.root,
+        "library",
+      );
+      git(root, "commit", "-qm", "library");
+      const tried = story(root, "Add login");
+      const first = await tried.startUnrecorded();
+      const inside = join(first.worktree, "library");
+      if (kind === "a submodule")
+        git(
+          first.worktree,
+          ...file,
+          "submodule",
+          "--quiet",
+          "update",
+          "--init",
+        );
+      else git(first.worktree, "clone", "-q", library.root, "library");
+      await writeFile(
+        join(git(inside, "rev-parse", "--absolute-git-dir"), "info", "exclude"),
+        "*.db\n",
+      ).catch(() => undefined);
+      await writeFile(join(inside, ".gitignore"), "*.db\n.gitignore\n");
+      await writeFile(join(inside, "work.db"), "work\n");
+      assert.equal(
+        git(first.worktree, "status", "--porcelain", "--", ".", ":!.blame"),
+        "",
+      );
+      git(root, "rm", "-qf", "library");
+      await symlink("app.txt", join(root, "library"));
+      git(root, "add", "-A");
+      git(root, "commit", "-qm", "a link there");
+      const next = await tried.start();
+      assert.notEqual(next.worktree, first.worktree);
+      assertComplete(next.worktree, next.branch);
+      assert.equal(await readFile(join(inside, "work.db"), "utf8"), "work\n");
+      assert.equal(git(inside, "log", "-1", "--format=%s"), "project");
+    },
+  );
+
+test("a project with a sparse checkout finds its unrecorded worktrees again", async (t) => {
+  const { root, worktrees } = await project(t);
+  for (const folder of ["in", "out"]) {
+    await mkdir(join(root, folder));
+    await writeFile(join(root, folder, "file.txt"), `${folder}\n`);
+  }
+  git(root, "add", "-A");
+  git(root, "commit", "-qm", "folders");
+  git(root, "sparse-checkout", "set", "in");
+  const tried = story(root, "Add login");
+  const first = await tried.startUnrecorded();
+  assert.ok(!existsSync(join(first.worktree, "out")));
+  for (const title of ["Add login", "Sign in with a passkey"]) {
+    tried.rename(title);
+    assert.deepEqual(await tried.startUnrecorded(), first);
+  }
+  // A change to one it does not leave out is still seen.
+  git(first.worktree, "update-index", "--assume-unchanged", "app.txt");
+  await writeFile(join(first.worktree, "app.txt"), "work\n");
+  assert.notEqual((await tried.start()).worktree, first.worktree);
+  assert.deepEqual(worktrees().length, 2);
+});
 
 /**
  * A try whose Git fills its worktree, until `finish`, `fail` or `kill`.
@@ -763,7 +838,7 @@ index 1234567..7654321 100644
   ],
 ] as const)
   test(`a worktree that holds ${what} is left as it is without a record`, async (t) => {
-    const { root, moveOn, worktrees } = await project(t);
+    const { root, worktrees } = await project(t);
     const tried = story(root, "Add login");
     const first = await tried.startUnrecorded();
     // A rebase and patches stop on a failure, as they are meant to.
@@ -776,7 +851,8 @@ index 1234567..7654321 100644
       (await readdir(dataOf(first.worktree))).sort(),
     ];
     const before = await state();
-    const current = await moveOn();
+    // The project is as it was: only what is there can keep it.
+    const current = git(root, "rev-parse", "main");
     const next = await tried.start();
     assert.equal(next.branch, `${first.branch}-2c3d4e5f`);
     assert.equal(git(next.worktree, "rev-parse", "HEAD"), current);
@@ -788,7 +864,7 @@ index 1234567..7654321 100644
   });
 
 test("a worktree with work only in a submodule is left as it is without a record", async (t) => {
-  const { root, moveOn } = await project(t);
+  const { root } = await project(t);
   const library = await project(t);
   const file = ["-c", "protocol.file.allow=always"];
   git(root, ...file, "submodule", "--quiet", "add", library.root, "library");
@@ -808,7 +884,6 @@ test("a worktree with work only in a submodule is left as it is without a record
     git(first.worktree, "status", "--porcelain", "--", ".", ":!.blame"),
     "",
   );
-  await moveOn();
   const next = await tried.start();
   assert.notEqual(next.worktree, first.worktree);
   assert.equal(await readFile(join(inside, "work.txt"), "utf8"), "work\n");
@@ -1088,35 +1163,6 @@ test("a worktree that lost its link is never taken for the project it is in", as
 
 // Files Git does not say are changed: one it ignores, an env file, and one it
 // was told not to look at.
-test("the project's current code never replaces a file of the worktree", async (t) => {
-  const { root } = await project(t);
-  for (const [name, hide] of [
-    ["cache.db", "ignored"],
-    [".env.test", "env"],
-    ["notes.txt", "assumed"],
-  ] as const) {
-    const tried = story(root, `Keep ${name}`);
-    const first = await tried.startUnrecorded();
-    if (hide === "ignored")
-      await writeFile(join(root, ".git", "info", "exclude"), "cache.db\n");
-    if (hide === "assumed")
-      git(first.worktree, "update-index", "--assume-unchanged", name);
-    await writeFile(join(first.worktree, name), "work\n");
-    await writeFile(join(root, name), "the project's\n");
-    git(root, "add", "-f", name);
-    git(root, "commit", "-qm", name);
-    const current = git(root, "rev-parse", "HEAD");
-    const next = await tried.start();
-    assert.equal(
-      await readFile(join(first.worktree, name), "utf8"),
-      "work\n",
-      hide,
-    );
-    assert.notEqual(next.worktree, first.worktree, hide);
-    assert.equal(git(next.worktree, "rev-parse", "HEAD"), current);
-  }
-});
-
 for (const [what, file] of [
   ["an index", "index"],
   ["settings", "config.worktree"],
@@ -1513,45 +1559,6 @@ test(
   },
 );
 
-test(
-  "a fast-forward that is killed leaves its worktree, and the story gets another",
-  posixOnly,
-  async (t) => {
-    const { root } = await project(t);
-    const tried = story(root, "Add login");
-    const first = await tried.startUnrecorded();
-    for (const name of ["a.txt", "b.txt", "c.txt"])
-      await writeFile(join(root, name), `${name}\n`);
-    await writeFile(join(root, ".gitattributes"), "b.txt filter=slow\n");
-    git(root, "add", "-A");
-    git(root, "commit", "-qm", "files");
-    const current = git(root, "rev-parse", "HEAD");
-    const [held, go] = ["held", "go"].map((name) => join(root, ".git", name));
-    git(root, "config", "filter.slow.clean", "cat");
-    git(
-      root,
-      "config",
-      "filter.slow.smudge",
-      `if mkdir "${held}" 2>/dev/null; then n=0; while [ ! -e "${go}" ]; do n=$((n+1)); [ $n -lt 200 ] || exit 1; sleep 0.05; done; fi; cat`,
-    );
-    t.after(() => writeFile(go!, "").catch(() => undefined));
-    const starting = tried.start();
-    await until(() => existsSync(held!));
-    const [pid] = execFileSync(
-      "pgrep",
-      ["-f", `blame.making=${storyWorktreeLock(storyId)}`],
-      { encoding: "utf8" },
-    ).split("\n");
-    process.kill(Number(pid), "SIGKILL");
-    const next = await starting;
-    await writeFile(go!, "");
-    assert.notEqual(next.worktree, first.worktree);
-    assert.equal(git(next.worktree, "rev-parse", "HEAD"), current);
-    assertComplete(next.worktree, next.branch);
-    assert.deepEqual(await tried.start(), next);
-  },
-);
-
 test("a new branch that gained a commit is kept when its worktree cannot be made", async (t) => {
   const { root, branches } = await project(t);
   await writeFile(join(root, ".gitattributes"), "app.txt filter=commits\n");
@@ -1748,7 +1755,8 @@ for (const [command, pattern] of [
   ["where a worktree is", "*|rev-parse --show-prefix*"],
   ["whether a branch is there", "*|for-each-ref*"],
   ["what changed", "*status --porcelain*"],
-  ["the fast-forward", "*merge --ff-only*"],
+  ["where HEAD is", "*rev-parse HEAD*"],
+  ["its settings", "*config --type=bool*"],
 ] as const)
   test(
     `one failure to read ${command} gives no story another worktree`,

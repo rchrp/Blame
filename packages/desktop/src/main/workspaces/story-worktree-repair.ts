@@ -1,9 +1,9 @@
 // What a try does with a story's worktree that an earlier one left. Nothing
-// here writes in a folder that is there, but a fast-forward of one that
-// holds nothing, which Git refuses rather than replace a file. A worktree
-// whose whole folder is gone gets one back: it is made apart, then put where
-// there is none. So a check that was wrong, a command that the runtime VM
-// runs late or twice, and what a killed one left running cost nothing.
+// here writes in a folder that is there, nor in what Git keeps of it. A
+// worktree whose whole folder is gone gets one back: it is made apart, then
+// put where there is none. So a check that was wrong, a command that the
+// runtime VM runs late or twice, and what a killed one left running cost
+// nothing.
 
 import { posix } from "node:path";
 import { runtimeEnvFile } from "../workspace-env.ts";
@@ -11,8 +11,6 @@ import { workspaceExecution, type WorkspaceMode } from "../workspace-mode.ts";
 import { run } from "../workspace-runtime.ts";
 import { runRuntimeGit } from "../workspace-runtime-git.ts";
 import {
-  assertNotBeingMade,
-  clearAnswer,
   findWorktree,
   script,
   scriptError,
@@ -69,28 +67,27 @@ const underWayScript = `for name in rebase-merge rebase-apply sequencer \\
 done`;
 
 /**
- * Takes a worktree its story did not record, to start from that commit as a
- * new one does. It holds nothing: no change, and no commit that the project's
- * current code does not have. If not, it stays as it is, and is not taken.
+ * Whether a worktree its story did not record is as a new one would be: at
+ * that commit, the project's current code, with no change and nothing under
+ * way. If not, it stays as it is. Nothing brings it to that commit: Git's
+ * fast-forward deletes a submodule's folder, with the work in it, when the
+ * current code has something else there.
  */
-export async function takeUnrecordedWorktree(
-  { mode, storyId, worktree }: StoryWorktree,
+export async function isAsNew(
+  { mode, worktree }: StoryWorktree,
   commit: string,
 ) {
-  const lock = storyWorktreeLock(storyId);
   const git = async (...args: string[]) => {
     const { stdout } = await runRuntimeGit(
       worktree,
-      // Nothing reads it: it names the lock, for the next try to wait.
-      ["-c", `blame.making=${lock}`, ...args],
+      ["--no-optional-locks", "-c", "core.quotePath=true", ...args],
       workspaceExecution(mode),
       50 * 1024 * 1024,
     );
     return stdout.trim();
   };
+  if ((await git("rev-parse", "HEAD")) !== commit) return false;
   const changes = await git(
-    "--no-optional-locks",
-    ...["-c", "core.quotePath=true"],
     ...["status", "--porcelain", "--no-renames", "--untracked-files=all"],
     // Whatever the project says to ignore of them.
     "--ignore-submodules=none",
@@ -98,24 +95,16 @@ export async function takeUnrecordedWorktree(
   if (!changes.split(/\r?\n/).filter(Boolean).every(madeWithWorktree))
     return false;
   // Files Git was told not to look at: their changes are not in its status.
-  if (/^[a-zS] /mu.test(await git("ls-files", "-v"))) return false;
+  // It skips those a sparse checkout leaves out, which are not there.
+  const sparse = await git(
+    ...["config", "--type=bool", "--default=false"],
+    ...["--get", "core.sparseCheckout"],
+  );
+  const hidden = sparse === "true" ? /^[a-z] /mu : /^[a-zS] /mu;
+  if (hidden.test(await git("ls-files", "-v"))) return false;
   const data = await git("rev-parse", "--absolute-git-dir");
   const failure = `What Git keeps of ${worktree} could not be read.`;
-  if (await script(underWayScript, { failure, mode, paths: [data] }))
-    return false;
-  // Git refuses it rather than change a file that is not as in HEAD, or that
-  // it does not have, an ignored one included. With a commit of its own, it
-  // is not at that one in the end.
-  const moved = await clearAnswer(
-    () =>
-      git(
-        ...["-c", "core.hooksPath=/dev/null", "-c", "merge.autoStash=false"],
-        ...["merge", "--ff-only", "--no-overwrite-ignore"],
-        ...["--no-verify-signatures", "--quiet", commit],
-      ),
-    () => assertNotBeingMade(lock, mode),
-  );
-  return moved !== undefined && (await git("rev-parse", "HEAD")) === commit;
+  return !(await script(underWayScript, { failure, mode, paths: [data] }));
 }
 
 /**

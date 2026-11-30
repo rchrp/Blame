@@ -7,7 +7,7 @@
 // The lock also keeps a story out of another one's worktree. Without a
 // record, a worktree may be more than what a try left: its story may have
 // been sent back from a computer that could not remove it. So it is taken
-// only when it holds nothing (story-worktree-repair.ts).
+// only as a new one would be (story-worktree-repair.ts).
 //
 // A worktree is used when it is whole, or when its whole folder is gone. Git
 // writes a new one's index last, and removes everything when it cannot fill
@@ -46,7 +46,7 @@ export type StoryPlace = {
   found?: FoundWorktree;
   /** Git keeps it locked already. */
   locked?: boolean;
-  /** Its story recorded nothing of it: it is taken only if it holds nothing. */
+  /** Its story recorded nothing of it: it is taken only as a new one would be. */
   unrecorded?: boolean;
   /** The story's worktrees that are not used, when another is made. */
   others?: string[];
@@ -58,7 +58,7 @@ export type FoundWorktree =
   | { state: "no-folder"; data: string };
 
 /** Why a worktree without a record was not taken. */
-export type NotTaken = "holds-something" | "unreadable";
+export type NotTaken = "used" | "unreadable";
 
 // Each leaves a worktree behind: past these, something else is wrong.
 const copies = ["-2", "-3", "-4"];
