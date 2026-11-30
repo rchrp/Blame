@@ -31,6 +31,7 @@ import {
 type StoryServiceName =
   | "createStoryWorktree"
   | "checkHostDependencies"
+  | "syncProject"
   | "gitIdentity"
   | "prepareStoryTurn"
   | "stopStoryRuntime"
@@ -52,6 +53,8 @@ export function engineStoryServices(previews: PreviewService): Handlers {
     createStoryWorktree: (input) => createStoryWorktree(input),
     checkHostDependencies: (input) =>
       checkWorkspaceHostDependencies(input) as Promise<{ ok: boolean }>,
+    // This computer's stories start from the project's own folder.
+    syncProject: async () => true,
     gitIdentity: async (input) => {
       const identity = await readGitIdentity({ root: input.root });
       return { available: identity.available, configured: identity.configured };

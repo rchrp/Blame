@@ -176,22 +176,233 @@ test("a start reads its story and its project's setup at the same time", async (
   }
 });
 
-// On the person's server, asking who commits has the app send the project.
+/** A story placed on the person's server, and what its host asks, in order. */
+async function onServer() {
+  const api = fakeApi([
+    row("story", "a", { runMode: "local-container", runnerId: "server:vps" }),
+  ]);
+  const fake = fakeHost();
+  const asked: string[] = [];
+  const answers = {
+    project: async () => true,
+    identity: async () => ({ available: true, configured: true }),
+  };
+  Object.assign(fake.host.desktop, {
+    syncProject: async ({ root }: { root: string }) => {
+      asked.push(`project ${root}`);
+      return answers.project();
+    },
+    gitIdentity: async () => {
+      asked.push("identity");
+      return answers.identity();
+    },
+  });
+  const running = await service(
+    Object.assign(fake.host, { runner: "server:vps" }),
+  );
+  return {
+    api,
+    asked,
+    answers,
+    fake,
+    stories: running.service,
+    start: () =>
+      sync(running.service, [{ id: "a", path: "/srv/a" }], "window", {
+        ...preferences,
+        runMode: "local-container",
+      }),
+    /** Each try ended: why the story waits, with nothing made for it. */
+    async waits(tries: number) {
+      await settle(
+        () =>
+          asked.filter((what) => what.startsWith("project")).length === tries &&
+          !running.service.queueState().starting.length,
+        `try ${tries} to end`,
+      );
+      assert.equal(api.stories.get("story")!.status, "ready");
+      assert.deepEqual(fake.order, [], "no worktree was made");
+      assert.ok(!fake.calls.some(({ method }) => method === "createSession"));
+      return running.service.queueState().waiting.map(({ reason }) => reason);
+    },
+    async started() {
+      await settle(() => fake.calls.some(({ method }) => method === "send"));
+      await settle(() => !running.service.queueState().starting.length);
+      assert.equal(api.stories.get("story")!.status, "in-progress");
+      assert.deepEqual(running.service.queueState().waiting, []);
+    },
+    async close() {
+      await running.close();
+      api.restore();
+    },
+  };
+}
+
+test("a server's story waits while its project cannot be sent there, and starts once it was", async () => {
+  const server = await onServer();
+  const { answers, asked, fake, stories } = server;
+  const message = "The project could not be sent to vps: no route to host";
+  answers.project = async () => {
+    throw new Error(message);
+  };
+  // The queue's own next look at it, which nothing here waits 30 s for.
+  const later: Array<{ ms: number; run: () => void }> = [];
+  const { setTimeout: realTimeout } = globalThis;
+  const realNow = Date.now;
+  globalThis.setTimeout = ((run: () => void, ms?: number) => {
+    if ((ms ?? 0) < 20_000 || ms! > 30_000) return realTimeout(run, ms);
+    later.push({ ms: ms!, run });
+    return realTimeout(() => undefined, 0);
+  }) as typeof setTimeout;
+  try {
+    await server.start();
+    assert.deepEqual(await server.waits(1), [{ kind: "error", message }]);
+    assert.deepEqual(asked, ["project /srv/a"]);
+
+    // Asked for at once, it fails again: it waits for the same reason, said
+    // all along.
+    const seen = fake.events.length;
+    stories.retry("story");
+    assert.deepEqual(await server.waits(2), [{ kind: "error", message }]);
+    for (const event of fake.events.slice(seen))
+      if (event.type === "story-queue")
+        assert.deepEqual(
+          event.queue.waiting.map(({ reason }) => reason),
+          [{ kind: "error", message }],
+        );
+
+    // Then tried again by itself, as any start that failed.
+    answers.project = async () => true;
+    await settle(() => later.length > 0, "the next try to be planned");
+    const next = later.at(-1)!;
+    Date.now = () => realNow() + next.ms;
+    next.run();
+    await server.started();
+    assert.deepEqual(asked.slice(2), ["project /srv/a", "identity"]);
+    assert.deepEqual(fake.order, ["create story"]);
+  } finally {
+    globalThis.setTimeout = realTimeout;
+    Date.now = realNow;
+    await server.close();
+  }
+});
+
+test("a server's story with no copy of its project, and no app to send it, waits for its project", async () => {
+  const server = await onServer();
+  server.answers.project = async () => false;
+  try {
+    await server.start();
+    assert.deepEqual(await server.waits(1), [{ kind: "no-project" }]);
+    // Never asked of a folder that is not there.
+    assert.deepEqual(server.asked, ["project /srv/a"]);
+    server.answers.project = async () => true;
+    server.stories.retry("story");
+    await server.started();
+  } finally {
+    await server.close();
+  }
+});
+
+test("a server's story whose project was sent still waits for Git's name, whose own failure holds nothing back", async () => {
+  const server = await onServer();
+  const { answers, asked, stories } = server;
+  answers.identity = async () => ({ available: true, configured: false });
+  try {
+    await server.start();
+    assert.deepEqual(await server.waits(1), [{ kind: "git-identity" }]);
+    // The project's sync brings the name: it comes first, at each try.
+    assert.deepEqual(asked, ["project /srv/a", "identity"]);
+    answers.identity = async () => {
+      throw new Error("git config failed");
+    };
+    stories.retry("story");
+    await server.started();
+    assert.deepEqual(asked.slice(2), ["project /srv/a", "identity"]);
+  } finally {
+    await server.close();
+  }
+});
+
+for (const targetBranch of ["release", null])
+  test(`a server is sent ${targetBranch ? "the branch its story starts from" : "no more than the project for a story with no branch of its own"}`, async () => {
+    const server = await onServer();
+    Object.assign(server.api.stories.get("story")!, { targetBranch });
+    const inputs: unknown[] = [];
+    Object.assign(server.fake.host.desktop, {
+      syncProject: async (input: unknown) => {
+        inputs.push(input);
+        return true;
+      },
+    });
+    try {
+      await server.start();
+      await server.started();
+      assert.deepEqual(inputs, [{ root: "/srv/a", targetBranch }]);
+    } finally {
+      await server.close();
+    }
+  });
+
+for (const [mode, runner, runMode] of [
+  ["Direct", undefined, "direct"],
+  ["a Local Container", undefined, "local-container"],
+  ["its Cloud Sandbox", "cloud:story", "vercel-compose"],
+] as const)
+  test(`a story that starts in ${mode} sends its project nowhere, and starts whatever Git's name does`, async () => {
+    const api = fakeApi([row("story", "a", { runMode })]);
+    withInitialization([]);
+    const fake = fakeHost();
+    let synced = 0;
+    fake.host.desktop.syncProject = async () => {
+      synced += 1;
+      throw new Error("There is no server to send it to.");
+    };
+    fake.host.desktop.gitIdentity = async () => {
+      throw new Error("git config failed");
+    };
+    const { service: stories, close } = await service(
+      Object.assign(fake.host, runner ? { runner } : {}),
+    );
+    try {
+      await sync(stories, [{ id: "a", path: "/a" }], "window", {
+        ...preferences,
+        runMode,
+        premium: true,
+      });
+      await settle(() => !stories.queueState().starting.length);
+      assert.deepEqual(stories.queueState().waiting, []);
+      assert.equal(api.stories.get("story")!.status, "in-progress");
+      assert.equal(synced, 0);
+    } finally {
+      await close();
+      api.restore();
+    }
+  });
+
+// On the person's server, where the app would send the project.
 test("nothing of a story that cannot start is prepared, whatever was read ahead", async () => {
-  const api = fakeApi([row("left", "a"), row("no-setup", "a")]);
+  const api = fakeApi([
+    row("left", "a", { runnerId: "server:vps" }),
+    row("no-setup", "a", { runnerId: "server:vps" }),
+  ]);
   // One left the queue since it was listed; the other's setup is not read.
   const release = api.hold(({ path }) => path.endsWith("/left"));
   api.fail(({ path }) => path.endsWith("/initialization"), true);
   const fake = fakeHost();
-  let identities = 0;
+  let asked = 0;
+  fake.host.desktop.syncProject = async () => {
+    asked += 1;
+    return true;
+  };
   fake.host.desktop.gitIdentity = async () => {
-    identities += 1;
+    asked += 1;
     return { available: true, configured: true };
   };
   const unhandled: unknown[] = [];
   const onUnhandled = (error: unknown) => unhandled.push(error);
   process.on("unhandledRejection", onUnhandled);
-  const { service: stories, close } = await service(fake.host);
+  const { service: stories, close } = await service(
+    Object.assign(fake.host, { runner: "server:vps" }),
+  );
   try {
     await sync(stories, [{ id: "a", path: "/a" }]);
     Object.assign(api.stories.get("left")!, { status: "backlog" });
@@ -204,7 +415,7 @@ test("nothing of a story that cannot start is prepared, whatever was read ahead"
         .waiting.map(({ storyId, reason }) => [storyId, reason.kind]),
       [["no-setup", "error"]],
     );
-    assert.equal(identities, 0);
+    assert.equal(asked, 0);
     assert.deepEqual(fake.order, []);
     assert.deepEqual(unhandled, []);
   } finally {

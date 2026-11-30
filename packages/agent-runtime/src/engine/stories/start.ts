@@ -154,9 +154,20 @@ export async function startStory(
       },
     };
   context.step(story.id, "workspace");
-  // Git won't commit the story's work without a name and an email. On a
-  // server, the app sends it the project first: never asked before the
-  // story may start.
+  // The person's server gets the project first, never before the story may
+  // start. A sync that fails fails the start, tried again as any other,
+  // rather than start from what the server had.
+  if (
+    onServer &&
+    !inSandbox &&
+    !(await required(desktop.syncProject)({
+      root: projectPath,
+      targetBranch: story.targetBranch ?? null,
+    }))
+  )
+    return { wait: { kind: "no-project" } };
+  // Git won't commit the story's work without a name and an email, which the
+  // project sent to a server brings.
   const identity = await desktop
     .gitIdentity?.({ root: projectPath })
     .catch(() => undefined);

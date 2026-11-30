@@ -65,7 +65,10 @@ export type StoryWaitReason =
       storyIds: string[];
       stories: StoryDependency[];
     }
-  /** The project's folder is not known on this computer. */
+  /**
+   * The project's folder is not known on this computer, or the story's
+   * server has no copy of the project and no app that has it open.
+   */
   | { kind: "no-project" }
   | { kind: "no-model" }
   | { kind: "signed-out" }

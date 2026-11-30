@@ -230,6 +230,7 @@ export function fakeHost() {
     },
     desktop: {
       checkHostDependencies: async () => ({ ok: true }),
+      syncProject: async () => true,
       gitIdentity: async () => ({ available: true, configured: true }),
       createStoryWorktree: async (input: {
         repositoryRoot: string;
