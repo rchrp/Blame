@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -240,6 +241,81 @@ exit 255
     process.env.PATH = path;
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+// The last window's projects are still sent once it closed, but only for the
+// account that window was of.
+test("signed out, or with another API, an app with no window sends none of its projects", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "blame-story-servers-"));
+  const project = join(directory, "project");
+  execFileSync("git", ["init", "-q", project]);
+  const here = { api: { url: "https://api.blame.test/api/v1", token: "t" } };
+  for (const [what, then, sent] of [
+    ["the same", { api: { ...here.api, token: "refreshed" } }, true],
+    ["signed out", { api: null }, false],
+    ["another API", { api: { ...here.api, url: "https://other.test" } }, false],
+  ] as const) {
+    let connection: unknown = here;
+    let syncs: unknown[] = [
+      { window: "w", projects: [{ id: "p1", path: project }] },
+    ];
+    const servers = new StoryServers({
+      file: join(directory, "servers.json"),
+      clientVersion: "test",
+      desktop: {},
+      windowsConnection: () => connection as never,
+      localWorkspace: async () => undefined,
+      localCall: async () => undefined,
+      windowSyncs: () => syncs as never,
+      route: () => undefined,
+      changed: () => undefined,
+      log: () => undefined,
+    });
+    // What the server asks, up to the first thing it is then asked itself.
+    const asked: string[] = [];
+    const server = {
+      entry: { host: `vps-${what}` },
+      target: { host: "vps" },
+      request: async (method: string) => {
+        asked.push(method);
+        throw new Error("asked");
+      },
+    };
+    const sync = () =>
+      (
+        servers as unknown as {
+          serve(...input: unknown[]): Promise<unknown>;
+        }
+      ).serve(
+        server,
+        "app.syncProject",
+        { projectId: "p1" },
+        new AbortController().signal,
+      );
+    servers.windowClosed(1);
+    syncs = [];
+    await assert.rejects(sync(), /asked/, what);
+    // A window opened again, where this happened, and closed.
+    connection = then;
+    servers.windowsConnected();
+    servers.windowClosed(2);
+    asked.length = 0;
+    await assert.rejects(
+      sync(),
+      sent ? /asked/ : { code: "unknown_method" },
+      what,
+    );
+    assert.equal(asked.length > 0, sent, what);
+    // Signed in again: what was told before is still not sent.
+    connection = here;
+    servers.windowsConnected();
+    await assert.rejects(
+      sync(),
+      sent ? /asked/ : { code: "unknown_method" },
+      what,
+    );
+  }
+  await rm(directory, { recursive: true, force: true });
 });
 
 // A Cloud Sandbox story is its own sandbox's: never listed with the person's
