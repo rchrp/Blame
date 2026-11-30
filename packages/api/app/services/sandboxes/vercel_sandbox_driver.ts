@@ -628,7 +628,9 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     await this.routes.revokeSession(payload.sessionId)
     const sandbox = await this.findSandbox(payload, false)
     if (!sandbox) return { destroyedAt: new Date().toISOString(), pendingCleanupIds: [] }
-    await this.deleteSandbox(sandbox, 'delete')
+    // An agent's snapshots never expire, and outlive their sandbox.
+    const owned = hasAgentServer(payload) ? await this.ownSnapshots(payload.sandboxName) : []
+    await this.deleteSandbox(sandbox, 'delete', owned)
     return { destroyedAt: new Date().toISOString(), pendingCleanupIds: [] }
   }
 
@@ -693,9 +695,17 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     return { deleted }
   }
 
-  private async deleteSandbox(sandbox: Sandbox, operation: string) {
-    const snapshotId = ownedSnapshotIdForDeletion(sandbox.status, sandbox.currentSnapshotId)
-    if (snapshotId) {
+  // Its own only: `currentSnapshotId` may be a baseline other sandboxes use.
+  private ownSnapshots(name: string) {
+    return this.providerCall('list-snapshots', async () => {
+      const listed = await Snapshot.list({ ...this.credentials(), name })
+      return (await listed.toArray()).map(({ id }) => id)
+    })
+  }
+
+  private async deleteSandbox(sandbox: Sandbox, operation: string, owned: string[] = []) {
+    const current = ownedSnapshotIdForDeletion(sandbox.status, sandbox.currentSnapshotId)
+    for (const snapshotId of new Set(current ? [...owned, current] : owned)) {
       await this.providerCall(`${operation}-snapshot`, async () => {
         try {
           const snapshot = await Snapshot.get({
