@@ -153,18 +153,82 @@ async function bringBranch(
     summary: story.summary,
   });
   if (server.fetchBranch) return server.fetchBranch(root, story.storyBranch);
-  // Its own branch, which nothing on this computer has checked out.
-  await localGit(
-    root,
-    [
-      "fetch",
-      "--quiet",
-      "--no-tags",
-      `${server.host}:${copy}`,
-      `+refs/heads/${story.storyBranch}:refs/heads/${story.storyBranch}`,
-    ],
-    { GIT_SSH_COMMAND: sshCommand(server.target) },
-  );
+  await takeBranch(root, `${server.host}:${copy}`, story.storyBranch, {
+    GIT_SSH_COMMAND: sshCommand(server.target),
+  });
+}
+
+/**
+ * A story's branch, taken here as its agent left it, which nothing on this
+ * computer has checked out. The person may have added commits to it here,
+ * since a pull request: they are never dropped.
+ */
+async function takeBranch(
+  root: string,
+  source: string,
+  branch: string,
+  env?: NodeJS.ProcessEnv,
+) {
+  const ref = `refs/heads/${branch}`;
+  const fetch = (force = "") =>
+    localGit(
+      root,
+      ["fetch", "--quiet", "--no-tags", source, `${force}${ref}:${ref}`],
+      env,
+    );
+  if (await asBlameLeftIt(root, branch)) await fetch("+");
+  else
+    try {
+      await fetch();
+    } catch (error) {
+      const [theirs] = (
+        await localGit(root, ["ls-remote", source, ref], env).catch(() => "")
+      ).split("\t");
+      const mine = await tipOf(root, branch);
+      if (!theirs || !mine || (await isAncestor(root, mine, theirs)))
+        throw error;
+      // All of it is here already, under what was added.
+      if (await isAncestor(root, theirs, mine)) return;
+      throw new Error(
+        `${branch} has commits on this computer that its agent does not have, and the agent has made others. To keep yours, rename the branch here (git branch -m ${branch} my-${branch.split("/").at(-1)}), try again, then add them to the result.`,
+        { cause: error },
+      );
+    }
+  await noteBlameLeftIt(root, branch);
+}
+
+// Where Blame last left a story's branch here: at what it brought, then at
+// what its own merge made of it. Kept in the branch's settings, which Git
+// removes and renames with it.
+const leftAt = (branch: string) => `branch.${branch}.blameleft`;
+
+/** Whether nothing was added to a story's branch here since Blame left it. */
+async function asBlameLeftIt(root: string, branch: string) {
+  const [tip, left] = await Promise.all([
+    tipOf(root, branch),
+    localGit(root, ["config", "--local", "--get", leftAt(branch)]).catch(
+      () => "",
+    ),
+  ]);
+  return tip === left;
+}
+
+/** Not noted, what is there counts as added by the person. */
+async function noteBlameLeftIt(root: string, branch: string) {
+  const tip = await tipOf(root, branch);
+  if (tip)
+    await localGit(root, ["config", "--local", leftAt(branch), tip]).catch(
+      () => undefined,
+    );
+}
+
+function tipOf(root: string, branch: string) {
+  return localGit(root, [
+    "rev-parse",
+    "--verify",
+    "--quiet",
+    `refs/heads/${branch}`,
+  ]).catch(() => "");
 }
 
 /** Runs a git flow of this computer in a worktree of the branch, then removes it. */
@@ -177,9 +241,12 @@ async function inLocalWorktree<Result>(
     join(await realpath(tmpdir()), "blame-server-story-"),
   );
   await localGit(root, ["worktree", "add", "--quiet", worktree, branch]);
+  // What it adds (a merge of the target) is Blame's own.
+  const asLeft = await asBlameLeftIt(root, branch);
   try {
     return await run(worktree);
   } finally {
+    if (asLeft) await noteBlameLeftIt(root, branch);
     await localGit(root, ["worktree", "remove", "--force", worktree]).catch(
       () => undefined,
     );
@@ -313,13 +380,7 @@ export async function fetchBundledBranch(
   try {
     const path = join(directory, "story.bundle");
     await writeFile(path, content);
-    await localGit(root, [
-      "fetch",
-      "--quiet",
-      "--no-tags",
-      path,
-      `+refs/heads/${branch}:refs/heads/${branch}`,
-    ]);
+    await takeBranch(root, path, branch);
   } finally {
     await rm(directory, { recursive: true, force: true });
   }

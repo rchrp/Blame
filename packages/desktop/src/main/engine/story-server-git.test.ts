@@ -16,6 +16,7 @@ import { projectMirrors } from "../../server/project-mirrors.ts";
 import {
   approveHere,
   fetchBundledBranch,
+  pullRequestHere,
   type GitHere,
   type GitServer,
 } from "./story-server-git.ts";
@@ -156,6 +157,153 @@ test("a server's story leaves with its work, and joins the project here", async 
   }
 });
 
+/**
+ * A story in a server's copy of a project, and its pull request opened from
+ * here. `flow` is what Blame's own steps do in the branch's worktree here.
+ */
+async function storyToBring(t: { after(fn: () => Promise<void>): void }) {
+  const directory = await mkdtemp(join(tmpdir(), "blame-story-bring-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const ssh = join(directory, "ssh");
+  await writeFile(ssh, '#!/bin/bash\nexec sh -c "${@: -1}"\n');
+  await chmod(ssh, 0o755);
+  const branch = "blame/story-1-x";
+  const project = join(directory, "project");
+  const copy = join(directory, "projects", "p1");
+  const agent = join(directory, "agent");
+  const commit = async (cwd: string, name: string) => {
+    await writeFile(join(cwd, `${name.replaceAll(" ", "-")}.js`), `${name}\n`);
+    git(cwd, "add", "-A");
+    const me = ["-c", "user.name=Me", "-c", "user.email=me@example.com"];
+    git(cwd, ...me, "commit", "-qm", name);
+  };
+  git(directory, "init", "-q", "-b", "main", project);
+  git(project, "config", "user.name", "Me");
+  git(project, "config", "user.email", "me@example.com");
+  await commit(project, "one");
+  git(directory, "clone", "-q", project, copy);
+  git(copy, "checkout", "-q", "--detach");
+  git(copy, "worktree", "add", "-q", "-b", branch, agent, "main");
+  await commit(agent, "agent one");
+  let flow = async (_worktree: string): Promise<unknown> => ({ url: "x" });
+  const server: GitServer = {
+    host: "vps",
+    target: { host: "vps", controlPath: join(directory, "control"), ssh },
+    projectsDirectory: join(directory, "projects"),
+    request: async () => assert.fail("Nothing is asked of the server"),
+    call: async () => ({ head: git(agent, "rev-parse", "HEAD") }),
+  };
+  const here: GitHere = {
+    projectPath: () => project,
+    api: () => undefined,
+    log: () => undefined,
+    localCall: (_method, input) =>
+      flow((input as { worktree: string }).worktree),
+  };
+  return {
+    project,
+    agent,
+    branch,
+    commit,
+    open: (does?: typeof flow) => {
+      flow = does ?? (async () => ({ url: "x" }));
+      return pullRequestHere(server, here, {
+        projectId: "p1",
+        repositoryRoot: project,
+        worktree: agent,
+        storyBranch: branch,
+        title: "t",
+        summary: "s",
+        model: { providerId: "anthropic", modelId: "claude" },
+      } as never);
+    },
+    /** The person's own commit, on the branch here. */
+    add: async (name: string) => {
+      git(project, "switch", "-q", branch);
+      await commit(project, name);
+      git(project, "switch", "-q", "main");
+    },
+    has: (name: string) =>
+      git(project, "log", "--format=%s", branch).split("\n").includes(name),
+  };
+}
+
+test("a story's branch brought again keeps what the person added to it here", async (t) => {
+  const { agent, branch, project, commit, open, add, has } =
+    await storyToBring(t);
+  await open();
+  await add("my fix");
+  // Nothing new there.
+  await open();
+  assert.ok(has("my fix"));
+  // The agent went on: neither is dropped, nor are they merged unseen.
+  await commit(agent, "agent two");
+  const before = git(project, "rev-parse", branch);
+  const error = await open().then(
+    () => assert.fail("It was brought"),
+    (reason: Error) => reason,
+  );
+  assert.match(error.message, /has commits on this computer that its agent/);
+  assert.equal(git(project, "rev-parse", branch), before);
+  // What it says to do works, and keeps the person's commits.
+  const command = /\(git (branch -m \S+ \S+)\)/.exec(error.message);
+  git(project, ...(command?.[1] ?? "").split(" "));
+  await open();
+  assert.ok(has("agent two"));
+  assert.equal(has("my fix"), false);
+  assert.equal(git(project, "rev-parse", "my-story-1-x"), before);
+
+  // Once the agent has the person's commit, it is all brought again.
+  await add("another fix");
+  git(agent, "pull", "-q", project, branch);
+  await commit(agent, "agent three");
+  await open();
+  assert.ok(has("another fix") && has("agent three"));
+});
+
+test("a story's branch with nothing added here is brought as its agent left it, its history rewritten or not", async (t) => {
+  const { agent, project, branch, commit, open, has } = await storyToBring(t);
+  await open();
+  await commit(agent, "agent two");
+  await open();
+  git(agent, "reset", "-q", "--hard", "main");
+  await commit(agent, "agent again");
+  await open();
+  assert.ok(has("agent again") && !has("agent one"));
+  // Deleted here, then brought again.
+  git(project, "branch", "-q", "-D", branch);
+  await open();
+  assert.ok(has("agent again"));
+  // Fewer commits than before.
+  git(agent, "reset", "-q", "--hard", "main");
+  await open();
+  assert.equal(has("agent again"), false);
+});
+
+test("what Blame's own merge made of a story's branch here is not the person's, and theirs never becomes Blame's", async (t) => {
+  const { agent, project, commit, open, add, has } = await storyToBring(t);
+  // A merge of the target, then the rest of the flow failed.
+  const merge = async (worktree: string) => {
+    git(worktree, "merge", "-q", "--no-edit", "main");
+    await commit(worktree, "chore exclude runtime environment files");
+    throw new Error("the push was refused");
+  };
+  await commit(project, "main moves");
+  await assert.rejects(open(merge), /the push was refused/);
+  assert.ok(has("main moves"));
+  await commit(agent, "agent two");
+  await open();
+  assert.ok(has("agent two") && !has("main moves"));
+
+  // The same, with a commit of the person's under that merge.
+  await add("my fix");
+  await commit(project, "main moves again");
+  await assert.rejects(open(merge), /the push was refused/);
+  await commit(agent, "agent three");
+  await assert.rejects(open(), /has commits on this computer/);
+  assert.ok(has("my fix"));
+});
+
 test("a Cloud Sandbox story's branch comes from its bundle, checked, into the project here", async () => {
   const { execFileSync } = await import("node:child_process");
   const { createHash } = await import("node:crypto");
@@ -204,6 +352,17 @@ test("a Cloud Sandbox story's branch comes from its bundle, checked, into the pr
     assert.equal(
       git(here, "log", "-1", "--format=%s", "blame/story-1"),
       "the story's work",
+    );
+    // What the person added since is kept there too.
+    git(here, "switch", "--quiet", "blame/story-1");
+    await writeFile(join(here, "b.ts"), "mine\n");
+    git(here, "add", ".");
+    git(here, "commit", "--quiet", "-m", "my fix");
+    git(here, "switch", "--quiet", "-");
+    await fetchBundledBranch(here, "blame/story-1", { downloadUrl, sha256 });
+    assert.equal(
+      git(here, "log", "-1", "--format=%s", "blame/story-1"),
+      "my fix",
     );
     await assert.rejects(
       fetchBundledBranch(here, "-bad", { downloadUrl, sha256 }),
