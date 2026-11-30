@@ -571,6 +571,7 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
           server,
           setup: previewRunner.setup,
           stopped: stoppedByPerson,
+          unknown: previewRunner.unknown,
           wanted: previewRunner.runtime?.desiredStatus === "running",
           workspace: Boolean(setupLogWorktree),
         }

@@ -47,6 +47,8 @@ export function serviceLogState({
       title: "No services",
       description: "This preview runs nothing that writes logs.",
     }
+  // Whether it runs is not known yet, whatever its setup says.
+  if (state.stage === "loading") return { title: "Loading logs…" }
   if (stopped)
     return {
       title: "Service not started",

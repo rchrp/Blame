@@ -17,6 +17,7 @@ import {
 import {
   previewLink,
   previewState,
+  previewUnknown,
   type PreviewStateInput,
 } from "./preview-state.ts"
 import type { StoryPlace, StoryServer } from "./story-place.ts"
@@ -202,6 +203,47 @@ test("a preview with no page of its own is there once it runs", () => {
       stage(place, { lifecycle: lifecycle("ready", "ready"), wanted: true }),
       "ready"
     )
+})
+
+test("a preview is never said not to run before it is known", () => {
+  const unknown = true
+  for (const place of places) {
+    assert.equal(stage(place, { unknown }), "loading")
+    assert.deepEqual(
+      [
+        stage(place, { pending: "start", unknown }),
+        stage(place, { page: { answers: true }, unknown }),
+        stage(place, { error: { message: "Refused" }, unknown }),
+        stage(place, { setup: { status: "none" }, unknown }),
+        stage(place, { stopped: true, unknown }),
+        stage(place, { link: "away", unknown }),
+        stage(place, { link: "asleep", unknown }),
+      ],
+      [
+        "starting",
+        "ready",
+        "failed",
+        "not-set-up",
+        "stopped",
+        "away",
+        "asleep",
+      ],
+      `${place}: what is known comes first`
+    )
+  }
+})
+
+test("what runs is waited for only while something is about to tell", () => {
+  const unknown = (
+    link: "connected" | "connecting" | "away" | "asleep",
+    waiting: boolean,
+    told = false
+  ) => previewUnknown({ link, told, waiting })
+  assert.equal(unknown("connected", true), true, "its first read")
+  assert.equal(unknown("connecting", false), true, "its link is on its way")
+  assert.equal(unknown("connected", false), false, "its read failed")
+  assert.equal(unknown("away", false), false)
+  assert.equal(unknown("connecting", true, true), false, "as last told")
 })
 
 test("a sleeping sandbox can be started, with or without its files", () => {

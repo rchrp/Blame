@@ -21,7 +21,10 @@ import {
 import { useCloudPreviewRuntime } from "@/components/backlog/drawer/use-cloud-preview-runtime"
 import { useStoryPreviewRuntime } from "@/components/backlog/drawer/use-story-preview-runtime"
 import { previewFailureReport } from "@/components/backlog/lifecycle/preview-failure"
-import { previewLink } from "@/components/backlog/lifecycle/preview-state"
+import {
+  previewLink,
+  previewUnknown,
+} from "@/components/backlog/lifecycle/preview-state"
 import {
   previewSetup,
   type AccountSetup,
@@ -172,6 +175,15 @@ export function useUserStoryPreviewRunner(
     local.control
   )
   const { control, error, pendingOperation } = managed ? cloud : local
+  const link = previewLink({
+    place: options.place ?? (managed ? "cloud" : "local"),
+    read: own.read,
+    server: options.server,
+    session: {
+      host: cloud.session?.state.host,
+      unreachable: managed && cloud.reach === "lost",
+    },
+  })
   const effectiveRuntime = managed ? cloud.runtime : runtime
   React.useEffect(() => {
     if (!userStoryId) return
@@ -201,14 +213,16 @@ export function useUserStoryPreviewRunner(
     answered: managed
       ? cloud.reach !== "unknown" || Boolean(cloud.session)
       : Boolean(own.runtime) || own.read.status === "missing",
-    link: previewLink({
-      place: options.place ?? (managed ? "cloud" : "local"),
-      read: own.read,
-      server: options.server,
-      session: {
-        host: cloud.session?.state.host,
-        unreachable: managed && cloud.reach === "lost",
-      },
+    link,
+    /** Whether it runs is still to be told, by its machine or the API. */
+    unknown: previewUnknown({
+      link,
+      told: managed ? Boolean(cloud.session) : Boolean(own.runtime),
+      // A platform that cannot ask has nothing to wait for.
+      waiting: managed
+        ? Boolean(platform.previewRuntime) && cloud.reach === "unknown"
+        : Boolean(workspace?.projectPreviewRuntimeState) &&
+          own.read.status === "loading",
     }),
     manifest: initialization?.previewManifest,
     pendingOperation,

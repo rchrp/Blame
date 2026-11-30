@@ -39,6 +39,14 @@ test("services not known yet load, and are never said to be missing", () => {
   }
 })
 
+test("a service is never said to be stopped before it is known", () => {
+  for (const place of places)
+    assert.deepEqual(
+      logs(place, { unknown: true }, { services: 2, stopped: true }),
+      { title: "Loading logs…" }
+    )
+})
+
 test("what keeps the logs away is said, not a wait or an empty list", () => {
   for (const place of places) {
     assert.equal(

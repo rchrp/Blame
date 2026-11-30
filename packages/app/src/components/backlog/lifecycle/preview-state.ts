@@ -68,6 +68,8 @@ export type PreviewStateInput = {
   page?: { answers: boolean }
   /** The person stopped it: nothing starts it by itself. */
   stopped?: boolean
+  /** Whether it runs is still to be told (`previewUnknown`). */
+  unknown?: boolean
 }
 
 export function previewState(input: PreviewStateInput): PreviewState {
@@ -132,17 +134,38 @@ export function previewState(input: PreviewStateInput): PreviewState {
       description: "Nothing used it for a while. Opening it starts it again.",
       startable: true,
     })
-  return input.stopped
-    ? state("stopped", "The preview is stopped", {
-        description:
-          "Start it again with the run controls above: its page opens here.",
-        startable: true,
-      })
-    : state("not-started", "The preview is not started", {
-        description:
-          "Start the app with the run controls above: its page opens here.",
-        startable: true,
-      })
+  if (input.stopped)
+    return state("stopped", "The preview is stopped", {
+      description:
+        "Start it again with the run controls above: its page opens here.",
+      startable: true,
+    })
+  // It may run: "not started" would be a guess, then a page all at once.
+  if (input.unknown) return state("loading", "Loading the preview")
+  return state("not-started", "The preview is not started", {
+    description:
+      "Start the app with the run controls above: its page opens here.",
+    startable: true,
+  })
+}
+
+/**
+ * Whether nothing said yet if the preview runs, and something is about to:
+ * its first answer, or the link it comes through. Once a read failed, there
+ * is nothing to wait for: its run controls are what is left.
+ */
+export function previewUnknown({
+  link,
+  told,
+  waiting,
+}: {
+  link: PreviewLink
+  /** Its machine, or its session, said it at least once. */
+  told: boolean
+  /** Its first answer is on its way. */
+  waiting: boolean
+}) {
+  return !told && (waiting || link === "connecting")
 }
 
 /** The link to a story's machine, from what each mode knows of it. */
