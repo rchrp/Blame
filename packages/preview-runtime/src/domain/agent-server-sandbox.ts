@@ -43,6 +43,58 @@ export type AgentServerSandboxStatus = {
   pid?: number;
 };
 
+/** The story's Git, as its sandbox's workspace holds it. */
+export type AgentProjectSandboxState = {
+  storyId: string;
+  branch: string;
+  targetBranch: string;
+  head: string;
+};
+
+/**
+ * Where the story's project comes from: the bundle the app uploaded; or,
+ * with no app, GitHub (its default branch when none is named).
+ */
+export type AgentProjectSandboxSource = {
+  downloadUrl?: string;
+  sha256?: string;
+  size?: number;
+  github?: { repository: string; token: string };
+  targetBranch?: string;
+  branch: string;
+  /** Who the agent's commits are by: the person's Git identity. */
+  gitName?: string;
+  gitEmail?: string;
+};
+
+/**
+ * A story's agent launched, its project imported first when its workspace
+ * had none. Not launched without a project there (`project` is then null),
+ * nor when the one there is from another branch than the one given: its
+ * agent reads, as it starts, the branch the account has.
+ */
+export type AgentLaunchSandboxResult =
+  | { launched: false; project: AgentProjectSandboxState | null }
+  | (AgentServerSandboxStatus & {
+      launched: true;
+      started: boolean;
+      project: AgentProjectSandboxState & { imported: boolean };
+    });
+
+/** The first runner that launches an agent in one request (`agent-launch`). */
+const agentLaunchRunner = [0, 3, 15];
+
+/** Whether a sandbox's runner knows `agent-launch`; one it does not name may not. */
+export function launchesAgents(runnerVersion: string | undefined) {
+  const version = /^(\d+)\.(\d+)\.(\d+)/.exec(runnerVersion ?? "");
+  if (!version) return false;
+  for (const [index, least] of agentLaunchRunner.entries()) {
+    const part = Number(version[index + 1]);
+    if (part !== least) return part > least;
+  }
+  return true;
+}
+
 export function parseAgentServerSandboxStart(
   value: unknown,
 ):
