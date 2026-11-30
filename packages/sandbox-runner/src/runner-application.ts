@@ -155,7 +155,7 @@ export class RunnerApplication {
       case "agent-project-status":
         return agentProjectState();
       case "agent-project-export":
-        return exportAgentProject(request);
+        return exportAgentProject(request, { identities: agentIdentities });
       case "agent-project-export-upload":
         return uploadAgentProjectExport(request.upload);
       case "surface-action": {

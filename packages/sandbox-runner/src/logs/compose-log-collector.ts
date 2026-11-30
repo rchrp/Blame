@@ -10,6 +10,7 @@ import {
 } from "node:fs/promises";
 import { join } from "node:path";
 import { redact } from "./log-multiplexer.js";
+import { isRunning } from "../running-process.js";
 import { runtimePaths } from "../runtime-paths.js";
 
 const collectorPidRoot = "/run/blame/log-collectors";
@@ -56,9 +57,14 @@ export async function stopComposeLogCollectors() {
           .catch(() => 0),
       ),
   );
-  for (const pid of pids) signalGroup(pid, "SIGTERM");
+  const collects = (pid: number) =>
+    isRunning(pid, (args) => args.includes("collect-compose-logs"));
+  const signal = async (name: NodeJS.Signals) => {
+    for (const pid of pids) if (await collects(pid)) signalGroup(pid, name);
+  };
+  await signal("SIGTERM");
   if (pids.some(Boolean)) await delay(500);
-  for (const pid of pids) signalGroup(pid, "SIGKILL");
+  await signal("SIGKILL");
   await rm(collectorPidRoot, { recursive: true, force: true });
 }
 

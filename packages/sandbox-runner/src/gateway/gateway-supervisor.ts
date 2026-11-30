@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { chown, mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
 import net from "node:net";
 import type { GatewayRoute } from "./http-forwarder.js";
+import { isRunning } from "../running-process.js";
 import { runtimePaths } from "../runtime-paths.js";
 
 // One gateway process per instance: the preview's, and the component
@@ -71,7 +72,10 @@ export class GatewaySupervisor {
   async stop() {
     try {
       const pid = Number(await readFile(this.instance.pidPath, "utf8"));
-      if (Number.isSafeInteger(pid)) process.kill(-pid, "SIGTERM");
+      if (
+        await isRunning(pid, (args) => args.includes(this.instance.configPath))
+      )
+        process.kill(-pid, "SIGTERM");
     } catch {}
     await rm(this.instance.pidPath, { force: true });
   }

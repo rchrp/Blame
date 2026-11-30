@@ -16,6 +16,7 @@ import {
 } from "../gateway/gateway-supervisor.js";
 import type { GatewayRoute } from "../gateway/http-forwarder.js";
 import { runnerError } from "../protocol/runner-errors.js";
+import { isRunning } from "../running-process.js";
 import { runtimePaths } from "../runtime-paths.js";
 import type { RunnerRuntimeState } from "../runtime-state.js";
 
@@ -63,7 +64,7 @@ export type AgentServerSupervisorDependencies = {
   // The server's user, created once.
   identity: () => Promise<Identity>;
   spawnServer?: (identity: Identity) => Promise<number>;
-  alive?: (pid: number) => boolean;
+  alive?: (pid: number) => boolean | Promise<boolean>;
   waitForServer?: () => Promise<void>;
   paths?: AgentServerPaths;
   // The story's path to the workspace, mounted again at each start (a
@@ -82,7 +83,7 @@ export class AgentServerSupervisor {
   private readonly gateway: Pick<GatewaySupervisor, "start" | "stop">;
   private readonly identity: () => Promise<Identity>;
   private readonly spawnServer: (identity: Identity) => Promise<number>;
-  private readonly alive: (pid: number) => boolean;
+  private readonly alive: (pid: number) => boolean | Promise<boolean>;
   private readonly waitForServer: () => Promise<void>;
   private readonly paths: AgentServerPaths;
   private readonly mountStory: (
@@ -97,7 +98,7 @@ export class AgentServerSupervisor {
       dependencies.gateway ?? new GatewaySupervisor(agentServerGatewayInstance);
     this.identity = dependencies.identity;
     this.spawnServer = dependencies.spawnServer ?? spawnAgentServer;
-    this.alive = dependencies.alive ?? processAlive;
+    this.alive = dependencies.alive ?? agentServerRuns;
     this.waitForServer =
       dependencies.waitForServer ??
       (() => waitForListener(agentServerSandbox.websocketPort));
@@ -195,7 +196,7 @@ export class AgentServerSupervisor {
 
   private async runningPid() {
     const pid = Number((await readText(this.paths.pid)).trim());
-    return Number.isSafeInteger(pid) && pid > 0 && this.alive(pid)
+    return Number.isSafeInteger(pid) && pid > 0 && (await this.alive(pid))
       ? pid
       : undefined;
   }
@@ -333,13 +334,10 @@ function commandSucceeds(program: string, args: string[]) {
   });
 }
 
-function processAlive(pid: number) {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
+function agentServerRuns(pid: number) {
+  return isRunning(pid, (args) =>
+    args.some((each) => each.startsWith(`${agentServerSandbox.root}/`)),
+  );
 }
 
 function readText(path: string) {

@@ -173,7 +173,7 @@ test("the story's branch since the import goes back as a small bundle the person
     git(paths.workspace, "commit", "--quiet", "-am", "greet people");
     const exported = await exportAgentProject(
       { branch: "blame/story-US-001-greeting" },
-      exportPaths,
+      { ...dependencies, paths: exportPaths },
     );
     assert.equal(exported.head, git(paths.workspace, "rev-parse", "HEAD"));
     assert.match(exported.sha256, /^[a-f0-9]{64}$/);

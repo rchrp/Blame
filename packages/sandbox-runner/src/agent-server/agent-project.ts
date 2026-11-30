@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { agentServerSandbox } from "@blame/preview-runtime";
 import { runnerError } from "../protocol/runner-errors.js";
@@ -161,8 +161,9 @@ export async function importAgentProject(
  */
 export async function exportAgentProject(
   request: { branch: string },
-  paths: AgentProjectPaths = sandboxPaths,
+  dependencies: Pick<AgentProjectDependencies, "identities" | "paths">,
 ) {
+  const paths = dependencies.paths ?? sandboxPaths;
   const state = await agentProjectState(paths);
   if (!state)
     throw runnerError(
@@ -173,23 +174,33 @@ export async function exportAgentProject(
   validateBranch(branch);
   const exported = paths.exported ?? `${paths.bundle}.export`;
   await rm(exported, { force: true });
+  // As the agent, never as root: the repository's configuration, which may
+  // name programs Git runs, is the agent's to write.
+  const { agent } = await dependencies.identities();
+  const as = { identity: agent, home: dirname(paths.agentGitConfig) };
   const head = (
-    await git(["-C", paths.workspace, "rev-parse", `refs/heads/${branch}`])
+    await git(
+      ["-C", paths.workspace, "rev-parse", `refs/heads/${branch}`],
+      undefined,
+      as,
+    )
   ).trim();
   // Nothing new since the import: a bundle needs at least one commit.
   const range =
     head === state.head
       ? [`refs/heads/${branch}`]
       : [`refs/heads/${branch}`, `^${state.head}`];
-  await git([
-    "-C",
-    paths.workspace,
-    "bundle",
-    "create",
-    "--quiet",
-    exported,
-    ...range,
-  ]);
+  // Written by the runner, where the agent cannot.
+  const file = await open(exported, "w", 0o600);
+  try {
+    await git(
+      ["-C", paths.workspace, "bundle", "create", "--quiet", "-", ...range],
+      undefined,
+      { ...as, stdout: file.fd },
+    );
+  } finally {
+    await file.close();
+  }
   const content = await readFile(exported);
   return {
     branch,
@@ -378,21 +389,35 @@ function gitValue(value: string | undefined) {
     : undefined;
 }
 
-function git(args: string[], secret?: string) {
-  return run("git", args, "AGENT_PROJECT_GIT_FAILED", secret);
+type RunAs = { identity: Identity; home: string; stdout?: number };
+
+function git(args: string[], secret?: string, as?: RunAs) {
+  return run("git", args, "AGENT_PROJECT_GIT_FAILED", secret, as);
 }
 
 function command(program: string, args: string[]) {
   return run(program, args, "AGENT_PROJECT_PERMISSIONS_FAILED");
 }
 
-function run(program: string, args: string[], code: string, secret?: string) {
+function run(
+  program: string,
+  args: string[],
+  code: string,
+  secret?: string,
+  as?: RunAs,
+) {
   return new Promise<string>((resolve, reject) => {
-    const child = spawn(program, args, { stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(program, args, {
+      stdio: ["ignore", as?.stdout ?? "pipe", "pipe"],
+      ...(as && {
+        ...as.identity,
+        env: { HOME: as.home, PATH: process.env.PATH },
+      }),
+    });
     let stdout = "";
     let stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk) => (stdout += chunk));
-    child.stderr.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
+    child.stdout?.setEncoding("utf8").on("data", (chunk) => (stdout += chunk));
+    child.stderr?.setEncoding("utf8").on("data", (chunk) => (stderr += chunk));
     child.once("error", reject);
     child.once("exit", (exit) =>
       exit === 0
