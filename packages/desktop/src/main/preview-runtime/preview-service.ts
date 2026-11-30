@@ -234,6 +234,4 @@ export type ManagedPreviewCreateInput = CloudManagedPreviewCreateInput & {
   localPath: string;
   /** The manifest is the account's: `localPath` is a project's own folder. */
   accountSetup?: { databaseMode?: PreviewDatabaseMode | null };
-  /** The story's agent runs in its sandbox, which gets its project as Git. */
-  agentServer?: boolean;
 };

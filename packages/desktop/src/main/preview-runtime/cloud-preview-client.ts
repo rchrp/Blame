@@ -71,6 +71,11 @@ export type CloudManagedPreviewCreateInput = {
   resourceSize?: { vcpus: number; memoryGb: number };
   /** The story's resolved variables; the API keeps them encrypted. */
   environment?: PreviewEnvironmentSecrets;
+  /**
+   * The story's agent runs in its sandbox, which gets its project as Git:
+   * its server's port is declared at once.
+   */
+  agentServer?: boolean;
 };
 export class CloudPreviewClient implements PreviewSessionBackend<CloudManagedPreviewCreateInput> {
   private readonly connection: CloudApiConnection;
@@ -107,6 +112,7 @@ export class CloudPreviewClient implements PreviewSessionBackend<CloudManagedPre
         sourceMetadata: input.sourceMetadata,
         resourceSize: input.resourceSize,
         environment: input.environment,
+        agentServer: input.agentServer,
       },
     });
   }

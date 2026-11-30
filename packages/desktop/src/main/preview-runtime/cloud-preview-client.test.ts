@@ -333,6 +333,7 @@ test("normalizes stored manifests before creating a cloud session", async (conte
       services?: Array<{ id?: string; command?: string; dependsOn?: string[] }>;
     };
     environment?: unknown;
+    agentServer?: boolean;
   } = {};
   context.mock.method(globalThis, "fetch", async (_url, init) => {
     requestBody = JSON.parse(String(init?.body));
@@ -403,8 +404,10 @@ test("normalizes stored manifests before creating a cloud session", async (conte
       variables: { api: { STRIPE_SECRET_KEY: "sk_test_1" } },
       files: [],
     },
+    agentServer: true,
   });
 
+  assert.equal(requestBody.agentServer, true);
   // The variables travel with the request, apart from the manifest.
   assert.deepEqual(requestBody.environment, {
     variables: { api: { STRIPE_SECRET_KEY: "sk_test_1" } },
