@@ -559,6 +559,8 @@ export class StoryServers {
       this.add(
         { host: placement.runnerId, name: "Cloud Sandbox", cloud },
         websocketDial(async () => {
+          // Before it may fail, so that only a change since tries again.
+          server.triedWith = this.wokenWith(server);
           const wake = this.deps.cloud;
           if (!wake) throw new Error("Cloud Sandbox needs a Blame account.");
           return wakeCloudStory(server.entry.cloud!, {
@@ -568,7 +570,6 @@ export class StoryServers {
             log: (line) => this.deps.log(line),
             needed: () => this.servers.get(server.entry.host) === server,
             step: (step) => {
-              if (step === "machine") server.triedWith = this.wokenWith(server);
               server.step = step;
               this.tellCloudQueue(server);
             },
@@ -684,7 +685,8 @@ export class StoryServers {
       const queue = await server
         .call("storyQueueState", undefined)
         .catch(() => ({ waiting: [], starting: [], localRunning: 0 }));
-      if (server.client.connected)
+      // An event since is later than this answer, whichever is read first.
+      if (server.client.connected && !server.heard)
         this.serverEvent(server, {
           type: "story-queue",
           queue: queue as QueueState,

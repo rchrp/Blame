@@ -54,7 +54,7 @@ export class StoryServer {
   failure: string | undefined;
   triedWith = "";
   told = "";
-  /** Its own host told its queue since it connected: nothing is said for it. */
+  /** Its own host told its queue since it connected: what it says stands. */
   heard = false;
 
   constructor(
