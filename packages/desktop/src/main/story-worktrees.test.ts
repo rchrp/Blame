@@ -43,6 +43,8 @@ const scratch = await realpath(
 );
 process.env.LIMA_HOME = join(scratch, "lima");
 process.env.BLAME_CLOUD_WORKTREE_ROOT = join(scratch, "worktrees");
+// As a person's computer: there, some tools refuse bytes that are no text.
+process.env.LANG ||= "en_US.UTF-8";
 // A Git that fails when asked to, as a busy computer's may: once, or always.
 const failing = join(scratch, "failing");
 // What it does first the second time it lists the worktrees.
@@ -86,8 +88,13 @@ exec "${real}" "$@"
 }
 const { createWorktree, removeGitWorktree } =
   await import("./story-worktrees.ts");
-const { commandsScript, findWorktree, linkScript, storyWorktreeLock } =
-  await import("./workspaces/story-place.ts");
+const {
+  clearAnswer,
+  commandsScript,
+  findWorktree,
+  linkScript,
+  storyWorktreeLock,
+} = await import("./workspaces/story-place.ts");
 const { restoreScript } = await import("./workspaces/story-worktree-repair.ts");
 
 test.after(() => rm(scratch, { recursive: true, force: true }));
@@ -217,6 +224,10 @@ const dataOf = (worktree: string) =>
 
 // Windows itself has no `sh`, and no groups of processes.
 const posixOnly = { skip: process.platform === "win32" };
+// Root may look anywhere.
+const notRoot = {
+  skip: process.platform === "win32" || process.getuid?.() === 0,
+};
 
 test("a story renamed between two tries keeps its branch and worktree", async (t) => {
   const { root, branches, worktrees } = await project(t);
@@ -430,10 +441,10 @@ for (const kind of ["a submodule", "a repository put there"])
       git(root, "add", "-A");
       git(root, "commit", "-qm", "a link there");
       const next = await tried.start();
-      assert.notEqual(next.worktree, first.worktree);
-      assertComplete(next.worktree, next.branch);
       assert.equal(await readFile(join(inside, "work.db"), "utf8"), "work\n");
       assert.equal(git(inside, "log", "-1", "--format=%s"), "project");
+      assert.notEqual(next.worktree, first.worktree);
+      assertComplete(next.worktree, next.branch);
     },
   );
 
@@ -1298,21 +1309,24 @@ test("a folder another project took stays its own once that project is moved", a
 
 test(
   "a worktree that may not be looked at is waited for",
-  // Root may look anywhere.
-  { skip: process.platform === "win32" || process.getuid?.() === 0 },
+  notRoot,
   async (t) => {
     const { root, worktrees } = await project(t);
     const tried = story(root, "Add login");
     const first = await tried.start();
     await writeFile(join(first.worktree, "app.txt"), "work\n");
     tried.rename("Sign in with a passkey");
-    // The folder itself, then the one it is in.
-    for (const folder of [first.worktree, join(first.worktree, "..")]) {
-      t.after(() => chmod(folder, 0o755).catch(() => undefined));
-      await chmod(folder, 0o000);
+    // The folder itself, the one it is in, then its index.
+    for (const path of [
+      first.worktree,
+      join(first.worktree, ".."),
+      join(dataOf(first.worktree), "index"),
+    ]) {
+      t.after(() => chmod(path, 0o755).catch(() => undefined));
+      await chmod(path, 0o000);
       for (let tries = 0; tries < 2; tries += 1)
         await assert.rejects(tried.start());
-      await chmod(folder, 0o755);
+      await chmod(path, 0o755);
     }
     assert.deepEqual(await tried.start(), first);
     assert.deepEqual(worktrees(), [first.worktree]);
@@ -1322,6 +1336,37 @@ test(
     );
   },
 );
+
+test("a folder is gone only from where one may look", notRoot, async (t) => {
+  const parent = join(await mkdtemp(join(scratch, "looks-")), "parent");
+  await mkdir(join(parent, "folder"), { recursive: true });
+  t.after(() => chmod(parent, 0o755));
+  const told = (name: string) =>
+    execFileSync("sh", ["-c", linkScript, "sh", join(parent, name)], {
+      encoding: "utf8",
+      stdio: "pipe",
+    }).trim();
+  // Closed, then one whose names alone can be read.
+  for (const mode of [0o000, 0o400]) {
+    await chmod(parent, mode);
+    for (const name of ["folder", "folder/inside"])
+      assert.throws(() => told(name), `${name}, ${mode}`);
+  }
+  // One whose names alone cannot.
+  await chmod(parent, 0o100);
+  assert.equal(told("folder"), "no-link");
+  assert.equal(told("missing"), "no-folder");
+  assert.equal(told("missing/inside"), "no-folder");
+});
+
+test("a command that fails twice says no, if others work in between", async () => {
+  const fails = () => Promise.reject(new Error("it fails"));
+  assert.equal(await clearAnswer(fails, async () => undefined), undefined);
+  await assert.rejects(
+    clearAnswer(fails, () => Promise.reject(new Error("so do others"))),
+    /so do others/,
+  );
+});
 
 test(
   "a folder's link leads to what Git needs, or to nothing",
@@ -1618,6 +1663,36 @@ test(
   },
 );
 
+test(
+  "a restore that puts nothing in place fails, and leaves nothing",
+  posixOnly,
+  async (t) => {
+    const { root } = await project(t);
+    const first = await story(root, "Add login").start();
+    const data = dataOf(first.worktree);
+    const parent = await mkdtemp(join(scratch, "restores-"));
+    const restore = async (env = process.env) => {
+      const folder = join(parent, "worktree");
+      const restoring = spawn(
+        "sh",
+        ["-c", restoreScript, "restore", data, folder],
+        { env, stdio: "ignore" },
+      );
+      return (await once(restoring, "exit"))[0] as number;
+    };
+    // Some versions of `mv` do not say that they did nothing.
+    const quiet = await mkdtemp(join(scratch, "mv-"));
+    await writeFile(join(quiet, "mv"), "#!/bin/sh\n", { mode: 0o755 });
+    const PATH = `${quiet}:${process.env.PATH}`;
+    assert.notEqual(await restore({ ...process.env, PATH }), 0);
+    assert.deepEqual(await readdir(parent), []);
+    // Without its index, it would have no files.
+    await rm(join(data, "index"));
+    assert.notEqual(await restore(), 0);
+    assert.deepEqual(await readdir(parent), []);
+  },
+);
+
 test("a new branch that gained a commit is kept when its worktree cannot be made", async (t) => {
   const { root, branches } = await project(t);
   await writeFile(join(root, ".gitattributes"), "app.txt filter=commits\n");
@@ -1876,6 +1951,18 @@ test(
   },
 );
 
+test("a story with no record never takes a branch that is checked out", async (t) => {
+  const { root } = await project(t);
+  const branch = "blame/story-US-004-add-login";
+  const own = `${branch}-${storyId.slice(-8)}`;
+  git(root, "branch", branch);
+  const theirs = join(await mkdtemp(join(scratch, "theirs-")), "worktree");
+  git(root, "worktree", "add", "-q", "-b", own, theirs);
+  const made = await story(root, "Add login").start();
+  assert.equal(made.branch, `${own}-2`);
+  assertComplete(made.worktree, made.branch);
+});
+
 test("a story whose branch another story's worktree has keeps its commits too", async (t) => {
   const { root } = await project(t);
   const other = await story(root, "Sign out", otherStoryId).start();
@@ -2116,6 +2203,14 @@ test("a worktree from before its lock named its story is kept when recorded", as
     "work\n",
   );
   assert.deepEqual(branches(), [first.branch]);
+  // One with no lock gets its story's.
+  git(root, "worktree", "unlock", first.worktree);
+  assert.deepEqual(await tried.start(), first);
+  assert.ok(
+    git(root, "worktree", "list", "--porcelain")
+      .split("\n")
+      .includes(`locked ${storyWorktreeLock(storyId)}`),
+  );
 });
 
 test("a record of Direct or of another computer names nothing here", async (t) => {
