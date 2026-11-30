@@ -19,9 +19,14 @@ export type PreviewRuntimeContainerState = {
   status?: string;
 };
 
+/**
+ * The run configuration asked for, else the project's default. One that was
+ * asked for is also meant to run, unless it is only selected (`wanted`).
+ */
 export function initialPreviewRuntimeSelection(
   configurations: ProjectRunConfiguration[],
   requestedId: string | null | undefined,
+  wanted = true,
 ): PreviewRuntimeSelectionState {
   const requested = configurations.find(({ id }) => id === requestedId);
   const selected =
@@ -29,9 +34,17 @@ export function initialPreviewRuntimeSelection(
     configurations.find(({ default: isDefault }) => isDefault) ??
     configurations[0];
   return {
-    desiredStatus: requested ? "running" : "stopped",
+    desiredStatus: requested && wanted ? "running" : "stopped",
     ...(selected ? { selectedConfigurationId: selected.id } : {}),
   };
+}
+
+/** It is meant to run, and a start was made: not only selected. */
+export function previewWasStarted({
+  desiredStatus,
+  lifecycle,
+}: PreviewRuntimeSelectionState) {
+  return desiredStatus === "running" && lifecycle !== undefined;
 }
 
 export function selectedPreviewRunConfiguration(

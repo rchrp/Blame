@@ -525,6 +525,7 @@ export type BlameDesktopApi = {
       hostDependenciesChecked?: boolean;
       runtimeProfile: RuntimeProfileId;
       databaseMode?: "compose" | "existing" | null;
+      startsNext?: boolean;
     }): Promise<{ prepared: true }>;
     runProjectSetup(input: {
       worktree: string;

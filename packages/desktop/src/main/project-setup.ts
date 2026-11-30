@@ -31,6 +31,7 @@ import {
   readLocalPreviewManifest,
   readLocalRunConfigurations,
   readLocalRuntimeState,
+  type LocalPreviewInitializationOptions,
   writeLocalPreviewInitialization,
   writeLocalRuntimeState,
 } from "./preview-runtime/local/local-preview-files.ts";
@@ -71,7 +72,10 @@ export type RunProjectSetupInput = {
   databaseMode?: ApplyPreviewInitializationInput["databaseMode"] | null;
 };
 
-export type PrepareProjectPreviewInput = RunProjectSetupInput;
+export type PrepareProjectPreviewInput = RunProjectSetupInput & {
+  /** A start follows at once: it prepares images and dependencies itself. */
+  startsNext?: boolean;
+};
 
 type SetupRun = {
   id: string;
@@ -90,14 +94,14 @@ export async function runProjectSetup(input: RunProjectSetupInput) {
   );
 }
 
+// Preparing a preview starts nothing: who wants it to run starts it next,
+// the person, or the window when Settings says so.
 export async function prepareProjectPreview(input: PrepareProjectPreviewInput) {
-  const { worktree } = await prepareProjectPreviewArtifacts(input);
-  if (
-    input.runtimeProfile === "local-container" &&
-    typeof input.runConfigurationId !== "string"
-  ) {
+  const { worktree } = await prepareProjectPreviewArtifacts(input, {
+    selectOnly: true,
+  });
+  if (input.runtimeProfile === "local-container" && !input.startsNext)
     prefetchProjectPreview(worktree);
-  }
   return { prepared: true };
 }
 
@@ -106,13 +110,17 @@ export async function prepareProjectPreview(input: PrepareProjectPreviewInput) {
 // the selected one.
 export function prepareProjectPreviewArtifacts(
   input: PrepareProjectPreviewInput,
+  options?: LocalPreviewInitializationOptions,
 ) {
   return worktreeActivity.run(resolveRuntimePath(input.worktree), () =>
-    writeProjectPreviewArtifacts(input),
+    writeProjectPreviewArtifacts(input, options),
   );
 }
 
-async function writeProjectPreviewArtifacts(input: PrepareProjectPreviewInput) {
+async function writeProjectPreviewArtifacts(
+  input: PrepareProjectPreviewInput,
+  options?: LocalPreviewInitializationOptions,
+) {
   const worktree = resolveRuntimePath(input.worktree);
   const env = await setupEnvironment(worktree);
   const manifest = manifestWithProjectPackageManager(
@@ -141,6 +149,7 @@ async function writeProjectPreviewArtifacts(input: PrepareProjectPreviewInput) {
       runConfigurations,
       input.runConfigurationId,
       input.databaseMode,
+      options,
     ),
   );
   return { env, worktree };
@@ -272,9 +281,9 @@ export function startProjectCompose(
   return next;
 }
 
-// A story whose run configuration is none starts no preview while the agent
-// works. Its images and dependency installs are still prepared, so opening
-// the preview later starts it in seconds.
+// Nothing starts a story's preview unless it is asked to. Its images and
+// dependency installs are still prepared, so it then starts in seconds: a
+// start waits for them and reuses them.
 function prefetchProjectPreview(worktree: string) {
   if (worktreeActivity.isClosed(worktree)) return;
   if (previewStarts.has(worktree) || previewPrefetches.has(worktree)) return;

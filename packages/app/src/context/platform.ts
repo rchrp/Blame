@@ -821,6 +821,8 @@ export type WorkspaceClient = {
     hostDependenciesChecked?: boolean
     runtimeProfile: RuntimeProfileId
     databaseMode?: "compose" | "existing" | null
+    /** A start follows at once: it prepares images and dependencies itself. */
+    startsNext?: boolean
   }): Promise<{ prepared: true }>
   runProjectSetup(input: {
     worktree: string

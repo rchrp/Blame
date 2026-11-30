@@ -526,6 +526,7 @@ async function ensureStorySetup(
     hostDependenciesChecked: true,
     runtimeProfile: "local-container",
     databaseMode: initialization.databaseMode,
+    startsNext: true,
   })
 }
 

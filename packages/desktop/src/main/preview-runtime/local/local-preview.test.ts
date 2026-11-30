@@ -163,6 +163,53 @@ for (const partial of [false, true]) {
   });
 }
 
+// Meant to run, preview recovery would start it, whatever the person chose.
+test("a preview that is only prepared has its configuration and waits for a start", async (t) => {
+  const worktree = await worktreeFixture(t);
+  const prepare = () =>
+    writeLocalPreviewInitialization(
+      worktree,
+      parsePreviewManifest(manifest),
+      runConfigurations,
+      "web",
+      undefined,
+      { selectOnly: true },
+    );
+  const selected = { selectedConfigurationId: "web" };
+  await prepare();
+  assert.deepEqual(await readLocalRuntimeState(worktree), {
+    desiredStatus: "stopped",
+    ...selected,
+  });
+
+  // Left as meant to run by an older Blame that never started it.
+  await writeLocalRuntimeState(worktree, {
+    desiredStatus: "running",
+    ...selected,
+  });
+  await prepare();
+  assert.deepEqual(await readLocalRuntimeState(worktree), {
+    desiredStatus: "stopped",
+    ...selected,
+  });
+
+  // One that was started stays as it is.
+  await writeLocalRuntimeState(worktree, {
+    desiredStatus: "running",
+    lifecycle: {
+      phase: "ready",
+      since: "2026-11-30T00:00:00.000Z",
+      status: "ready",
+    },
+    ...selected,
+  });
+  await prepare();
+  assert.deepEqual(await readLocalRuntimeState(worktree), {
+    desiredStatus: "running",
+    ...selected,
+  });
+});
+
 test("keeps the ports of the previous start while they are free or ours", async (t) => {
   const worktree = await worktreeFixture(t);
   const plan = compilePreviewManifest(parsePreviewManifest(manifest));

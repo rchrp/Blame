@@ -80,6 +80,17 @@ test("keeps preview stopped when no run configuration was requested", () => {
   }
 });
 
+test("only selects the requested configuration while the preview is prepared", () => {
+  assert.deepEqual(initialPreviewRuntimeSelection(configurations, "app"), {
+    desiredStatus: "running",
+    selectedConfigurationId: "app",
+  });
+  assert.deepEqual(
+    initialPreviewRuntimeSelection(configurations, "app", false),
+    { desiredStatus: "stopped", selectedConfigurationId: "app" },
+  );
+});
+
 test("reports a selected configuration as running from its target service", () => {
   const state = initialPreviewRuntimeSelection(configurations, "app");
   assert.equal(
