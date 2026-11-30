@@ -249,3 +249,113 @@ test("a message's files are read while its session is made, and its turn waits f
     api.restore();
   }
 });
+
+// Its worktree is named by the first try: the next ones are told which it is,
+// wherever the story runs, and whatever its title is by then.
+for (const [where, runner] of [
+  ["this computer", undefined],
+  ["the person's server", "server:vps"],
+] as const)
+  test(`a start tried again on ${where} is given the branch and worktree of the first`, async () => {
+    const api = fakeApi([
+      row("story", "a", {
+        runMode: "local-container",
+        title: "Add login",
+        ...(runner ? { runnerId: runner } : {}),
+      }),
+    ]);
+    withInitialization([]);
+    const fake = fakeHost();
+    const asked: Array<Record<string, unknown>> = [];
+    const first = {
+      branch: "blame/story-US-001-add-login",
+      worktree: "/worktrees/story-US-001-add-login",
+    };
+    Object.assign(fake.host.desktop, {
+      createStoryWorktree: async (input: Record<string, unknown>) => {
+        asked.push(input);
+        return {
+          ...first,
+          targetBranch: "main",
+          workspaceMode: "local-container",
+        };
+      },
+    });
+    let failures = 1;
+    fake.host.desktop.prepareStoryTurn = async () => {
+      if (failures-- > 0) throw new Error("the preview could not be synced");
+      return null;
+    };
+    const { service: stories, close } = await service(
+      Object.assign(fake.host, runner ? { runner } : {}),
+    );
+    try {
+      await sync(stories, [{ id: "a", path: "/a" }], "window", {
+        ...preferences,
+        runMode: "local-container",
+      });
+      await settle(() =>
+        stories
+          .queueState()
+          .waiting.some(({ reason }) => reason.kind === "error"),
+      );
+      assert.equal(api.stories.get("story")!.status, "ready");
+      api.stories.get("story")!.title = "Sign in with a passkey";
+      stories.retry("story");
+      await settle(() => fake.calls.some(({ method }) => method === "send"));
+      assert.deepEqual(
+        asked.map(({ branch, title, worktree }) => ({
+          branch: branch ?? null,
+          title,
+          worktree: worktree ?? null,
+        })),
+        [
+          { branch: null, title: "Add login", worktree: null },
+          { ...first, title: "Sign in with a passkey" },
+        ],
+      );
+    } finally {
+      await close();
+      api.restore();
+    }
+  });
+
+test("a story sent back or discarded is given no branch or worktree of before", async () => {
+  for (const leave of ["toBacklog", "discard"] as const) {
+    const api = fakeApi([
+      row("story", "a", {
+        ...{ agentStatus: null, engineSessionId: null, status: "in-review" },
+        branch: "blame/story-US-001-story",
+        workspaceMode: "local-container",
+        worktree: "/worktrees/story-US-001-story",
+      }),
+    ]);
+    const fake = fakeHost();
+    const asked: Array<Record<string, unknown>> = [];
+    const create = fake.host.desktop.createStoryWorktree!;
+    fake.host.desktop.createStoryWorktree = async (input) => {
+      asked.push({ ...input });
+      return create(input);
+    };
+    const { service: stories, close } = await service(fake.host);
+    try {
+      await sync(stories, [{ id: "a", path: "/a" }]);
+      if (leave === "discard")
+        await stories.discard("story", "No longer needed");
+      else await stories.toBacklog("story");
+      await stories.enqueue("story");
+      await settle(() => fake.calls.some(({ method }) => method === "send"));
+      assert.deepEqual(fake.order, [
+        "remove /worktrees/story-US-001-story",
+        "create story",
+      ]);
+      assert.deepEqual(
+        asked.map(({ branch, worktree }) => [branch, worktree]),
+        [[null, null]],
+      );
+    } finally {
+      await close();
+      api.restore();
+    }
+  }
+});

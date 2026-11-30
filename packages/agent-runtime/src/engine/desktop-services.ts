@@ -187,7 +187,7 @@ export type DesktopServices = {
 };
 
 export type CreateStoryWorktreeInput = {
-  /** The branch the story recorded on an earlier run, if any. */
+  /** The branch the story recorded on an earlier run or try, if any. */
   branch?: string | null;
   /** Run in the project folder instead of a new worktree. */
   direct?: boolean;
@@ -198,6 +198,8 @@ export type CreateStoryWorktreeInput = {
   /** The branch the story starts from and merges into; else the project folder's. */
   targetBranch?: string | null;
   title: string;
+  /** The worktree recorded with that branch: both are kept, whatever the title. */
+  worktree?: string | null;
 };
 
 export type StoryWorktree = {
