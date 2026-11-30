@@ -189,8 +189,9 @@ async function takeBranch(
         throw error;
       // All of it is here already, under what was added.
       if (await isAncestor(root, theirs, mine)) return;
+      // Fetched, though not to the branch: no need to ask for it again.
       throw new Error(
-        `${branch} has commits on this computer that its agent does not have, and the agent has made others. To keep yours, rename the branch here (git branch -m ${branch} my-${branch.split("/").at(-1)}), try again, then add them to the result.`,
+        `${branch} has commits on this computer that its agent does not have, and the agent has made others. To keep them all, run this in the project folder, then try again: git switch ${branch} && git merge ${theirs} && git switch -`,
         { cause: error },
       );
     }
@@ -204,13 +205,16 @@ const leftAt = (branch: string) => `branch.${branch}.blameleft`;
 
 /** Whether nothing was added to a story's branch here since Blame left it. */
 async function asBlameLeftIt(root: string, branch: string) {
+  const said = (args: string[]) => localGit(root, args).catch(() => "");
   const [tip, left] = await Promise.all([
     tipOf(root, branch),
-    localGit(root, ["config", "--local", "--get", leftAt(branch)]).catch(
-      () => "",
-    ),
+    said(["config", "--local", "--get", leftAt(branch)]),
   ]);
-  return tip === left;
+  if (left || !tip) return tip === left;
+  // Brought by a Blame of before, which noted nothing: by its own fetch, if
+  // that is what moved the branch last.
+  const log = ["reflog", "-1", "--format=%gs", `refs/heads/${branch}`, "--"];
+  return (await said(log)).startsWith("fetch --quiet --no-tags ");
 }
 
 /** Not noted, what is there counts as added by the person. */

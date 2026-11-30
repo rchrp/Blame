@@ -245,13 +245,27 @@ test("a story's branch brought again keeps what the person added to it here", as
   );
   assert.match(error.message, /has commits on this computer that its agent/);
   assert.equal(git(project, "rev-parse", branch), before);
-  // What it says to do works, and keeps the person's commits.
-  const command = /\(git (branch -m \S+ \S+)\)/.exec(error.message);
-  git(project, ...(command?.[1] ?? "").split(" "));
-  await open();
-  assert.ok(has("agent two"));
-  assert.equal(has("my fix"), false);
-  assert.equal(git(project, "rev-parse", "my-story-1-x"), before);
+  // What it says to do works, from the branch the folder is on, and keeps
+  // them all. That merge is the person's: it is brought as it is, then kept
+  // by the next ones.
+  const command = /then try again: (git .+)$/.exec(error.message)?.[1];
+  assert.ok(command, error.message);
+  execFileSync("sh", ["-c", command], {
+    cwd: project,
+    stdio: "ignore",
+    env: { ...process.env, GIT_MERGE_AUTOEDIT: "no" },
+  });
+  assert.equal(git(project, "branch", "--show-current"), "main");
+  const brought: string[] = [];
+  for (let i = 0; i < 2; i += 1) {
+    await open(async (worktree) => {
+      brought.push(git(worktree, "log", "--format=%s"));
+      return { url: "x" };
+    });
+    assert.ok(has("my fix") && has("agent two"));
+  }
+  for (const log of brought) assert.match(log, /my fix[^]*|agent two/);
+  git(agent, "pull", "-q", "--no-rebase", "--no-edit", project, branch);
 
   // Once the agent has the person's commit, it is all brought again.
   await add("another fix");
@@ -278,6 +292,30 @@ test("a story's branch with nothing added here is brought as its agent left it, 
   git(agent, "reset", "-q", "--hard", "main");
   await open();
   assert.equal(has("agent again"), false);
+});
+
+test("a story's branch that a Blame of before brought is its agent's, until the person adds to it", async (t) => {
+  const { agent, project, branch, commit, open, add, has } =
+    await storyToBring(t);
+  const forget = () =>
+    git(project, "config", "--unset", `branch.${branch}.blameleft`);
+  await open();
+  forget();
+  git(agent, "commit", "-q", "--amend", "-m", "agent one, amended");
+  await open();
+  assert.ok(has("agent one, amended") && !has("agent one"));
+  forget();
+  await add("my fix");
+  git(agent, "commit", "-q", "--amend", "-m", "agent one, again");
+  await assert.rejects(open(), /has commits on this computer/);
+  assert.ok(has("my fix"));
+  // One of that name that Blame never brought.
+  git(project, "branch", "-q", "-D", branch);
+  git(project, "branch", branch, "main");
+  await commit(project, "main moves");
+  await add("mine from the start");
+  await assert.rejects(open(), /has commits on this computer/);
+  assert.ok(has("mine from the start"));
 });
 
 test("what Blame's own merge made of a story's branch here is not the person's, and theirs never becomes Blame's", async (t) => {
