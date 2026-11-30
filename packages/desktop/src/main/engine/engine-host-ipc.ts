@@ -506,8 +506,9 @@ export function registerEngineIpcHandlers(
         for (const subscription of engine.router.forget(viewer.id))
           void engine.call("unfollow", { subscription }).catch(() => undefined);
         const signOut = engine.router.signOutLeft();
-        if (signOut)
-          void engine.call("connect", signOut).catch(() => undefined);
+        if (!signOut) return;
+        void engine.call("connect", signOut).catch(() => undefined);
+        stories?.windowsConnected();
       });
     }
   }

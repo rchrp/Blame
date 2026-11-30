@@ -184,7 +184,9 @@ async function onServer() {
   const fake = fakeHost();
   const asked: string[] = [];
   const answers = {
-    project: async () => true,
+    project: async (): Promise<{ targetBranch: string | null } | null> => ({
+      targetBranch: "main",
+    }),
     identity: async () => ({ available: true, configured: true }),
   };
   Object.assign(fake.host.desktop, {
@@ -271,7 +273,7 @@ test("a server's story waits while its project cannot be sent there, and starts 
         );
 
     // Then tried again by itself, as any start that failed.
-    answers.project = async () => true;
+    answers.project = async () => ({ targetBranch: "main" });
     await settle(() => later.length > 0, "the next try to be planned");
     const next = later.at(-1)!;
     Date.now = () => realNow() + next.ms;
@@ -288,13 +290,13 @@ test("a server's story waits while its project cannot be sent there, and starts 
 
 test("a server's story with no copy of its project, and no app to send it, waits for its project", async () => {
   const server = await onServer();
-  server.answers.project = async () => false;
+  server.answers.project = async () => null;
   try {
     await server.start();
     assert.deepEqual(await server.waits(1), [{ kind: "no-project" }]);
     // Never asked of a folder that is not there.
     assert.deepEqual(server.asked, ["project /srv/a"]);
-    server.answers.project = async () => true;
+    server.answers.project = async () => ({ targetBranch: "main" });
     server.stories.retry("story");
     await server.started();
   } finally {
@@ -322,21 +324,38 @@ test("a server's story whose project was sent still waits for Git's name, whose 
   }
 });
 
-for (const targetBranch of ["release", null])
-  test(`a server is sent ${targetBranch ? "the branch its story starts from" : "no more than the project for a story with no branch of its own"}`, async () => {
+// The copy there is on no branch: where the story starts is what its own sync
+// says, whatever other stories' do before its worktree is made.
+for (const [what, targetBranch, sent] of [
+  ["its own branch", "release", "release"],
+  ["the project folder's, which it keeps", null, "develop"],
+] as const)
+  test(`a server's story starts from the branch that was sent: ${what}`, async () => {
     const server = await onServer();
     Object.assign(server.api.stories.get("story")!, { targetBranch });
-    const inputs: unknown[] = [];
+    const synced: unknown[] = [];
+    const made: unknown[] = [];
     Object.assign(server.fake.host.desktop, {
       syncProject: async (input: unknown) => {
-        inputs.push(input);
-        return true;
+        synced.push(input);
+        return { targetBranch: sent };
+      },
+      createStoryWorktree: async (input: { targetBranch?: string | null }) => {
+        made.push(input.targetBranch);
+        return {
+          branch: "blame/story-1-x",
+          targetBranch: input.targetBranch ?? null,
+          workspaceMode: "local-container" as const,
+          worktree: "/srv/worktrees/story-1-x",
+        };
       },
     });
     try {
       await server.start();
       await server.started();
-      assert.deepEqual(inputs, [{ root: "/srv/a", targetBranch }]);
+      assert.deepEqual(synced, [{ root: "/srv/a", targetBranch }]);
+      assert.deepEqual(made, [sent]);
+      assert.equal(server.api.stories.get("story")!.targetBranch, sent);
     } finally {
       await server.close();
     }
@@ -391,7 +410,7 @@ test("nothing of a story that cannot start is prepared, whatever was read ahead"
   let asked = 0;
   fake.host.desktop.syncProject = async () => {
     asked += 1;
-    return true;
+    return { targetBranch: "main" };
   };
   fake.host.desktop.gitIdentity = async () => {
     asked += 1;

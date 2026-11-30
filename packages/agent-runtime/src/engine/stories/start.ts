@@ -154,18 +154,18 @@ export async function startStory(
       },
     };
   context.step(story.id, "workspace");
-  // The person's server gets the project first, never before the story may
-  // start. A sync that fails fails the start, tried again as any other,
-  // rather than start from what the server had.
-  if (
-    onServer &&
-    !inSandbox &&
-    !(await required(desktop.syncProject)({
+  // The person's server gets the branch the story starts from first, never
+  // before it may start, and says which it is. A sync that fails fails the
+  // start, tried again as any other, rather than start from what it had.
+  let targetBranch = story.targetBranch;
+  if (onServer && !inSandbox) {
+    const sent = await required(desktop.syncProject)({
       root: projectPath,
       targetBranch: story.targetBranch ?? null,
-    }))
-  )
-    return { wait: { kind: "no-project" } };
+    });
+    if (!sent) return { wait: { kind: "no-project" } };
+    targetBranch = sent.targetBranch;
+  }
   // Git won't commit the story's work without a name and an email, which the
   // project sent to a server brings.
   const identity = await desktop
@@ -182,7 +182,7 @@ export async function startStory(
     runtimeProfile,
     storyId: story.id,
     storyReference: storyDisplayId(story),
-    targetBranch: story.targetBranch,
+    targetBranch,
     // It only names the first try's branch and worktree.
     title: story.title,
     worktree: story.worktree,

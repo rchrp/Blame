@@ -119,16 +119,16 @@ export type DesktopServices = {
     runtimeProfile: "local-container" | "vercel-compose";
     workspaceMode: "local-container" | "cloud-mirror" | "direct";
   }): Promise<{ ok: boolean }>;
-  // On the person's server, before a story starts: its project, and the
-  // branch it starts from, sent to the server's copy by an app that has it
-  // open. With none, the copy serves as it is: false when there is none to
-  // start from yet. It throws why a sync failed, until one succeeds: the
-  // copy may be older than the project.
+  // On the person's server, before a story starts: the branch it starts from
+  // (its own, else the project folder's), sent to the server's copy by an
+  // app that has the project open, and given back. With no such app, the
+  // copy serves as it is; null with none to start from yet. It throws why
+  // the branch may be older there, until a sync of it succeeds.
   syncProject?(input: {
     root: string;
-    /** The story's own, else the project folder's. */
+    /** The story's own. */
     targetBranch?: string | null;
-  }): Promise<boolean>;
+  }): Promise<{ targetBranch: string | null } | null>;
   // Whether Git has a name and an email to commit with here.
   gitIdentity?(input: {
     root: string;
