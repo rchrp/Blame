@@ -158,6 +158,22 @@ export function previewState(input: PreviewStateInput): PreviewState {
   })
 }
 
+/**
+ * The page's address: what its machine says, and until it did, the one the
+ * story last had. Out of reach, that one leads nowhere: it was never shown
+ * here, unlike a page its machine told before its link was lost.
+ */
+export function previewPageUrl<Url>(input: {
+  /** Its machine said what runs at least once. */
+  answered: boolean
+  current: Url
+  last: Url
+  link: PreviewLink
+}): Url | undefined {
+  if (input.answered) return input.current
+  return input.link === "connected" ? input.last : undefined
+}
+
 /** Whether the preview runs, with a page or without one. */
 export function previewRuns(
   runtime:

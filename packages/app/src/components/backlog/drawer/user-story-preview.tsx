@@ -45,6 +45,7 @@ import { PreviewInitializationState } from "@/components/backlog/drawer/preview-
 import { previewFailureReport } from "@/components/backlog/lifecycle/preview-failure"
 import { previewServices } from "@/components/backlog/lifecycle/preview-setup"
 import {
+  previewPageUrl,
   previewState as storyPreviewState,
   type PreviewStage,
   type PreviewState as StoryPreviewState,
@@ -480,11 +481,12 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
     setReloadKey,
   })
   useReloadAfterRecovery(runtimeLifecycle?.status, setReloadKey)
-  // Until its machine says what runs, the page the story last had.
-  const previewUrl =
-    previewRunner.answered || managedPreview
-      ? previewRunner.runtime?.previewUrl
-      : (recoveredPreviewUrl ?? configuredPreviewUrl)
+  const previewUrl = previewPageUrl({
+    answered: previewRunner.answered || managedPreview,
+    current: previewRunner.runtime?.previewUrl,
+    last: recoveredPreviewUrl ?? configuredPreviewUrl ?? undefined,
+    link: previewRunner.link,
+  })
   const baseSource = previewUrl ? previewSource(previewUrl) : undefined
   const nativePreviewSessionKey = nativePreviewKeyFor(
     previewIdentity,

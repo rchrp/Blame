@@ -17,6 +17,7 @@ import {
 import {
   previewErrorPlace,
   previewLink,
+  previewPageUrl,
   previewRuns,
   previewState,
   previewUnknown,
@@ -374,6 +375,25 @@ test("a machine that is away says so, and a page already there stays", () => {
     shown("cloud", { link: "away" }).title,
     "Blame can't reach the cloud"
   )
+})
+
+test("a page from another day is not there while its machine is out of reach", () => {
+  const page = (
+    link: "connected" | "connecting" | "away" | "asleep",
+    answered = false,
+    current?: string
+  ) =>
+    previewPageUrl({ answered, current, last: "http://127.0.0.1:41000", link })
+  assert.equal(page("connected"), "http://127.0.0.1:41000")
+  for (const link of ["connecting", "away", "asleep"] as const) {
+    assert.equal(page(link), undefined, link)
+    // Told before its link was lost: it stays.
+    assert.equal(
+      page(link, true, "http://127.0.0.1:42000"),
+      "http://127.0.0.1:42000"
+    )
+  }
+  assert.equal(page("connected", true), undefined, "nothing runs")
 })
 
 test("the link to each machine comes from what its mode knows", () => {

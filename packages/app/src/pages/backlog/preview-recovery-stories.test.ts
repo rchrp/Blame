@@ -5,6 +5,7 @@ import type { UserStory } from "../../components/backlog/data/backlog-data.ts"
 import {
   previewRecoveryStateKey,
   previewRecoveryStories,
+  usesBlameRuntime,
 } from "./preview-recovery-stories.ts"
 
 function story(fields: Partial<UserStory>) {
@@ -61,4 +62,17 @@ test("recovery keeps up the previews of this computer and of the person's server
     previewRecoveryStories(stories, hidden).map(({ id }) => id)
   assert.deepEqual(recovered(false), ["local", "server", "working"])
   assert.deepEqual(recovered(true), ["working"])
+})
+
+test("only this computer's containers need its Blame Runtime", () => {
+  const uses = (
+    workspaceMode: UserStory["workspaceMode"],
+    runnerId?: string | null
+  ) => usesBlameRuntime({ runnerId, workspaceMode })
+  assert.equal(uses("local-container"), true)
+  assert.equal(uses("local-container", null), true)
+  // It would never be prepared without one, or would start one for nothing.
+  assert.equal(uses("local-container", "server:abcdefghijkl"), false)
+  assert.equal(uses("cloud-mirror"), false)
+  assert.equal(uses("direct"), false)
 })

@@ -17,6 +17,7 @@ import { readableError } from "@/lib/readable-error"
 import { readStoryPreviewAutoStart } from "@/lib/story-preview-auto-start"
 import { storyPreviewStartsAutomatically } from "@/lib/story-preview-auto-start-decision"
 import { chosenRunConfiguration, keptStoryTitles } from "./kept-story-titles"
+import { usesBlameRuntime } from "./preview-recovery-stories"
 import { syncPreviewEnvironment } from "./preview-environment-sync"
 import { preparedRunConfiguration } from "./queued-story-title"
 
@@ -76,7 +77,7 @@ export function useStoryPreviewPreparation(
   const project = useProjects().activeProject
   // The model of the setup agents, as for a merge.
   const selection = useModelSelection({ role: "alternative" })
-  // Local Container worktrees live in the Blame Runtime.
+  // Local Container worktrees of this computer live in the Blame Runtime.
   const { phase: runtimePhase, start: startRuntime } = useBlameRuntime()
   const runtimeStopped = runtimePhase === "stopped"
   const runtimeReady =
@@ -106,7 +107,7 @@ export function useStoryPreviewPreparation(
       const key = worktreeKey(story)
       const start = startingStories.get(story.id)
       if (preparing.has(key) || (!start && !interrupted.has(key))) continue
-      if (story.workspaceMode === "local-container" && !runtimeReady) {
+      if (usesBlameRuntime(story) && !runtimeReady) {
         // It starts for this preparation, which runs once it is ready.
         if (runtimeStopped) void startRuntime()
         continue

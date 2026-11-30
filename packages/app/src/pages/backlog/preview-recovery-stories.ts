@@ -18,6 +18,17 @@ function inCloudSandbox({ runMode, workspaceMode }: UserStory) {
   return workspaceMode === "cloud-mirror" || runMode === "vercel-compose"
 }
 
+/**
+ * Whether the preview's containers run in this computer's Blame Runtime: a
+ * server has its own Docker.
+ */
+export function usesBlameRuntime({
+  runnerId,
+  workspaceMode,
+}: Pick<UserStory, "runnerId" | "workspaceMode">) {
+  return workspaceMode === "local-container" && !runnerId
+}
+
 // Recovery restarts a story's preview that went down. While the window is
 // hidden only the agents at work use previews: only theirs are kept up,
 // the others recover once the window shows again.
