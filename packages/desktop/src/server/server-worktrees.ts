@@ -1,6 +1,10 @@
 // The worktrees of a server's stories, readable by others as in the app's
-// runtime VM: a preview's containers run some steps as root without any
-// capability, which reads only what others may read.
+// runtime VM. With regular Docker, a service whose manifest names its own
+// user is neither the worktree's owner nor root: it reads only what others
+// may read. Project code needs nothing of this: it runs as the container
+// user that owns the worktree, the containers' root with rootless Docker
+// (see local-preview-container-user.ts). Reading is all it opens: it never
+// lets a container write.
 
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
