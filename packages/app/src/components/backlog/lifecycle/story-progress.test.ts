@@ -179,6 +179,29 @@ test("a wait stays until a try gets past its checks", () => {
   )
 })
 
+test("a missing Git name and email never comes and goes with each try", () => {
+  const wait: StoryWaitReason = { kind: "git-identity" }
+  for (const place of ["direct", "local", "server"] as const) {
+    const queues = [
+      { starting: false, wait },
+      { starting: true, step: "machine", wait },
+      // On a server, for as long as the project takes to be sent.
+      { starting: true, step: "workspace", wait },
+    ] as const
+    for (const queue of queues) {
+      const shown = progress(place, { queue })
+      assert.equal(shown.stage, "waiting", `${place} ${JSON.stringify(queue)}`)
+      assert.equal(shown.text, "Git needs your name and email")
+      assert.equal(shown.attention, true)
+    }
+    // Given since: its start goes on.
+    assert.equal(
+      progress(place, { queue: { starting: true, step: "agent", wait } }).stage,
+      "starting"
+    )
+  }
+})
+
 test("every known wait is told, and says when it is the person's turn", () => {
   const waits: Array<[StoryWaitReason, string, boolean]> = [
     [

@@ -114,7 +114,7 @@ function queuedProgress(input: StoryProgressInput): StoryProgress {
   const error = startError(input)
   // Each try checks again what the story waits for: the wait stays until a
   // try gets past it, rather than come and go with each one.
-  if (wait && waits(wait) && !pastChecks(queue)) {
+  if (wait && waits(wait) && !pastCheck(wait, queue)) {
     return {
       ...plain("waiting", input),
       attention: needsThePerson(wait),
@@ -269,8 +269,16 @@ function waits(wait: StoryWaitReason) {
   return wait.kind !== "error" && wait.kind !== "cloud-sandbox"
 }
 
-function pastChecks(queue: StoryQueueEntry | undefined) {
-  return queue?.step === "workspace" || queue?.step === "agent"
+// Who commits is asked of Git in the project, which is there only once it
+// was sent: that step comes before this check, the others after theirs.
+function pastCheck(
+  { kind }: StoryWaitReason,
+  queue: StoryQueueEntry | undefined
+) {
+  return (
+    queue?.step === "agent" ||
+    (queue?.step === "workspace" && kind !== "git-identity")
+  )
 }
 
 // Blame itself is at work on what these wait for.
