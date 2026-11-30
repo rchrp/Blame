@@ -260,7 +260,7 @@ async function copyServer(
       const tree = git(copy, "hash-object", "-w", "-t", "tree", "/dev/null");
       const commit = git(copy, "commit-tree", tree, "-m", "one");
       for (const branch of ["main", ...branches])
-        git(copy, "update-ref", `refs/heads/${branch}`, commit);
+        git(copy, "update-ref", "-m", "push", `refs/heads/${branch}`, commit);
       await mirrors.checkout({ projectId: "p1", branch: "main" });
     },
   };
@@ -434,6 +434,13 @@ test("a project no app has open starts from the server's copy, once there is one
     await server.made("release");
     assert.equal(await server.sync(), "main", "its copy as it is");
     assert.equal(await server.sync("release"), "release");
+    // Not commits that an agent left there, which nobody saw.
+    const tree = git(server.copy, "rev-parse", "release^{tree}");
+    const agent = git(server.copy, "commit-tree", tree, "-m", "agent");
+    git(server.copy, "update-ref", "refs/heads/release", agent);
+    await assert.rejects(server.sync("release"), /commits on release on the/);
+    assert.equal(await server.sync("main"), "main");
+    asked.splice(4);
     assert.deepEqual(
       asked.map((each) => JSON.stringify(each)),
       [null, null, null, "release"].map((targetBranch) =>

@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { promisify } from "node:util";
 import type {
   EngineHostInput,
@@ -20,6 +20,7 @@ import {
   sshCommand,
   type SshTarget,
 } from "../../server/server-dial.ts";
+import { quoted } from "../../server/project-copy-guard.ts";
 import { hostGitCommand } from "../host-git.ts";
 
 const execFileAsync = promisify(execFile);
@@ -170,17 +171,25 @@ async function takeBranch(
   env?: NodeJS.ProcessEnv,
 ) {
   const ref = `refs/heads/${branch}`;
-  const fetch = (force = "") =>
-    localGit(
-      root,
-      ["fetch", "--quiet", "--no-tags", source, `${force}${ref}:${ref}`],
-      env,
+  const fetch = (to: string) =>
+    localGit(root, ["fetch", "--quiet", "--no-tags", source, to], env);
+  // Git brings nothing to it there, nor can it be worked on here.
+  const at = await checkedOutAt(root, branch);
+  if (at && basename(at).startsWith(flowFolder))
+    throw new Error(
+      `${branch} is still checked out by an Approve & Merge or Open PR that was cut short. If none runs on this computer, run this in the project folder, then try again: git worktree remove --force ${quoted(at)}`,
     );
-  if (await asBlameLeftIt(root, branch)) await fetch("+");
+  if (at)
+    throw new Error(
+      `${branch} is checked out on this computer, in ${at}. Switch that folder to another branch, then try again.`,
+    );
+  if (await asBlameLeftIt(root, branch)) await fetch(`+${ref}:${ref}`);
   else
     try {
-      await fetch();
+      await fetch(`${ref}:${ref}`);
     } catch (error) {
+      // Only what the agent made: nothing here moves.
+      await fetch(ref).catch(() => undefined);
       const [theirs] = (
         await localGit(root, ["ls-remote", source, ref], env).catch(() => "")
       ).split("\t");
@@ -189,9 +198,11 @@ async function takeBranch(
         throw error;
       // All of it is here already, under what was added.
       if (await isAncestor(root, theirs, mine)) return;
-      // Fetched, though not to the branch: no need to ask for it again.
+      const on = await localGit(root, ["branch", "--show-current"]);
+      const back =
+        on || `--detach ${await localGit(root, ["rev-parse", "HEAD"])}`;
       throw new Error(
-        `${branch} has commits on this computer that its agent does not have, and the agent has made others. To keep them all, run this in the project folder, then try again: git switch ${branch} && git merge ${theirs} && git switch -`,
+        `${branch} has commits on this computer that its agent does not have, and the agent has made others. To keep them all, run this in the project folder (if Git reports a conflict, resolve and commit it, then run what is left), then try again: git switch ${branch} && git merge ${theirs} && git switch ${back}`,
         { cause: error },
       );
     }
@@ -213,8 +224,18 @@ async function asBlameLeftIt(root: string, branch: string) {
   if (left || !tip) return tip === left;
   // Brought by a Blame of before, which noted nothing: by its own fetch, if
   // that is what moved the branch last.
-  const log = ["reflog", "-1", "--format=%gs", `refs/heads/${branch}`, "--"];
-  return (await said(log)).startsWith("fetch --quiet --no-tags ");
+  const ref = `refs/heads/${branch}`;
+  const last = await said(["reflog", "-1", "--format=%H %gs", ref, "--"]);
+  return last.startsWith(`${tip} fetch --quiet --no-tags `);
+}
+
+/** Where a branch is checked out on this computer, if it is. */
+async function checkedOutAt(root: string, branch: string) {
+  const worktrees = await localGit(root, ["worktree", "list", "--porcelain"]);
+  for (const each of worktrees.split("\n\n"))
+    if (each.split("\n").includes(`branch refs/heads/${branch}`))
+      return /^worktree (.+)$/m.exec(each)?.[1];
+  return undefined;
 }
 
 /** Not noted, what is there counts as added by the person. */
@@ -235,15 +256,15 @@ function tipOf(root: string, branch: string) {
   ]).catch(() => "");
 }
 
+const flowFolder = "blame-server-story-";
+
 /** Runs a git flow of this computer in a worktree of the branch, then removes it. */
 async function inLocalWorktree<Result>(
   root: string,
   branch: string,
   run: (worktree: string) => Promise<Result>,
 ) {
-  const worktree = await mkdtemp(
-    join(await realpath(tmpdir()), "blame-server-story-"),
-  );
+  const worktree = await mkdtemp(join(await realpath(tmpdir()), flowFolder));
   await localGit(root, ["worktree", "add", "--quiet", worktree, branch]);
   // What it adds (a merge of the target) is Blame's own.
   const asLeft = await asBlameLeftIt(root, branch);

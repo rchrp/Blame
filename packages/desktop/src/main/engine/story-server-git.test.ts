@@ -5,6 +5,7 @@ import {
   mkdir,
   mkdtemp,
   readFile,
+  realpath,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -157,6 +158,18 @@ test("a server's story leaves with its work, and joins the project here", async 
   }
 });
 
+/** What a message says to run. */
+const whatToRun = (error: Error) =>
+  /then try again: (git .+)$/.exec(error.message)?.[1];
+const run = (cwd: string, command: string | undefined) => {
+  assert.ok(command, "The message says what to run");
+  execFileSync("sh", ["-c", command], {
+    cwd,
+    stdio: "ignore",
+    env: { ...process.env, GIT_MERGE_AUTOEDIT: "no" },
+  });
+};
+
 /**
  * A story in a server's copy of a project, and its pull request opened from
  * here. `flow` is what Blame's own steps do in the branch's worktree here.
@@ -248,7 +261,7 @@ test("a story's branch brought again keeps what the person added to it here", as
   // What it says to do works, from the branch the folder is on, and keeps
   // them all. That merge is the person's: it is brought as it is, then kept
   // by the next ones.
-  const command = /then try again: (git .+)$/.exec(error.message)?.[1];
+  const command = whatToRun(error);
   assert.ok(command, error.message);
   execFileSync("sh", ["-c", command], {
     cwd: project,
@@ -294,6 +307,89 @@ test("a story's branch with nothing added here is brought as its agent left it, 
   assert.equal(has("agent again"), false);
 });
 
+const refused = (open: () => Promise<unknown>) =>
+  open().then(
+    () => assert.fail("It was brought"),
+    (reason: Error) => reason,
+  );
+
+test("from where the folder is, what to run keeps both sides of a story's branch", async (t) => {
+  for (const where of [
+    "main",
+    "the story's branch",
+    "a commit",
+    "a conflict",
+  ]) {
+    const { agent, project, branch, commit, open, add, has } =
+      await storyToBring(t);
+    await open();
+    await add("my fix");
+    await commit(agent, "agent two");
+    if (where === "a conflict") {
+      await writeFile(join(project, "x"), "");
+      git(project, "switch", "-q", branch);
+      await writeFile(join(project, "both.js"), "mine\n");
+      git(project, "add", "-A");
+      git(project, "commit", "-qm", "mine");
+      git(project, "switch", "-q", "main");
+      await writeFile(join(agent, "both.js"), "agent's\n");
+      await commit(agent, "agent three");
+    }
+    // Where the person is after they added to it: Git brings nothing then.
+    if (where === "the story's branch") {
+      git(project, "switch", "-q", branch);
+      const error = await refused(open);
+      assert.match(
+        error.message,
+        /is checked out on this computer, in .*project\. Switch that folder to another branch, then try again\.$/,
+      );
+      git(project, "switch", "-q", "main");
+    }
+    if (where === "a commit") git(project, "switch", "-q", "--detach");
+    const before = git(project, "rev-parse", "HEAD");
+    const on = git(project, "branch", "--show-current");
+    const command = whatToRun(await refused(open));
+    if (where === "a conflict") {
+      assert.throws(() => run(project, command));
+      await writeFile(join(project, "both.js"), "both\n");
+      git(project, "add", "-A");
+      git(project, "commit", "-qm", "joined");
+      // What is left of it.
+      run(project, command?.split(" && ").at(-1));
+    } else run(project, command);
+    assert.equal(git(project, "rev-parse", "HEAD"), before, where);
+    assert.equal(git(project, "branch", "--show-current"), on, where);
+    await open();
+    assert.ok(has("my fix") && has("agent two"), where);
+  }
+});
+
+test("a flow that was cut short is said, with how to clear what it left", async (t) => {
+  for (const gone of [false, true]) {
+    const { agent, project, branch, commit, open, has } = await storyToBring(t);
+    await open();
+    // Blame stopped in its own worktree of the branch.
+    const left = join(
+      await realpath(tmpdir()),
+      `blame-server-story-${gone}-it's`,
+    );
+    t.after(() => rm(left, { recursive: true, force: true }));
+    await rm(left, { recursive: true, force: true });
+    git(project, "worktree", "add", "-q", left, branch);
+    if (gone) await rm(left, { recursive: true });
+    await commit(agent, "agent two");
+    const error = await refused(open);
+    assert.match(
+      error.message,
+      /Approve & Merge or Open PR that was cut short/,
+    );
+    assert.match(error.message, /If none runs on this computer/);
+    run(project, whatToRun(error));
+    await open();
+    assert.ok(has("agent two"), `gone: ${gone}`);
+  }
+});
+
 test("a story's branch that a Blame of before brought is its agent's, until the person adds to it", async (t) => {
   const { agent, project, branch, commit, open, add, has } =
     await storyToBring(t);
@@ -309,6 +405,23 @@ test("a story's branch that a Blame of before brought is its agent's, until the 
   git(agent, "commit", "-q", "--amend", "-m", "agent one, again");
   await assert.rejects(open(), /has commits on this computer/);
   assert.ok(has("my fix"));
+  // Moved since by a tool that says nothing of it in the log.
+  git(project, "branch", "-q", "-D", branch);
+  await open();
+  forget();
+  const mine = git(
+    project,
+    "commit-tree",
+    `${branch}^{tree}`,
+    "-p",
+    branch,
+    "-m",
+    "mine, said nowhere",
+  );
+  await writeFile(join(project, ".git", "refs", "heads", branch), `${mine}\n`);
+  git(agent, "commit", "-q", "--amend", "-m", "agent one, once more");
+  await assert.rejects(open(), /has commits on this computer/);
+  assert.ok(has("mine, said nowhere"));
   // One of that name that Blame never brought.
   git(project, "branch", "-q", "-D", branch);
   git(project, "branch", branch, "main");

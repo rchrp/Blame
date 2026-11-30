@@ -212,6 +212,16 @@ test("what a killed Git left in a copy is removed once it is old, and says what 
   await prepare();
   assert.equal(existsSync(locks[4]!), true);
   await rm(locks[4]!);
+  // HEAD's is only Blame's own, which takes a minute at most.
+  for (const [minutes, stays] of [
+    [1, true],
+    [3, false],
+  ] as const) {
+    await writeFile(inGit("HEAD.lock"), "");
+    await age(inGit("HEAD.lock"), minutes);
+    await prepare().catch(() => undefined);
+    assert.equal(existsSync(inGit("HEAD.lock")), stays, `${minutes} minutes`);
+  }
 
   for (const damaged of ["", "\0\0\0\0"]) {
     await writeFile(inGit("HEAD"), damaged);
@@ -284,6 +294,121 @@ test("what a killed Git left in a copy is removed once it is old, and says what 
   }
 });
 
+test("one log alone does not say where an agent's damaged branch was", async (t) => {
+  const { copy, directory, prepare, made } = await fixture(t);
+  await made();
+  const worktree = join(directory, "story");
+  const branch = "blame/story-1-x";
+  git(copy, "worktree", "add", "-q", "-b", branch, worktree);
+  git(worktree, ...me, "commit", "-q", "--allow-empty", "-m", "agent");
+  git(worktree, "switch", "-q", "--detach");
+  await writeFile(join(copy, ".git", "refs", "heads", branch), "");
+  await assert.rejects(prepare(), (error: Error) => {
+    assert.doesNotMatch(error.message, /\b(rm|echo)\b/);
+    assert.match(error.message, /Delete nothing/);
+    return true;
+  });
+});
+
+test("the copy's own check of each push works wherever the copy is", async (t) => {
+  const { directory, project } = await fixture(t);
+  for (const name of ["a [b] c", "what? *", "back\\slash", "it's"]) {
+    const mirrors = projectMirrors(join(directory, name));
+    const copy = mirrors.pathOf("p");
+    for (let i = 0; i < 2; i += 1) {
+      await mirrors.prepare({ projectId: "p" });
+      git(copy, "config", "core.hooksPath", ".husky/_");
+    }
+    git(project, "push", "-q", copy, "main");
+    const worktree = join(directory, `${name} worktree`);
+    git(
+      copy,
+      "worktree",
+      "add",
+      "-q",
+      "-b",
+      "blame/story-1-x",
+      worktree,
+      "main",
+    );
+    git(worktree, ...me, "commit", "-q", "--allow-empty", "-m", "agent");
+    git(worktree, "switch", "-q", "--detach");
+    assert.throws(
+      () => git(project, "push", "-q", "--force", copy, "main:blame/story-1-x"),
+      /This push would remove commits made on this server/,
+      name,
+    );
+    assert.equal(git(worktree, "config", "core.hooksPath"), ".husky/_");
+  }
+});
+
+// Git looks at the worktrees, then runs it, then moves the branch.
+test("the check of a push sees a worktree that came on its branch since Git looked", async (t) => {
+  const { copy, directory, commit, project, made } = await fixture(t);
+  await made();
+  git(copy, "branch", "develop", "main");
+  const worktree = join(directory, "story");
+  git(copy, "worktree", "add", "-q", "--detach", worktree, "main");
+  await commit("two");
+  const check = () =>
+    execFileSync(
+      join(copy, ".git", "hooks", "update"),
+      [
+        "refs/heads/main",
+        git(copy, "rev-parse", "main"),
+        git(project, "rev-parse", "main"),
+      ],
+      {
+        cwd: join(copy, ".git"),
+        env: { ...process.env, GIT_DIR: "." },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+  check();
+  git(worktree, "switch", "-q", "main");
+  assert.throws(check, /A worktree on this server is on this branch/);
+  git(worktree, "switch", "-q", "develop");
+  check();
+});
+
+test("with no app, a story does not start from commits an agent left on a branch of the project", async (t) => {
+  const { mirrors, copy, directory, restarted, project, push, made } =
+    await fixture(t);
+  await made();
+  git(project, "branch", "develop");
+  push("develop");
+  const worktree = join(directory, "story");
+  git(copy, "worktree", "add", "-q", "-b", "blame/story-1-x", worktree, "main");
+  const unseen = (own: string | null) => restarted().unseen("p", own);
+  for (const own of [null, "main", "develop", "blame/story-1-x", "gone"])
+    assert.equal(await unseen(own), undefined, String(own));
+
+  git(worktree, "switch", "-q", "develop");
+  git(worktree, ...me, "commit", "-q", "--allow-empty", "-m", "agent");
+  git(worktree, "switch", "-q", "blame/story-1-x");
+  assert.match(
+    (await unseen("develop")) ?? "",
+    /^An agent made commits on develop on the server\. Open Blame/,
+  );
+  // The folder's branch is a story's when it follows none of its own.
+  await mirrors.checkout({ projectId: "p", branch: "develop" });
+  assert.match((await unseen(null)) ?? "", /commits on develop/);
+  assert.equal(await unseen("main"), undefined);
+
+  // An app told of its commit, which the person has: they kept it.
+  const agent = git(copy, "rev-parse", "develop");
+  mirrors.synced("p", "develop", {
+    branches: ["develop"],
+    left: {},
+    seen: { develop: agent },
+  });
+  assert.equal(await unseen("develop"), undefined);
+  // Not those since.
+  git(worktree, "switch", "-q", "develop");
+  git(worktree, ...me, "commit", "-q", "--allow-empty", "-m", "agent again");
+  assert.match((await unseen("develop")) ?? "", /commits on develop/);
+});
+
 test("a copy that was cut short while it was made is made again", async (t) => {
   const { copy, prepare, push } = await fixture(t);
   await mkdir(join(copy, ".git"), { recursive: true });
@@ -331,6 +456,22 @@ test("between syncs, Git keeps agents off the branch the project folder is on", 
   assert.equal(on(), "develop");
   switchTo("main");
   assert.throws(() => switchTo("develop"), /already (used by|checked out)/);
+
+  // The folder is on a story's branch, which the person reviews. Its agent is
+  // off it: it must be able to go back.
+  git(project, "branch", "blame/story-1-x");
+  git(worktree, "switch", "-q", "--detach");
+  const reviewed = mirrors.begin("p", null);
+  await prepare();
+  await mirrors.checkout({ projectId: "p", branch: "blame/story-1-x" });
+  await reviewed();
+  assert.equal(on(), "");
+  switchTo("blame/story-1-x");
+  const back = mirrors.begin("p", null);
+  await prepare();
+  await mirrors.checkout({ projectId: "p", branch: "develop" });
+  await back();
+  assert.equal(on(), "develop");
 
   // An agent went to it during a sync: the copy does not join it there.
   const fourth = mirrors.begin("p", null);

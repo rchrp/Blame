@@ -196,8 +196,10 @@ function serverServices({
           mirrors.failed(projectId, own, why);
           throw new Error(why);
         }
-        const held = mirrors.held(projectId, own);
-        if (held) throw new Error(held);
+        const why =
+          mirrors.held(projectId, own) ??
+          (await mirrors.unseen(projectId, own));
+        if (why) throw new Error(why);
       } finally {
         await ended();
       }

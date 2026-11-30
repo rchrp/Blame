@@ -20,18 +20,27 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
 
 // What Blame writes in a project with no commit: an older server made one in
 // a copy that had received nothing. It is nobody's work.
 const firstCommit = "commit (initial): chore: initialize repository";
 
+/** A story's branch, which its agent works on. */
+export const ofStory = (branch: string) => branch.startsWith("blame/story-");
+
 const updateHook = `#!/bin/sh
 # Written by Blame (project-copy-guard.ts), at each sync. A push replaces only
 # what a push put there: once something else moved a branch (an agent's
-# commit), it only moves forward.
+# commit), it only moves forward. A worktree may have come on it since Git
+# looked.
 case "$1" in refs/heads/*) ;; *) exit 0 ;; esac
 case "$2" in *[!0]*) ;; *) exit 0 ;; esac
+for head in "$GIT_DIR"/worktrees/*/HEAD; do
+  [ -f "$head" ] && [ "$(cat "$head")" = "ref: $1" ] || continue
+  echo "A worktree on this server is on this branch." >&2
+  exit 1
+done
 case "$(git reflog -1 --format='> %gs' "$1" -- 2>/dev/null)" in
   "> push"* | "> ${firstCommit}") exit 0 ;;
   "") case "$1" in refs/heads/blame/story-*) ;; *) exit 0 ;; esac ;;
@@ -54,14 +63,38 @@ export function movedThere(path: string, branch: string) {
   const log = readText(join(path, ".git", "logs", "refs", "heads", branch));
   const entry = log?.trimEnd().split("\n").at(-1);
   // No entry: a story's branch is its agent's.
-  if (!entry) return branch.startsWith("blame/story-");
+  if (!entry) return ofStory(branch);
   // One with nothing said (`git update-ref`) is not a push's.
   const move = entry.split("\t")[1] ?? "";
   return !move.startsWith("push") && move !== firstCommit;
 }
 
-// Git holds these for a moment; Blame's own commands here end within minutes.
-const staleLockMs = 10 * 60_000;
+/**
+ * The folders of the worktrees that rebase or bisect a branch, which Git
+ * counts as being on it: taken from them, what they do could not end.
+ */
+export function busyThere(path: string) {
+  const folders = new Map<string, string>();
+  const worktrees = join(path, ".git", "worktrees");
+  for (const name of readNames(worktrees)) {
+    const said = (file: string) =>
+      readText(join(worktrees, name, file))?.trim();
+    const branch =
+      said("rebase-merge/head-name") ??
+      said("rebase-apply/head-name") ??
+      said("BISECT_START");
+    if (branch)
+      folders.set(
+        branch.replace(/^refs\/heads\//, ""),
+        dirname(said("gitdir") ?? ""),
+      );
+  }
+  return folders;
+}
+
+// Git holds these for a moment; a push, for as long as it may take. HEAD's
+// is only taken by Blame's own commands, which end within a minute.
+const staleLockMs = (name: string) => (name === "HEAD.lock" ? 2 : 10) * 60_000;
 
 /**
  * Removes what a killed Git left in a copy: locks that nothing releases any
@@ -75,7 +108,7 @@ export function clearLeftovers(path: string, emptyHead: string) {
   for (const name of [...readdirSync(folder), ...refFiles(folder)]) {
     if (!name.endsWith(".lock") && name !== "packed-refs.new") continue;
     const lock = statSync(join(folder, name), { throwIfNoEntry: false });
-    if (lock?.isFile() && Date.now() - lock.mtimeMs > staleLockMs)
+    if (lock?.isFile() && Date.now() - lock.mtimeMs > staleLockMs(name))
       rmSync(join(folder, name), { force: true });
   }
 }
@@ -120,11 +153,12 @@ function repair(path: string, branch: string) {
   }
   const commits = new Set(logs.map(lastLogged));
   const [commit] = commits;
-  if (commits.size === 1 && commit)
+  // One log alone may have lost its end. That only matters for an agent's.
+  const agents = ofStory(branch) || movedThere(path, branch);
+  if (commits.size === 1 && commit && (logs.length > 1 || !agents))
     return `put its last commit back with: echo ${commit} > ${quoted(file)}`;
   // Sent again by the next sync, as nobody else's.
-  if (logs.length === 1 && !movedThere(path, branch))
-    return `delete it with: rm ${quoted(file)}`;
+  if (logs.length === 1 && !agents) return `delete it with: rm ${quoted(file)}`;
   return `write its last commit in ${file}. The last lines of these files say which it was: ${logs.join(" and ")}. Delete nothing: an agent's commits may be on that branch.`;
 }
 

@@ -27,8 +27,10 @@ import { promisify } from "node:util";
 import { hostGitCommand } from "../main/host-git.ts";
 import {
   assertBranchesReadable,
+  busyThere,
   clearLeftovers,
   movedThere,
+  ofStory,
   writeUpdateHook,
 } from "./project-copy-guard.ts";
 
@@ -61,6 +63,8 @@ export type Taken = { folder?: string; moved?: true };
 export type ProjectSync = {
   /** The branches the copy has as the project folder does, or ahead of it. */
   branches: string[];
+  /** Their commits in the project folder, which the person has seen. */
+  seen?: Record<string, string>;
   /**
    * Why it may be behind on the others, by branch, and under "" why it does
    * not follow the folder's. An app of before does not say: all was sent.
@@ -81,6 +85,8 @@ type CopyState = {
   held: Record<string, string>;
   /** Those a sync began for. One this server does not run was cut short. */
   begun: Record<string, true>;
+  /** Each branch's commit in the project folder, as an app last told it. */
+  seen: Record<string, string>;
 };
 
 const unfinished =
@@ -134,6 +140,7 @@ export function projectMirrors(dataDirectory: string) {
       follows: kept.follows,
       held: own(kept.held),
       begun: own(kept.begun),
+      seen: own(kept.seen),
     };
   };
   // Whole, or not at all. With no copy yet, there is nothing to say of it.
@@ -175,11 +182,12 @@ export function projectMirrors(dataDirectory: string) {
       await git(path, ["update-ref", "--no-deref", "HEAD", commit]);
     } else await git(path, ["symbolic-ref", "HEAD", noCommit]);
   };
-  // Not where a worktree already is. Its files are as they were: nobody's.
+  // Not where a worktree already is, nor on a story's: its agent could not go
+  // back to it. Its files are as they were: nobody's.
   const joinBranch = async (path: string) => {
     const branch = readState(path).follows;
-    if (!branch || (running.get(path)?.size ?? 0) || (await branchOn(path)))
-      return;
+    if (!branch || ofStory(branch)) return;
+    if ((running.get(path)?.size ?? 0) || (await branchOn(path))) return;
     const ref = `refs/heads/${branch}`;
     const exists = await read(path, ["rev-parse", "--verify", "-q", ref]);
     if (exists && !(await foldersOf(path)).has(branch))
@@ -198,10 +206,10 @@ export function projectMirrors(dataDirectory: string) {
     }
     return heads;
   };
-  /** The worktrees' folders, by the branch each is on. */
+  /** The worktrees' folders, by the branch each is on, or is busy with. */
   const foldersOf = async (path: string) => {
     const { stdout } = await git(path, ["worktree", "list", "--porcelain"]);
-    const folders = new Map<string, string>();
+    const folders = busyThere(path);
     // The copy itself comes first.
     for (const each of stdout.split("\n\n").slice(1)) {
       const branch = /^branch refs\/heads\/(.+)$/m.exec(each)?.[1];
@@ -230,7 +238,8 @@ export function projectMirrors(dataDirectory: string) {
     const hooks = join(folder, "hooks");
     if ((await read(path, ["config", "core.hooksPath"])) === hooks) return;
     const settings = "blame-copy.config";
-    const inCopy = `includeIf.gitdir:${folder}`;
+    // Git takes it for a pattern.
+    const inCopy = `includeIf.gitdir:${folder.replace(/[\\*?[]/g, "\\$&")}`;
     const file = join(folder, settings);
     await git(path, ["config", "-f", file, "core.hooksPath", hooks]);
     await done(path, ["config", "--remove-section", inCopy]);
@@ -369,7 +378,8 @@ export function projectMirrors(dataDirectory: string) {
     synced(projectId: string, own: string | null, sync: ProjectSync) {
       const path = pathOf(projectId);
       change(path, (state) => {
-        const { branches, left, problem } = sync;
+        const { branches, left, problem, seen } = sync;
+        Object.assign(state.seen, seen);
         // An app of before sent all it knows of, or failed.
         const ended = left
           ? [...branches, "", own ?? ""]
@@ -390,6 +400,19 @@ export function projectMirrors(dataDirectory: string) {
       return (
         state.held[key] ?? (cutShort(path, state, key) ? unfinished : undefined)
       );
+    },
+    /**
+     * Why a story does not start from its branch of the project with no app:
+     * it has commits that an agent made, which no app has told of since.
+     */
+    async unseen(projectId: string, own: string | null) {
+      const path = pathOf(projectId);
+      const branch = own ?? (await followed(path));
+      if (!branch || ofStory(branch) || !movedThere(path, branch)) return;
+      const ref = `refs/heads/${branch}`;
+      const there = await read(path, ["rev-parse", "--verify", "-q", ref]);
+      if (there && there !== readState(path).seen[branch])
+        return `An agent made commits on ${branch} on the server. Open Blame with the project to see them, and to keep or drop them.`;
     },
     /**
      * The branch a story starts from: its own, else the project folder's.

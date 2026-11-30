@@ -55,7 +55,7 @@ const runAsSaid = (cwd: string, command: string | undefined) => {
   });
 };
 const toKeep = (problem?: string) =>
-  /To keep the agent's, run this in the project folder: (.+?)\. (?:To drop|Or start)/.exec(
+  /To keep the agent's, run this in the project folder \(.+?\): (.+?)\. (?:To drop|Or start)/.exec(
     problem ?? "",
   )?.[1];
 const toDrop = (problem?: string) =>
@@ -549,7 +549,7 @@ for (const choice of ["keep", "drop"] as const)
     const ahead = await push([], "develop");
     assert.match(
       ahead.problem ?? "",
-      /^An agent made commits on develop on vps, which are not on this computer\./,
+      /^An agent made commits on develop on vps, which develop does not have here\./,
     );
     assert.equal((await push(["develop"], "main")).problem, undefined);
 
@@ -574,6 +574,10 @@ for (const choice of ["keep", "drop"] as const)
     assert.ok(there.includes("mine on develop"));
     assert.equal(there.includes("agent: on develop"), choice === "keep");
     assert.equal(lastCommit(project, "main"), "one", "main is as it was");
+    assert.equal(git(project, "branch", "--show-current"), "main");
+    // What the person has seen, for when no app is there to say it.
+    assert.equal(again.seen?.develop, git(project, "rev-parse", "develop"));
+    assert.equal(ahead.seen?.develop, undefined);
   });
 
 // Tools that set a project's own hooks (husky) do it for the whole copy.
@@ -753,6 +757,47 @@ test("a story waits rather than start from a branch that cannot be brought up to
   assert.ok(all.includes("agent: four"));
   assert.ok(all.includes("the person's second fix"));
 });
+
+// Taken from it, it could not end what it does: its branch is not dropped.
+for (const [what, begin, end] of [
+  [
+    "rebases",
+    (worktree: string) =>
+      execFileSync("git", ["rebase", "-q", "-i", "HEAD~1"], {
+        cwd: worktree,
+        stdio: "ignore",
+        env: { ...process.env, GIT_SEQUENCE_EDITOR: "echo break >>" },
+      }),
+    ["rebase", "--continue"],
+  ],
+  [
+    "bisects",
+    (worktree: string) => git(worktree, "bisect", "start", "HEAD", "HEAD~2"),
+    ["bisect", "reset"],
+  ],
+] as const)
+  test(`a branch of the project that an agent ${what} is neither sent nor dropped`, async (t) => {
+    const fixture = await pushFixture(t);
+    const { project, copy, push, commit } = fixture;
+    await fixture.start();
+    git(project, "branch", "develop");
+    await push([], "develop");
+    const worktree = join(copy, "..", "..", "agent");
+    git(copy, "worktree", "add", "-q", worktree, "develop");
+    for (const value of ["one", "two"]) commitAs(worktree, `agent: ${value}`);
+    begin(worktree);
+    assert.equal(git(worktree, "branch", "--show-current"), "");
+    git(project, "switch", "-q", "develop");
+    await commit("mine");
+    git(project, "switch", "-q", "main");
+    const { problem } = await push([], "develop");
+    assert.match(problem ?? "", /while a worktree there is on it \(.*agent\)/);
+    assert.equal(toDrop(problem), undefined);
+    assert.equal(toKeep(problem), undefined);
+    git(worktree, ...end);
+    assert.equal(git(worktree, "branch", "--show-current"), "develop");
+    assert.equal(lastCommit(copy, "develop"), "agent: two");
+  });
 
 test("a branch a worktree is on is not sent, and the person is told how to free it", async (t) => {
   const fixture = await pushFixture(t);

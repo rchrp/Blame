@@ -10,7 +10,7 @@
 import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
 import { basename } from "node:path/posix";
-import { quoted } from "../../server/project-copy-guard.ts";
+import { ofStory, quoted } from "../../server/project-copy-guard.ts";
 import type {
   MirrorContent,
   ProjectSync,
@@ -144,7 +144,13 @@ async function syncProject(
     if (!ahead || (agents.moved && !ofStory(branch)))
       left.set(
         branch,
-        keptThere(branch, { ...agents, ahead, host, copy: copy.path }),
+        keptThere(branch, {
+          ...agents,
+          ahead,
+          host,
+          copy: copy.path,
+          from: current,
+        }),
       );
   }
 
@@ -216,6 +222,9 @@ async function syncProject(
   );
   return {
     branches,
+    seen: Object.fromEntries(
+      branches.map((branch) => [branch, commits.get(branch)!]),
+    ),
     left: Object.fromEntries(left),
     ...(problem ? { problem } : {}),
   };
@@ -225,8 +234,6 @@ async function syncProject(
 function currentBranch(path: string) {
   return localGit(path, ["branch", "--show-current"]);
 }
-
-const ofStory = (branch: string) => branch.startsWith("blame/story-");
 
 // Where the drawer lets the person choose it (isEditable, in the app).
 const otherBranch =
@@ -238,11 +245,17 @@ const otherBranch =
  */
 function keptThere(
   branch: string,
-  there: Taken & { ahead: boolean; host: string; copy: string },
+  there: Taken & {
+    ahead: boolean;
+    host: string;
+    copy: string;
+    /** The folder's branch, if it is on one. */
+    from: string;
+  },
 ) {
-  const { ahead, copy, folder, host } = there;
+  const { ahead, copy, folder, from, host } = there;
   const what = ahead
-    ? `An agent made commits on ${branch} on ${host}, which are not on this computer.`
+    ? `An agent made commits on ${branch} on ${host}, which ${branch} does not have here.`
     : folder
       ? `${branch} has commits here that ${host} does not have.`
       : `${branch} has commits here that ${host} does not have, and an agent made others there.`;
@@ -254,9 +267,10 @@ function keptThere(
         ? ` (git switch blame/${basename(folder)})`
         : ""
     }. If that folder is gone, run this on ${host}: git -C ${quoted(copy)} worktree prune. ${otherBranch}`;
-  const join = `git switch ${branch} && git fetch ${quoted(`${host}:${copy}`)} ${branch} && git merge FETCH_HEAD`;
+  const back = from && from !== branch ? ` && git switch ${from}` : "";
+  const join = `git switch ${branch} && git fetch ${quoted(`${host}:${copy}`)} ${branch} && git merge FETCH_HEAD${back}`;
   const drop = `git -C ${quoted(copy)} update-ref -d refs/heads/${branch}`;
-  return `${what} To keep the agent's, run this in the project folder: ${join}${
+  return `${what} To keep the agent's, run this in the project folder (if Git reports a conflict, resolve and commit it, then run what is left): ${join}${
     // A story's are its work: only the story itself is discarded.
     ofStory(branch)
       ? ""
