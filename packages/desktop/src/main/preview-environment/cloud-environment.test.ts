@@ -67,3 +67,25 @@ test("sends a cloud preview the variables and env files a local one would have",
     },
   ]);
 });
+
+// A project's own folder has no setup file: the account's is given.
+test("sends a project's variables with the setup its account keeps", async (t) => {
+  const project = await mkdtemp(join(tmpdir(), "blame-cloud-env-"));
+  t.after(() => rm(project, { recursive: true, force: true }));
+  execFileSync("git", ["init", "-q", project]);
+  await writeFile(
+    join(project, ".env"),
+    "DATABASE_URL=postgres://me:pw@db.example.com/app\n",
+  );
+  await assert.rejects(cloudPreviewEnvironment(project));
+  const environment = await cloudPreviewEnvironment(project, {
+    manifest,
+    databaseMode: null,
+  });
+  assert.deepEqual(Object.keys(environment.variables), [
+    "setup-migrate",
+    "api",
+  ]);
+  assert.match(environment.files[0]!.content, /DATABASE_URL=postgres:/);
+  await assert.rejects(cloudPreviewEnvironment(project, { manifest: {} }));
+});

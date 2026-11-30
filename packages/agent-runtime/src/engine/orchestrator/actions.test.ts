@@ -71,6 +71,8 @@ type Setup = {
   branches?: string[];
   /** The state file of an earlier run (a relaunch). */
   stateFile?: string;
+  /** That run's API: what it kept is only for this one. */
+  apiUrl?: string;
   /** Approve & Merge conflicts. */
   conflict?: boolean;
   /** Starting a story's worktree fails. */
@@ -94,7 +96,7 @@ afterEach(async () => {
 });
 
 async function desk(setup: Setup = {}) {
-  const api = fakeApi(setup.rows ?? []);
+  const api = fakeApi(setup.rows ?? [], setup.apiUrl);
   const epics = new Map<string, Epic>();
   const epic: Epic = {
     id: epicId,
@@ -1199,6 +1201,7 @@ describe("the budget, the gate and what is kept", () => {
     const second = await desk({
       prepare: false,
       stateFile: first.stateFile,
+      apiUrl: first.api.url,
       epic: { ...first.epic },
     });
     const story = { ...row("s9", "a", { epicId }), status: "ready" } as never;
@@ -1461,6 +1464,7 @@ describe("what holds when things go wrong", () => {
     const second = await desk({
       prepare: false,
       stateFile: first.stateFile,
+      apiUrl: first.api.url,
       epic: { ...first.epic, status: "paused" },
       rows: [
         running("s1", { agentStatus: "Paused" }),

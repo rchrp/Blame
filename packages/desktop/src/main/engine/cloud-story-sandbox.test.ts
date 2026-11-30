@@ -32,11 +32,15 @@ async function project() {
 
 function harness(
   path: string,
-  options: { session?: "none" | "suspended" | "failed" } = {},
+  options: {
+    session?: "none" | "suspended" | "failed";
+    setup?: unknown;
+  } = {},
 ) {
   const calls: Array<{ action?: string; body?: unknown; url: string }> = [];
   let imported = false;
   const sessions = { created: 0, resumed: 0, destroyed: 0 };
+  const setups: unknown[] = [];
   const deps: CloudSandboxDeps = {
     api: () => ({ url: "https://api.blame.test/api/v1", token: "app-token" }),
     previews: {
@@ -49,7 +53,8 @@ function harness(
                 host: options.session ?? "running",
               },
             },
-      create: async () => {
+      create: async (_story, _path, setup) => {
+        setups.push(setup);
         sessions.created += 1;
         return { id: "session-1", state: { host: "running" } };
       },
@@ -70,11 +75,26 @@ function harness(
         calls.push({ url, action: "upload" });
         return new Response("", { status: 200 });
       }
-      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
       assert.equal(
         new Headers(init.headers).get("Authorization"),
         "Bearer app-token",
       );
+      if (url.endsWith("/projects/project-1/initialization"))
+        return new Response(
+          JSON.stringify({
+            data: {
+              initialization:
+                "setup" in options
+                  ? options.setup
+                  : {
+                      status: "done",
+                      previewManifest: { services: [] },
+                      databaseMode: "compose",
+                    },
+            },
+          }),
+        );
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
       calls.push({ url, action: String(body.action), body });
       const answer =
         body.action === "project-status"
@@ -92,7 +112,7 @@ function harness(
     }) as typeof fetch,
     wakeTimeoutMs: 10_000,
   };
-  return { calls, deps, sessions };
+  return { calls, deps, sessions, setups };
 }
 
 test("a cloud story's sandbox gets its project once, then its agent is dialed with a capability", async () => {
@@ -235,6 +255,60 @@ test("a refusal is said in its own words, and a story that left the queue gets n
     );
     assert.equal(left.sessions.created, 0);
     assert.deepEqual(left.calls, []);
+  } finally {
+    await rm(path, { recursive: true, force: true });
+  }
+});
+
+// A project's folder has no setup files (its .blame folder is not in Git):
+// the account's is used, as in the projects set up before this story.
+test("a sandbox is created with the account's preview setup, never a file of the project's folder", async () => {
+  const path = await project();
+  try {
+    const { deps, setups } = harness(path, { session: "none" });
+    await wakeCloudStory(story, deps);
+    assert.deepEqual(setups, [
+      { previewManifest: { services: [] }, databaseMode: "compose" },
+    ]);
+    for (const setup of [null, { status: "running", previewManifest: null }])
+      await assert.rejects(
+        wakeCloudStory(story, harness(path, { session: "none", setup }).deps),
+        /Set up the project's preview environment/,
+      );
+    const unread = harness(path, { session: "none" });
+    await assert.rejects(
+      wakeCloudStory(story, {
+        ...unread.deps,
+        fetch: (async () =>
+          new Response("", { status: 503 })) as unknown as typeof fetch,
+      }),
+      /could not be read \(503\)/,
+    );
+    assert.equal(unread.sessions.created, 0);
+  } finally {
+    await rm(path, { recursive: true, force: true });
+  }
+});
+
+test("a sandbox the API created first gets the project's variables before its project, once", async () => {
+  const path = await project();
+  try {
+    const { calls, deps, sessions } = harness(path);
+    await wakeCloudStory(story, deps);
+    assert.equal(sessions.created, 1);
+    assert.deepEqual(
+      calls.map(({ action }) => action),
+      [
+        "project-status",
+        "project-prepare",
+        "upload",
+        "project-import",
+        "start",
+      ],
+    );
+    // Its project is there: only its agent is reached.
+    await wakeCloudStory(story, deps);
+    assert.equal(sessions.created, 1);
   } finally {
     await rm(path, { recursive: true, force: true });
   }
