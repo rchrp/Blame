@@ -593,9 +593,9 @@ export class ComposeEngine {
   }
 
   /**
-   * Whether Docker has every image, one of its ids per image. Asking it
-   * takes a fraction of `compose pull`, which starts Compose to find that
-   * nothing is missing. Anything else is for Compose to pull.
+   * Whether Compose would find every image here and pull none. Asking
+   * Docker takes a fraction of `compose pull`, which starts Compose to find
+   * that nothing is missing. Anything else is for Compose to pull.
    */
   private async hasImages(images: string[]) {
     const names = [...new Set(images)];
@@ -625,10 +625,10 @@ export class ComposeEngine {
   private async ensureVolumes(rendered: RenderedCompose, owner: EngineOwner) {
     if (!rendered.volumes.length) return {} as Record<string, string>;
     const script = rendered.volumes
-      .map(({ name, owner: kind, shared, reclaimed }) => {
+      .map(({ name, owner: kind, shared, user, reclaimed }) => {
         const labels = `--label blame.preview=true${shared ? " --label blame.shared=true" : ""}`;
         const volume = shellQuote(name);
-        const identity = `${owner.uid}:${owner.gid}`;
+        const identity = user ?? `${owner.uid}:${owner.gid}`;
         const chown =
           kind === "project" && identity !== "0:0"
             ? `if [ "$(id -u)" = 0 ]; then chown ${identity} "$(docker volume inspect --format '{{.Mountpoint}}' ${volume})"; else docker run --rm --network none --user 0:0 -v ${volume}:/v ${ownershipImage} chown ${identity} /v; fi`

@@ -96,7 +96,7 @@ test(
   { skip: process.platform === "win32" && "needs a POSIX shell" },
   async () => {
     const script = async (
-      options: { projectUser: string; remapsUsers?: boolean },
+      options: { projectUser: string; dependencyUser?: string },
       owner: { uid: number; gid: number },
     ) => {
       const host = new FakeHost();
@@ -109,7 +109,7 @@ test(
     };
     const root = { uid: 0, gid: 0 };
     const rootless = await script(
-      { projectUser: "0:0", remapsUsers: true },
+      { projectUser: "0:0", dependencyUser: "1000:1000" },
       root,
     );
     const chowns = ["blame_node_modules_abc123"].map(
@@ -126,10 +126,13 @@ test(
     const refused = runVolumeScript(rootless, { owner: "100999", fail: true });
     assert.equal(refused.status, 0, "its root reads it as it is");
     assert.match(refused.stdout, /^blame_node_modules_abc123\t2026$/m);
-    // New volumes belong to the containers' root already.
+    // A new shared volume belongs to the containers' root already; the
+    // story's own goes to who it always had, such as a database's user.
     assert.deepEqual(
       runVolumeScript(rootless, { owner: "100999", missing: true }).runs,
-      [],
+      [
+        "run --rm --network none --user 0:0 -v blame_storya_cache-postgres_data:/v busybox:1.37.0 chown 1000:1000 /v",
+      ],
     );
     // Regular Docker leaves existing volumes as they are, root's included.
     for (const [options, owner] of [
@@ -205,6 +208,36 @@ test("prefetch pulls every image and installs without starting a service", async
   host.commands.length = 0;
   await engine.start(plan(), ["web", "db"], fingerprints);
   assert.deepEqual(host.composeRuns(), ["setup-migrate"], "install is done");
+});
+
+test("the host's user owns the shared volumes only as the containers' root of a remapped Docker", async () => {
+  const owned = async (
+    options: Partial<LocalComposeTarget>,
+    identity: { uid: number; gid: number },
+  ) => {
+    const host = new FakeHost();
+    await engineFor(host, "story-a").prepare(
+      renderCompose(plan(), { ...target("story-a"), ...options }),
+      identity,
+    );
+    const project = JSON.parse(host.files.get("/state/story-a/project.json")!);
+    return (project as { userOwnsVolumes?: boolean }).userOwnsVolumes;
+  };
+  const root = { uid: 0, gid: 0 };
+  assert.equal(
+    await owned({ projectUser: "0:0", dependencyUser: "1000:1000" }, root),
+    true,
+  );
+  // userns-remap over another id, and regular Docker, root included.
+  assert.equal(
+    await owned(
+      { projectUser: "24:24", dependencyUser: "1000:1000" },
+      { uid: 24, gid: 24 },
+    ),
+    undefined,
+  );
+  assert.equal(await owned({}, owner), undefined);
+  assert.equal(await owned({ projectUser: "0:0" }, root), undefined);
 });
 
 test("pulls only when Docker lacks an image the services need", async () => {

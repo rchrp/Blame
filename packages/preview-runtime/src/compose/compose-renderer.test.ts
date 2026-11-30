@@ -35,7 +35,7 @@ const local: LocalComposeTarget = {
   fileMounts: [{ source: "/home/blame/env/story/.env", target: ".env" }],
 };
 
-test("project code runs as the project user where Docker maps container users", () => {
+test("only project code changes user where Docker maps container users", () => {
   const named = plan({});
   for (const service of named.services)
     service.user = service.id === "db" ? "postgres" : "node";
@@ -45,15 +45,65 @@ test("project code runs as the project user where Docker maps container users", 
     assert.equal(services.frontend!.user, "node");
     assert.equal(services.db!.user, "postgres");
   }
-  const rootless = { ...local, projectUser: "0:0", remapsUsers: true };
+  const rootless = {
+    ...local,
+    projectUser: "0:0",
+    dependencyUser: "1001:1001",
+  };
   const { services } = render(named, rootless);
   assert.equal(services.frontend!.user, "0:0");
   assert.equal(services.backend!.user, "0:0");
-  assert.equal(services.db!.user, "postgres", "it has no workspace");
+  assert.equal(services.db!.user, "postgres");
   for (const [id, service] of Object.entries(services))
     if (id.startsWith("setup-")) assert.equal(service.user, "0:0", id);
-  // An image that only runs a dependency keeps its own user there too.
-  assert.equal(render(plan({}), rootless).services.db!.user, undefined);
+  // Dependencies are as with regular Docker, a command or not: some refuse
+  // root, and a changed user would recreate them and rerun their setup.
+  const search: PreviewExecutionPlan["services"][number] = {
+    id: "search",
+    kind: "dependency",
+    container: { image: "elasticsearch:8.15.0" },
+    workingDir: "/workspace",
+    command: "elasticsearch -E discovery.type=single-node",
+    environment: {},
+    dependsOn: [],
+    endpoints: [],
+    bindings: [],
+  };
+  for (const user of [undefined, "elasticsearch"]) {
+    const withSearch = {
+      ...plan({}),
+      services: [...plan({}).services, { ...search, user }],
+    };
+    const regular = render(withSearch, local).services;
+    const mapped = render(withSearch, rootless).services;
+    assert.equal(regular.search!.user, user ?? "1001:1001");
+    assert.deepEqual(mapped.search!.user, regular.search!.user);
+    assert.deepEqual(mapped.db, regular.db);
+  }
+});
+
+test("gives shared volumes to the containers' root and the story's own to who they had", () => {
+  const withData = plan({});
+  withData.caches = [
+    { name: "blame_pnpm_store", target: "/pnpm/store" },
+    { name: "search_data", target: "/usr/share/elasticsearch/data" },
+  ];
+  const volumes = (target: LocalComposeTarget) =>
+    renderCompose(withData, target).volumes.map(
+      ({ name, user, reclaimed }) => ({ name, user, reclaimed }),
+    );
+  const data = "blame_abc123_cache-search_data";
+  assert.deepEqual(volumes(local), [
+    { name: "blame_pnpm_store", user: undefined, reclaimed: undefined },
+    { name: data, user: undefined, reclaimed: undefined },
+  ]);
+  assert.deepEqual(
+    volumes({ ...local, projectUser: "0:0", dependencyUser: "1001:1001" }),
+    [
+      { name: "blame_pnpm_store", user: undefined, reclaimed: true },
+      { name: data, user: "1001:1001", reclaimed: undefined },
+    ],
+  );
 });
 
 test("renders hardened sandbox services with a shared loopback", () => {

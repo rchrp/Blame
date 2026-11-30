@@ -41,9 +41,11 @@ export type LocalComposeTarget = {
    * Set when container users are not the Docker host's own (rootless Docker,
    * userns-remap): of them, only `projectUser` is the worktree's owner, so
    * project code runs as that user even where the manifest names another
-   * one, which could only read the workspace.
+   * one, which could only read the workspace. Dependencies run as this user
+   * instead, the one they always had: some refuse root, such as
+   * Elasticsearch, and their data belongs to it.
    */
-  remapsUsers?: boolean;
+  dependencyUser?: string;
   /** Host port on 127.0.0.1 of every endpoint, keyed `service:endpoint`. */
   hostPorts: Record<string, number>;
   /** Hash of the dependency manifests: worktrees that share it share installs. */
@@ -74,6 +76,8 @@ export type EngineVolume = {
   owner: "project" | "root";
   shared: boolean;
   tracksSetup: boolean;
+  /** Who a new volume is given to, when it is not the project user. */
+  user?: string;
   /**
    * Given back to the project user, with all it holds, when it was created
    * for another one. Never a volume of the story's own, which may be the

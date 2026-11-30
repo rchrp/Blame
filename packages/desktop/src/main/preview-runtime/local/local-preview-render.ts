@@ -77,7 +77,9 @@ export async function renderLocalPreview(input: {
     projectName: previewComposeProjectName(worktree),
     workspacePath: worktree,
     projectUser: `${container.user.uid}:${container.user.gid}`,
-    remapsUsers: container.remapsUsers,
+    ...(container.remapsUsers
+      ? { dependencyUser: `${container.owner.uid}:${container.owner.gid}` }
+      : {}),
     hostPorts,
     dependencyKey,
     toolsPath: localPreviewToolsPath(),
@@ -241,9 +243,12 @@ type ComposeDocument = {
 // writes stay editable by Blame and the agents.
 async function containerUser(worktree: string, host: DockerHost | undefined) {
   const owner = await worktreeOwner(worktree);
-  return host
-    ? localContainerUser(host, worktree, owner)
-    : { user: owner, remapsUsers: false };
+  return {
+    owner,
+    ...(host
+      ? await localContainerUser(host, worktree, owner)
+      : { user: owner, remapsUsers: false }),
+  };
 }
 
 const owners = new Map<string, Promise<{ uid: number; gid: number }>>();
