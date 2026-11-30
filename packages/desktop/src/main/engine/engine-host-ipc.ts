@@ -466,6 +466,7 @@ export function registerEngineIpcHandlers(
         registration.prepareCall && !server
           ? registration.prepareCall(method as EngineHostMethod, input, call)
           : call(input);
+      if (method === "storySync") stories?.retrySooner();
       if (target !== "all") return local;
       // The windows' projects and queue are every machine's.
       const remote = stories!.connectedServers().map((each) =>

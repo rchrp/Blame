@@ -6,6 +6,7 @@
 import type {
   EngineHostEvent,
   StoryDependency,
+  StoryStartStep,
 } from "@blame/agent-runtime/engine-protocol";
 import type { CloudStory } from "./cloud-story-sandbox.ts";
 
@@ -25,12 +26,18 @@ export function cloudActive(story: CloudStoryState) {
   return story.status === "ready" && !story.waitsFor?.length;
 }
 
-/** What its card says until its sandbox's server tells its own queue. */
+/**
+ * What its card says until its sandbox's server tells its own queue: the
+ * step its start is at, why it waits, or why it last failed, which stays
+ * while it is tried again.
+ */
 export function cloudQueue(
   story: CloudStoryState,
-  failure: string | undefined,
+  { failure, step }: { failure?: string; step?: StoryStartStep } = {},
 ): QueueState {
-  const reason = waitReason(story, failure);
+  const at =
+    story.status === "ready" && !story.waitsFor?.length ? step : undefined;
+  const reason = waitReason(story, failure, at);
   return {
     waiting: reason
       ? [
@@ -42,7 +49,8 @@ export function cloudQueue(
           },
         ]
       : [],
-    starting: [],
+    starting: at ? [story.storyId] : [],
+    steps: at ? { [story.storyId]: at } : {},
     localRunning: 0,
   };
 }
@@ -50,6 +58,7 @@ export function cloudQueue(
 function waitReason(
   story: CloudStoryState,
   failure: string | undefined,
+  step: StoryStartStep | undefined,
 ): QueueState["waiting"][number]["reason"] | undefined {
   if (story.status !== "ready") return undefined;
   const stories = story.waitsFor ?? [];
@@ -64,9 +73,8 @@ function waitReason(
       stories: named,
     };
   }
-  return failure
-    ? { kind: "error", message: failure }
-    : { kind: "cloud-sandbox" };
+  if (failure) return { kind: "error", message: failure };
+  return step ? undefined : { kind: "cloud-sandbox" };
 }
 
 // What a card reads of a session: a sleeping sandbox runs no turn.

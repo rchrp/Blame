@@ -102,9 +102,12 @@ export function mergeQueues(
     ...(local ? [local] : []),
     ...[...queues].flatMap(([key, state]) => (key === "local" ? [] : [state])),
   ];
+  // A host of an older version does not say its starts' steps.
+  const steps = all.flatMap((state) => (state.steps ? [state.steps] : []));
   return {
     waiting: all.flatMap((state) => state.waiting),
     starting: all.flatMap((state) => state.starting),
+    ...(steps.length ? { steps: Object.assign({}, ...steps) } : {}),
     localRunning: local?.localRunning ?? queue.localRunning,
   };
 }

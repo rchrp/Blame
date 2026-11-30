@@ -37,7 +37,7 @@ test("a sandbox is awake for its agent's work only, never for a story that waits
 
 test("a queued story's card says its sandbox starts, why it cannot, or what it starts after", () => {
   const reason = (state: Partial<CloudStoryState>, failure?: string) =>
-    cloudQueue(story({ status: "ready", ...state }), failure).waiting[0]
+    cloudQueue(story({ status: "ready", ...state }), { failure }).waiting[0]
       ?.reason;
   assert.deepEqual(reason({}), { kind: "cloud-sandbox" });
   assert.deepEqual(reason({}, "Preview engine is not prepared."), {
@@ -56,6 +56,40 @@ test("a queued story's card says its sandbox starts, why it cannot, or what it s
   });
   // Out of the queue, its card says nothing of it.
   assert.deepEqual(reason({ status: "backlog" }, "failed"), undefined);
+});
+
+test("a queued story's card says what its start does, and why its last try failed meanwhile", () => {
+  const queue = (
+    state: Partial<CloudStoryState>,
+    told: Parameters<typeof cloudQueue>[1],
+  ) => {
+    const { waiting, starting, steps } = cloudQueue(
+      story({ status: "ready", ...state }),
+      told,
+    );
+    return [waiting.map(({ reason }) => reason.kind), starting, steps];
+  };
+  assert.deepEqual(queue({}, { step: "machine" }), [
+    [],
+    ["story-1"],
+    { "story-1": "machine" },
+  ]);
+  assert.deepEqual(queue({}, { step: "workspace", failure: "No quota." }), [
+    ["error"],
+    ["story-1"],
+    { "story-1": "workspace" },
+  ]);
+  // It waits for another story, or left the queue: nothing starts.
+  assert.deepEqual(queue({ waitsFor: [working] }, { step: "machine" }), [
+    ["dependencies"],
+    [],
+    {},
+  ]);
+  assert.deepEqual(queue({ status: "in-progress" }, { step: "machine" }), [
+    [],
+    [],
+    {},
+  ]);
 });
 
 test("a sleeping sandbox is not woken for a card, nor for a move of the queue", () => {

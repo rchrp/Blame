@@ -260,6 +260,7 @@ export class StoryServers {
       if (placement.worktree)
         this.worktrees.set(placement.worktree, placement.runnerId);
     }
+    this.retrySooner();
   }
 
   private byRunner(runnerId: string | undefined | null) {
@@ -476,6 +477,7 @@ export class StoryServers {
 
   /** The windows' connection changed: each server is told what it may use. */
   windowsConnected() {
+    this.retrySooner();
     for (const server of this.connectedServers())
       void this.connect(server).catch((error: unknown) =>
         this.deps.log(
@@ -504,11 +506,16 @@ export class StoryServers {
         // Woken for one use: tried again at the next one.
         if (!cloudActive(entry.cloud)) return this.release(server);
         server.failure = error.message;
+        server.step = undefined;
         this.deps.log(`[cloud] ${entry.cloud.storyId}: ${error.message}`);
         this.tellCloudQueue(server);
+        // What it needed may have come during the try.
+        setImmediate(() => this.retrySooner());
       },
       onState: (connected) => {
         if (!connected) {
+          server.heard = false;
+          server.step = undefined;
           // A Cloud Sandbox with no turn to run sleeps: woken on use.
           if (entry.cloud && !cloudActive(entry.cloud)) {
             this.slept.add(entry.host);
@@ -560,6 +567,11 @@ export class StoryServers {
             projectPath: (id) => this.projectPath(id),
             log: (line) => this.deps.log(line),
             needed: () => this.servers.get(server.entry.host) === server,
+            step: (step) => {
+              if (step === "machine") server.triedWith = this.wokenWith(server);
+              server.step = step;
+              this.tellCloudQueue(server);
+            },
           });
         }),
       );
@@ -577,6 +589,7 @@ export class StoryServers {
    */
   private release(server: StoryServer, left: string | undefined = "asleep") {
     server.client.close();
+    server.heard = false;
     this.servers.delete(server.entry.host);
     const cloud = server.entry.cloud!;
     cloud.status = left;
@@ -588,15 +601,45 @@ export class StoryServers {
       );
   }
 
-  /** What a queued Cloud Sandbox story waits for, until its server says. */
+  /**
+   * What a Cloud Sandbox is woken with, for a try that failed: it is made
+   * again as soon as some of it changes (signed in, its project opened, its
+   * preview environment ready, an agreement given), and only then.
+   */
+  private wokenWith(server: StoryServer) {
+    const cloud = server.entry.cloud!;
+    return JSON.stringify([
+      this.windowsApi(),
+      this.projectPath(cloud.projectId),
+      cloud.consentAt,
+      cloud.targetBranch,
+      this.deps
+        .windowSyncs()
+        .map(({ preferences }) => [
+          preferences.premium,
+          preferences.initializingProjects?.includes(cloud.projectId),
+        ]),
+    ]);
+  }
+
+  /** What the windows say changed: what failed for want of it is tried again. */
+  retrySooner() {
+    for (const server of this.servers.values())
+      if (
+        server.entry.cloud &&
+        server.failure &&
+        !server.step &&
+        server.triedWith !== this.wokenWith(server)
+      )
+        server.client.retryNow();
+  }
+
+  /** What a queued Cloud Sandbox story does or waits for, until its server says. */
   private tellCloudQueue(server: StoryServer) {
     const { cloud } = server.entry;
-    if (!cloud || !server.runnerId) return;
-    const queue = cloudQueue(
-      server.client.connected ? { ...cloud, status: undefined } : cloud,
-      server.failure,
-    );
-    const told = JSON.stringify(queue.waiting);
+    if (!cloud || !server.runnerId || server.heard) return;
+    const queue = cloudQueue(cloud, server);
+    const told = JSON.stringify([queue.waiting, queue.steps]);
     if (told === server.told) return;
     server.told = told;
     this.deps.route(
@@ -608,7 +651,6 @@ export class StoryServers {
   /** Connected (again): who it is, then the API, projects and follows. */
   private async attached(server: StoryServer) {
     server.failure = undefined;
-    this.tellCloudQueue(server);
     try {
       const info = await server.request<ServerInfo>("server.status", undefined);
       server.info = info;
@@ -638,6 +680,15 @@ export class StoryServers {
       for (const { method, input } of server.router.replay())
         if (method !== "storySync" && method !== "connect")
           void server.call(method, input).catch(() => undefined);
+      // It told its queue as it changed, maybe before anyone listened.
+      const queue = await server
+        .call("storyQueueState", undefined)
+        .catch(() => ({ waiting: [], starting: [], localRunning: 0 }));
+      if (server.client.connected)
+        this.serverEvent(server, {
+          type: "story-queue",
+          queue: queue as QueueState,
+        });
     } catch (error) {
       server.state = "unreachable";
       server.reason = error instanceof Error ? error.message : String(error);
@@ -709,7 +760,9 @@ export class StoryServers {
   private serverEvent(server: StoryServer, event: EngineHostEvent) {
     const runnerId = server.runnerId;
     if (runnerId) this.learn(runnerId, event);
-    if (event.type === "story-queue")
+    if (event.type === "story-queue") {
+      server.heard = true;
+      server.told = "";
       // The windows get the queue of every machine, from this computer.
       return this.deps.route(
         {
@@ -718,6 +771,7 @@ export class StoryServers {
         },
         server.router,
       );
+    }
     this.deps.route(event, server.router);
   }
 
