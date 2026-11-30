@@ -36,9 +36,9 @@ type LateTitle = {
   tried: boolean
 }
 
-// Shown as being written for a little while after it is, when its story's
-// start holds it back; one held for longer shows once it is saved.
-const heldTitleShownMs = 10_000
+// Shown as being written for this long at most, whether its model is slow
+// or its story's start holds it back: it then shows once it is saved.
+const writingShownMs = 15_000
 
 /**
  * Writes the title of a queued story that has none, next to its start: the
@@ -133,6 +133,9 @@ export function useQueuedStoryTitles({
     const late: LateTitle = { configurations, saving: false, tried: false }
     titles.current.set(story.id, late)
     show(story.id, true)
+    window.setTimeout(() => {
+      if (titles.current.get(story.id) === late) show(story.id, false)
+    }, writingShownMs)
     void generateAgentTitleSelection(engine, {
       context: "user-story",
       model,
@@ -144,7 +147,6 @@ export function useQueuedStoryTitles({
       (generated) => {
         late.generated = generated
         settle()
-        window.setTimeout(() => show(story.id, false), heldTitleShownMs)
       },
       (error: unknown) => {
         titles.current.delete(story.id)

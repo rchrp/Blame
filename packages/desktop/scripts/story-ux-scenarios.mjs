@@ -464,6 +464,9 @@ export async function scenarios({
       "its agent",
     );
     check("a title that failed did not stop its start", true);
+    const shown = () => evaluate(`!${card(draft)}.querySelector(".user-story-title-cloud-active")`);
+    const loaded = await until(shown, 18_000, "its title").then(() => true, () => false);
+    check("a title that does not come stops loading", loaded, `${Date.now() - queued} ms`);
     model.release();
     await until(
       async () =>
