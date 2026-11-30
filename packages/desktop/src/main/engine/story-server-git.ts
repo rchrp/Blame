@@ -55,31 +55,43 @@ export type GitHere = {
 export type ApproveInput = EngineHostInput<"storyApprove">;
 export type PullRequestInput = EngineHostInput<"openPullRequest">;
 
+// The last sync of each copy. One at a time: Git locks the copy while it
+// changes, and a start that finds it locked would go on without the push.
+const syncs = new Map<string, Promise<unknown>>();
+
+type PushInput = { projectId: string; targetBranches: Iterable<string> };
+
 /**
  * Before a story starts on a server: the project folder's branch, and the
  * branches stories placed there start from, pushed to its copy there with
- * the identity this computer commits with, then its preview variables,
- * which the server seals with its own key.
+ * the identity this computer commits with, unless the copy has them, then
+ * its preview variables, which the server seals with its own key.
  */
-export async function pushProject(
+export function pushProject(
   server: GitServer,
   here: GitHere,
-  input: { projectId: string; targetBranches: Iterable<string> },
-) {
+  input: PushInput,
+): Promise<{ branches: string[] }> {
+  const copy = `${server.host}\0${input.projectId}`;
+  const sync = (syncs.get(copy) ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(() => syncProject(server, here, input));
+  syncs.set(copy, sync);
+  const done = () => {
+    if (syncs.get(copy) === sync) syncs.delete(copy);
+  };
+  sync.then(done, done);
+  return sync;
+}
+
+async function syncProject(server: GitServer, here: GitHere, input: PushInput) {
   const path = here.projectPath(input.projectId);
   if (!path) throw new Error("The project is not open on this computer.");
-  const [current, heads, identity] = await Promise.all([
-    localGit(path, ["branch", "--show-current"]),
-    localHeads(path),
+  const targetBranches = [...input.targetBranches];
+  const [, identity] = await Promise.all([
+    currentBranch(path),
     readGitIdentity({ root: path }),
   ]);
-  if (!current)
-    throw new Error(
-      "The project folder is on no branch: Blame pushes a branch to the server.",
-    );
-  const branches = [...new Set([current, ...input.targetBranches])].filter(
-    (branch) => validBranch(branch) && heads.has(branch),
-  );
   const copy = await server.request<{ path: string } & Partial<MirrorContent>>(
     "server.projectMirror",
     {
@@ -89,13 +101,20 @@ export async function pushProject(
         : null,
     },
   );
+  // Read once the server has answered: what a push would send by now, such
+  // as a commit made in the meantime.
+  const current = await currentBranch(path);
+  const commits = await localCommits(path, [current, ...targetBranches]);
+  const branches = [...commits.keys()];
   // A story often starts from what the copy has already: nothing to push,
   // and its folder is on this branch. A server of before does not say.
   const upToDate =
     copy.branch === current &&
-    branches.length > 0 &&
-    branches.every((branch) => copy.heads?.[branch] === heads.get(branch));
-  await Promise.all([
+    commits.has(current) &&
+    branches.every((branch) => copy.heads?.[branch] === commits.get(branch));
+  // Both end before this does: the story starts next, even when the
+  // variables fail, and must not start while the push still runs.
+  const ended = await Promise.allSettled([
     upToDate
       ? undefined
       : pushBranches(server, path, copy.path, {
@@ -105,12 +124,40 @@ export async function pushProject(
         }),
     sendVariables(server, path, input.projectId),
   ]);
+  for (const end of ended) if (end.status === "rejected") throw end.reason;
   here.log(
     upToDate
       ? `${server.host}: already has ${branches.join(", ")} of ${input.projectId}`
       : `${server.host}: pushed ${branches.join(", ")} of ${input.projectId}`,
   );
   return { branches };
+}
+
+async function currentBranch(path: string) {
+  const current = await localGit(path, ["branch", "--show-current"]);
+  if (!current)
+    throw new Error(
+      "The project folder is on no branch: Blame pushes a branch to the server.",
+    );
+  return current;
+}
+
+/** The commit of each of the branches the project folder has. */
+async function localCommits(path: string, branches: string[]) {
+  const found = await Promise.all(
+    [...new Set(branches)].filter(validBranch).map((branch) =>
+      localGit(path, [
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        `refs/heads/${branch}`,
+      ]).then(
+        (commit): [string, string] => [branch, commit],
+        () => undefined,
+      ),
+    ),
+  );
+  return new Map(found.filter((entry) => entry !== undefined));
 }
 
 /** The branches pushed to the server's copy, which is then on `current`. */
@@ -158,24 +205,6 @@ async function sendVariables(
     projectId,
     variables: [...variables.values()],
   });
-}
-
-/** The commit of each local branch of the project. */
-async function localHeads(path: string) {
-  const refs = await localGit(path, [
-    "for-each-ref",
-    "--format=%(objectname) %(refname:lstrip=2)",
-    "refs/heads",
-  ]);
-  return new Map(
-    refs
-      .split("\n")
-      .filter(Boolean)
-      .map((line): [string, string] => {
-        const at = line.indexOf(" ");
-        return [line.slice(at + 1), line.slice(0, at)];
-      }),
-  );
 }
 
 /**
