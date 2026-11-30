@@ -224,13 +224,42 @@ A story is a `development-story` session (`engine/purposes/development-story.ts`
   `storyRetry`. Every wait has a delay before the queue tries again.
 - **Start** (`stories/start.ts`): the details, the run mode (a project with
   no working preview environment runs Direct), the runtime and host checks
-  (desktop services `checkHostDependencies`, `gitIdentity`), the worktree
+  (desktop services `checkHostDependencies`, `gitIdentity`; on the person's
+  server, `syncProject` between them has an app with the project send the
+  branch the story starts from, never over what an agent did there, and
+  says which it is: the story starts from that one. A sync that fails is a
+  failed start, and with no app to send it, no story starts from that
+  branch until a sync of it works. Otherwise the copy serves as it is, and
+  with no copy the story waits for its project), the worktree
   (`createStoryWorktree`), the story in progress, then the session (a
   requeued story keeps its conversation), the turn's preparation in main
   (`prepareStoryTurn`: development server, preview sync, GitHub access) and
   the first message with the story's attachments. Its first run uses the
   story's `requestedModel` when set, else the account's agent model. A
-  start that fails puts the story back in the queue with the error.
+  start that fails puts the story back in the queue with the error. The
+  next tries go on with the first one's branch and worktree, whatever the
+  title is by then (`workspaces/story-place.ts` in the desktop): those the
+  story recorded, else, for a try that stopped before that, the worktree
+  whose Git lock names the story, taken only as a new one would be: at the
+  project's current code, with no change. Nothing brings it there. Git fills
+  a new worktree in a folder that only one start can make, and writes its
+  index last: one with no index may still be Git's, and is never used.
+  Nothing is repaired in a folder that is there. One whose whole folder is
+  gone gets it back from its index
+  (`workspaces/story-worktree-repair.ts`): it is made apart, then put where
+  there is none. While Git still makes the worktree, the story waits. A
+  command that could not run fails the try. A story leaves the worktree it
+  recorded only for a clear reason: it lacks what Git needs; its folder is
+  gone and cannot be restored; Git does not know that folder, even an empty
+  one a stopped try left, or it is another project's or story's; the project
+  was moved; or the run mode changed. It then goes on in another worktree,
+  from the branch it recorded and its commits (unless that is now another
+  story's). The other one stays as it is, with its other changes. Blame's
+  log says where at each try until the story records the new one, as does
+  that one's setup log, which its preview's setup may empty. One whose
+  folder is there but Git cannot use may hold work, so it is waited for: the
+  error says to move that folder. A story whose branch is checked out
+  elsewhere says so, and waits.
 - **Turns** (`stories/turns.ts`): a message while the agent works is queued
   by the engine (or steered into the turn with Send now); a message to a
   paused or reviewed story makes it work again, said before the turn starts.

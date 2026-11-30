@@ -8,6 +8,7 @@ import type {
 import {
   initialPreviewRuntimeSelection,
   preparedPreviewRuntimeSelection,
+  repairedPreviewRuntimeSelection,
   previewRunConfigurationStatus,
   previewRunConfigurationServiceIds,
   selectedPreviewRuntimeServiceIds,
@@ -152,6 +153,43 @@ test("a prepared preview only has its configuration selected, or stays as it was
     prepared({ ...asleep, lifecycle: lifecycle("idle", "idle") }),
     { ...selected, lifecycle: lifecycle("idle", "idle") },
   );
+});
+
+test("a repair selects what its preview is on or its story has, never the default", () => {
+  const repaired = (
+    before: PreviewRuntimeSelectionState,
+    requestedId?: string | null,
+    available = configurations,
+  ) => repairedPreviewRuntimeSelection(available, requestedId, before);
+  const unprepared = { desiredStatus: "stopped" } as const;
+  const on = (selectedConfigurationId: string) =>
+    ({ desiredStatus: "stopped", selectedConfigurationId }) as const;
+
+  assert.deepEqual(repaired(unprepared, "app"), on("app"));
+  for (const unknown of [undefined, null, "gone"])
+    assert.deepEqual(repaired(unprepared, unknown), unprepared);
+  // The default is selected when it is the story's, or the only one.
+  assert.deepEqual(repaired(unprepared, "marketing"), on("marketing"));
+  assert.deepEqual(
+    repaired(unprepared, undefined, configurations.slice(1)),
+    on("app"),
+  );
+
+  // Prepared, it stays on its own, and what it was used for too. One its
+  // setup no longer has is replaced, as when it is prepared again.
+  assert.deepEqual(repaired(on("app"), "marketing"), on("app"));
+  assert.deepEqual(repaired(on("gone"), "app"), on("marketing"));
+  for (const phase of ["idle", "suspended"] as const) {
+    const before = {
+      ...on("app"),
+      lifecycle: {
+        phase,
+        since: "2026-11-30T10:00:00.000Z",
+        status: "idle",
+      },
+    } as const;
+    assert.deepEqual(repaired(before, "marketing"), before);
+  }
 });
 
 test("reports a selected configuration as running from its target service", () => {

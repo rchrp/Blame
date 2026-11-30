@@ -20,11 +20,17 @@ export function samePath(left: string, right: string) {
   return normalized(left) === normalized(right);
 }
 
+// macOS finds a folder however its accents are written, and Git may write
+// them otherwise than the folder does.
 function normalized(path: string) {
   const absolute = /^[a-zA-Z]:[\\/]/.test(path) || path.startsWith("/")
     ? path
     : resolve(path);
-  return absolute.replace(/\\/g, "/").replace(/\/+$/g, "").toLowerCase();
+  return absolute
+    .replace(/\\/g, "/")
+    .replace(/\/+$/g, "")
+    .normalize()
+    .toLowerCase();
 }
 
 async function hostDirectoryExists(path: string) {

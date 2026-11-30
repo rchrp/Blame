@@ -55,12 +55,12 @@ import {
   sshTerminalCommand,
   approveHere,
   pullRequestHere,
-  pushProject,
   type ApproveInput,
   type GitHere,
   type GitServer,
   type PullRequestInput,
 } from "./story-server-git.ts";
+import { pushProject } from "./story-server-sync.ts";
 
 /** A story that names a server, as the windows know it from the API. */
 export type StoryPlacement = {
@@ -123,6 +123,9 @@ export class StoryServers {
   // Until a window said which stories are on servers, a call about a
   // session waits: on the wrong host, reading a session ends its turn.
   private placed = false;
+  // The last window's projects, once it closed, and the API they are of.
+  private closedSyncs: StorySync[] = [];
+  private closedApi: string | undefined;
   private readonly waitingForPlacements: Array<() => void> = [];
 
   constructor(deps: StoryServersDeps) {
@@ -463,6 +466,11 @@ export class StoryServers {
 
   /** A window closed: each server lets its projects and follows go. */
   windowClosed(viewerId: number) {
+    const syncs = this.deps.windowSyncs();
+    if (syncs.length) {
+      this.closedSyncs = syncs;
+      this.closedApi = this.windowsApi()?.url;
+    }
     for (const server of this.servers.values()) {
       // Nothing to tell a sleeping sandbox, which a call would wake.
       if (server.entry.cloud && !server.client.connected) {
@@ -483,6 +491,8 @@ export class StoryServers {
 
   /** The windows' connection changed: each server is told what it may use. */
   windowsConnected() {
+    // Signed out, or another API: what the windows told is not sent any more.
+    if (this.windowsApi()?.url !== this.closedApi) this.closedSyncs = [];
     this.retrySooner();
     for (const server of this.connectedServers())
       void connectServerApi(server, this.windowsApi()).catch((error: unknown) =>
@@ -786,15 +796,29 @@ export class StoryServers {
     if (method === "app.syncProject") {
       // A cloud sandbox has its project from S3, once (cloud-story-sandbox.ts).
       if (server.entry.cloud) return null;
-      const { projectId } = input as { projectId: string };
-      return pushProject(this.git(server), this.here(), {
+      const { projectId, targetBranch } = input as {
+        projectId: string;
+        targetBranch?: string | null;
+      };
+      // With no window left the app runs on, and each server's queue with
+      // the last one's projects (StoryWindows): they are still sent.
+      const syncs = this.deps.windowSyncs();
+      const here = {
+        ...this.here(),
+        projectPath: (id: string) =>
+          this.projectPath(id, syncs.length ? syncs : this.closedSyncs),
+      };
+      const wanted = {
         projectId,
+        targetBranch,
+        // The windows only tell the stories of the project they show.
         targetBranches: [...this.stories.values()].flatMap((story) =>
           story.projectId === projectId && story.targetBranch
             ? [story.targetBranch]
             : [],
         ),
-      });
+      };
+      return pushProject(this.git(server), here, wanted, signal);
     }
     // This computer's parts of a story's step: none for a story there.
     if (
@@ -861,8 +885,8 @@ export class StoryServers {
     };
   }
 
-  private projectPath(projectId: string) {
-    for (const sync of this.deps.windowSyncs())
+  private projectPath(projectId: string, syncs = this.deps.windowSyncs()) {
+    for (const sync of syncs)
       for (const project of sync.projects)
         if (project.id === projectId) return project.path;
     return undefined;

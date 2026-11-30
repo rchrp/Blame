@@ -48,7 +48,7 @@ import {
 } from "../main/workspace-runtime.ts";
 import { ServerCallError } from "./server-protocol.ts";
 import type { ServerAgentPreview } from "./server-agent-preview.ts";
-import type { ProjectMirrors } from "./project-mirrors.ts";
+import type { ProjectMirrors, ProjectSync } from "./project-mirrors.ts";
 import { previewDevtoolsService } from "../main/preview-runtime/preview-devtools-service.ts";
 
 const execFileAsync = promisify(execFile);
@@ -171,12 +171,42 @@ function serverServices({
     createStoryWorktree: (input) => createStoryWorktree(input),
     checkHostDependencies: async (input) =>
       (await checkWorkspaceHostDependencies(input)) as { ok: boolean },
+    // A story placed here is about to start: an app that has its project
+    // open sends the branch it starts from first (no window may have told
+    // it), with the identity it commits with. With no such app, the copy
+    // serves as it is, unless the last sync of that branch failed. One
+    // whose app left, or gave no answer, failed too.
+    syncProject: async ({ root, targetBranch }) => {
+      const own = targetBranch || null;
+      const projectId = mirrors?.projectOf(root);
+      if (!mirrors || !projectId) return { targetBranch: own };
+      const ended = mirrors.begin(projectId, own);
+      try {
+        const sync = await ask<ProjectSync>(
+          "app.syncProject",
+          { projectId, root, targetBranch: own },
+          AbortSignal.timeout(syncLimitMs),
+        );
+        mirrors.synced(projectId, own, sync);
+        if (sync.problem) throw new ProjectProblem(sync.problem);
+      } catch (error) {
+        if (error instanceof ProjectProblem) throw error;
+        if (!noAppHasIt(error)) {
+          const why = syncFailure(error);
+          mirrors.failed(projectId, own, why);
+          throw new Error(why);
+        }
+        const why =
+          mirrors.held(projectId, own) ??
+          (await mirrors.unseen(projectId, own));
+        if (why) throw new Error(why);
+      } finally {
+        await ended();
+      }
+      const branch = await mirrors.startBranch(projectId, own);
+      return branch === null ? null : { targetBranch: branch };
+    },
     gitIdentity: async ({ root }) => {
-      // A story placed here is about to start: the app pushes its
-      // project's branch to the copy first, with the identity it commits
-      // with. With no app attached, the copy serves as it is.
-      const projectId = root ? mirrors?.projectOf(root) : undefined;
-      if (projectId) await askApp("app.syncProject", { projectId, root });
       const identity = await readGitIdentity({ root });
       return { available: identity.available, configured: identity.configured };
     },
@@ -357,6 +387,31 @@ function appAway(error: unknown) {
       error.code === "disconnected" ||
       error.code === "unknown_method")
   );
+}
+
+// No app to ask for a project, or only apps that do not have it open.
+function noAppHasIt(error: unknown) {
+  return error instanceof ServerCallError && error.code === "client_away";
+}
+
+// A push may take 10 minutes, and two are made.
+const syncLimitMs = 25 * 60_000;
+
+/** The sync ended, but its story cannot start. */
+class ProjectProblem extends Error {}
+
+function syncFailure(error: unknown) {
+  const again = "It is sent again once Blame is open with the project.";
+  if (error instanceof ServerCallError && error.code === "disconnected")
+    return `The connection to the app closed before the project was sent to the server. ${again}`;
+  if (error instanceof DOMException && error.name === "TimeoutError")
+    return `The app did not answer in time when the server asked for the project. ${again}`;
+  const why = error instanceof Error ? error.message : String(error);
+  // An app of before pushes all it knows of at once: one branch the server
+  // refuses fails them all, and it says so in Git's words alone.
+  return why.startsWith("Command failed: git push")
+    ? `An older Blame could not send the project to the server: update Blame on the computer it is open on. ${why}`
+    : why;
 }
 
 // Git where the worktree is: in the runtime VM with its identity, or here.

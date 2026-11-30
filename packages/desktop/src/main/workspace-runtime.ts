@@ -88,30 +88,38 @@ export function worktreeRoot(
   return platformWorktreeRoot(platform, env, mode);
 }
 
+/** Where a story's branch is worked on: a folder named as its branch is. */
 export function worktreePath(input: {
+  /** As `storyBranch` names it. */
+  branch: string;
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
   repositoryRoot: string;
-  storyId: string;
-  title: string;
   mode?: WorkspaceMode;
 }) {
   const platform = input.platform ?? process.platform;
   const repositoryName = repositoryBasename(input.repositoryRoot, platform);
-  const slug = storySlug(input.storyId, input.title);
   const root = platformWorktreeRoot(
     platform,
     input.env ?? process.env,
     input.mode ?? "local-container",
   );
-  const parts = [root, repositoryName, `story-${input.storyId}-${slug}`];
+  const folder = input.branch.slice(storyBranchPrefix.length);
+  const parts = [root, repositoryName, folder];
   return platform === "win32" && input.mode === "cloud-mirror"
     ? win32.join(...parts)
     : posix.join(...parts);
 }
 
+const storyBranchPrefix = "blame/";
+
 export function storyBranch(storyId: string, title: string) {
-  return `blame/story-${storyId}-${storySlug(storyId, title)}`;
+  return `${storyBranchStart(storyId)}${storySlug(storyId, title)}`;
+}
+
+/** How the branch of a story of that number starts, whatever its title. */
+export function storyBranchStart(storyId: string) {
+  return `${storyBranchPrefix}story-${storyId}-`;
 }
 
 export function storySlug(storyId: string, title: string) {
@@ -227,6 +235,9 @@ export async function run(
   let env = runtimeEnvironment(input, platform);
   const useAgent =
     execution === "virtualized" && useRuntimeAgent(platform, env);
+  // What Git says is read, so never translated. `LC_ALL` would also change
+  // how the project's hooks read text.
+  if (command === "git") env = { ...env, LANGUAGE: "en" };
   if (command === "git" && useAgent) {
     const { name, email } = getRuntimeGitIdentity();
     env = {

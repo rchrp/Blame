@@ -514,15 +514,18 @@ export async function applyProjectPreviewInitialization(
         worktree,
         previewManifest: input.previewManifest,
         runConfigurations: input.runConfigurations,
-        runConfigurationId: state.selectedConfigurationId,
+        // Not prepared yet, it is on its story's.
+        runConfigurationId:
+          state.selectedConfigurationId ?? input.runConfigurationId,
         hostDependenciesChecked: true,
         runtimeProfile: "local-container",
         databaseMode: input.databaseMode,
       },
-      { selectOnly: !running },
+      { selectOnly: !running, repair: true },
     );
     // A start checks the repair, be it the first one of a preview that was
-    // prepared. One that was stopped, or sleeps, stays so.
+    // on its configuration before it. One that was stopped, or sleeps,
+    // stays so.
     if (
       running ||
       (!state.lifecycle &&

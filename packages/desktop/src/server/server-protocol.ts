@@ -16,6 +16,9 @@ export const maxServerMessageBytes = 64 * 1024 * 1024;
 
 export type ServerError = { message: string; code?: string };
 
+/** What an app without a project says of it; one of before, without a code. */
+export const projectNotOpen = "The project is not open on this computer.";
+
 export type ServerMessage =
   | {
       kind: "hello";

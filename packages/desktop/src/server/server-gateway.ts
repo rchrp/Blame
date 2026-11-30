@@ -7,6 +7,7 @@
 import type { Duplex } from "node:stream";
 import { randomUUID } from "node:crypto";
 import {
+  projectNotOpen,
   ServerCallError,
   ServerPeer,
   serverProtocolVersion,
@@ -120,15 +121,15 @@ export class ServerGateway {
    * `client_away` when none does, since nothing here can do it.
    */
   async ask<Result>(method: string, input: unknown, signal?: AbortSignal) {
-    // The latest first; one that does not serve it (a probe, the installer)
-    // leaves it to the one before.
+    // The latest first; one that does not serve it (a probe, the installer,
+    // an app without the project open) leaves it to the one before.
     for (const client of [...this.clients].reverse()) {
       try {
         return await client.peer.request<Result>(method, input, signal);
       } catch (error) {
         if (
           !(error instanceof ServerCallError) ||
-          error.code !== "unknown_method"
+          (error.code !== "unknown_method" && error.message !== projectNotOpen)
         )
           throw error;
       }

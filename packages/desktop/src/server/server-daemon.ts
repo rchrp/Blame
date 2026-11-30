@@ -188,6 +188,9 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   gateway.serve("server.projectMirrorCheckout", (value) =>
     mirrors.checkout(value as Parameters<typeof mirrors.checkout>[0]),
   );
+  gateway.serve("server.projectMirrorHas", (value) =>
+    mirrors.has(value as Parameters<typeof mirrors.has>[0]),
+  );
   // The project's preview variables as the app has them, sealed here with
   // this server's key: its stories' previews start with them.
   gateway.serve("server.projectVariables", async (value) => {

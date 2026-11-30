@@ -11,7 +11,7 @@ import {
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 
 // The workspace server runs in plain Node, as a headless Blame server runs
 // it: loading Electron or one of its packages fails here at once, and its
@@ -97,8 +97,8 @@ test("a project folder works as a Direct story's workspace, with no Electron loa
   }
 });
 
-test("a preview is prepared, and its setup repaired, as its story needs it", async (t) => {
-  // Docker, which refuses everything: what is asked of it is what counts.
+/** Stories' previews, on a Docker that refuses everything: what it is asked counts. */
+async function storyPreviews(t: TestContext) {
   const asked: string[] = [];
   const { localDockerHost, useLocalDockerHost } =
     await import("./preview-runtime/local/local-preview-runner.ts");
@@ -170,30 +170,15 @@ test("a preview is prepared, and its setup repaired, as its story needs it", asy
     asked.length = 0;
     return worktree;
   };
-  const story = async (
-    name: string,
-    { runConfigurationId = "admin", startsNext = false } = {},
-  ) => {
-    const worktree = await repository(name);
-    await server.prepareProjectPreview({
-      ...setup,
-      worktree,
-      runConfigurationId,
-      hostDependenciesChecked: true,
-      runtimeProfile: "local-container",
-      ...(startsNext ? { startsNext } : {}),
-    });
-    return worktree;
-  };
   const stateFile = (worktree: string) =>
     join(worktree, ".blame/initialization/preview-runtime-state.json");
   const state = async (worktree: string) =>
     JSON.parse(await readFile(stateFile(worktree), "utf8")) as {
       desiredStatus: string;
       lifecycle?: { status: string };
-      selectedConfigurationId: string;
+      selectedConfigurationId?: string;
     };
-  const repair = (worktree: string) =>
+  const repair = (worktree: string, runConfigurationId?: string) =>
     server.applyProjectPreviewInitialization({
       ...setup,
       databaseMode: "compose",
@@ -201,7 +186,45 @@ test("a preview is prepared, and its setup repaired, as its story needs it", asy
       repairSessionId: "repair",
       storyId: "story",
       worktree,
+      ...(runConfigurationId ? { runConfigurationId } : {}),
     } as never);
+  const prepare = (
+    worktree: string,
+    { runConfigurationId = "admin", startsNext = false } = {},
+  ) =>
+    server.prepareProjectPreview({
+      ...setup,
+      worktree,
+      runConfigurationId,
+      hostDependenciesChecked: true,
+      runtimeProfile: "local-container",
+      ...(startsNext ? { startsNext } : {}),
+    });
+  return { asked, prepare, repair, repository, state, stateFile };
+}
+
+// Stopped by the person on the configuration it ran.
+const stopped = {
+  desiredStatus: "stopped",
+  lifecycle: {
+    phase: "idle",
+    since: "2026-11-30T10:00:00.000Z",
+    status: "idle",
+  },
+  selectedConfigurationId: "admin",
+};
+
+test("a preview is prepared, and its setup repaired, as its story needs it", async (t) => {
+  const { asked, prepare, repair, repository, state, stateFile } =
+    await storyPreviews(t);
+  const story = async (
+    name: string,
+    options?: Parameters<typeof prepare>[1],
+  ) => {
+    const worktree = await repository(name);
+    await prepare(worktree, options);
+    return worktree;
+  };
 
   // A start follows: it prepares what it needs itself, and recovery would
   // make it if it were lost.
@@ -231,29 +254,10 @@ test("a preview is prepared, and its setup repaired, as its story needs it", asy
   assert.equal(repaired.lifecycle?.status, "error");
 
   // Stopped by the person, it stays so, and keeps its configuration.
-  const stopped = {
-    desiredStatus: "stopped",
-    lifecycle: {
-      phase: "idle",
-      since: "2026-11-30T10:00:00.000Z",
-      status: "idle",
-    },
-    selectedConfigurationId: "admin",
-  };
   await writeFile(stateFile(followed), JSON.stringify(stopped));
   asked.length = 0;
   await repair(followed);
   assert.deepEqual(await state(followed), stopped);
-  assert.deepEqual(asked, []);
-
-  // Not prepared yet, its configuration is still to be chosen: a start of
-  // the default one would keep it.
-  const early = await repository("early");
-  await repair(early);
-  assert.deepEqual(await state(early), {
-    desiredStatus: "stopped",
-    selectedConfigurationId: "web",
-  });
   assert.deepEqual(asked, []);
 
   // One that runs on the person's computer only has nothing to start.
@@ -269,6 +273,83 @@ test("a preview is prepared, and its setup repaired, as its story needs it", asy
   await repair(hostOnly);
   assert.deepEqual(await state(hostOnly), selected);
   assert.deepEqual(asked, []);
+});
+
+test("a preview repaired before it is prepared is on its story's configuration", async (t) => {
+  const { asked, prepare, repair, repository, state, stateFile } =
+    await storyPreviews(t);
+  const selected = {
+    desiredStatus: "stopped",
+    selectedConfigurationId: "admin",
+  };
+  // Started, which Docker refuses, on its story's configuration.
+  const failed = async (worktree: string) => {
+    const { desiredStatus, lifecycle, selectedConfigurationId } =
+      await state(worktree);
+    assert.deepEqual(
+      [desiredStatus, lifecycle?.status, selectedConfigurationId],
+      ["running", "error", "admin"],
+    );
+  };
+
+  // Nothing starts at first. Then its next repair, or its agent, starts the
+  // story's own, not the default one.
+  const twice = await repository("repaired-twice");
+  await repair(twice, "admin");
+  assert.deepEqual(await state(twice), selected);
+  assert.deepEqual(asked, []);
+  await assert.rejects(repair(twice, "admin"));
+  await failed(twice);
+  const started = await repository("repaired-started");
+  await repair(started, "admin");
+  assert.deepEqual(await state(started), selected);
+  assert.deepEqual(asked, []);
+  // As `waitFor=ready` does.
+  await assert.rejects(
+    server.controlProjectPreview({ action: "start", worktree: started }),
+  );
+  await failed(started);
+
+  // With none chosen yet, or one its setup does not have, none is selected,
+  // however many repairs (an older Blame's say none): the one chosen later is.
+  const late: string[] = [];
+  for (const unknown of [undefined, "gone"]) {
+    const worktree = await repository(`late-${unknown}`);
+    await repair(worktree, unknown);
+    await repair(worktree, unknown);
+    assert.deepEqual(await state(worktree), { desiredStatus: "stopped" });
+    late.push(worktree);
+  }
+  const [chosen, unprepared] = late as [string, string];
+  await repair(chosen, "admin");
+  assert.deepEqual(await state(chosen), selected);
+  assert.deepEqual(asked, []);
+  await assert.rejects(repair(chosen, "admin"));
+  await failed(chosen);
+
+  // What it has is kept, whatever the repair says: prepared, running (even
+  // if that failed), stopped by the person or asleep.
+  const kept = await repository("kept");
+  await repair(kept, "admin");
+  for (let run = 0; run < 2; run += 1) {
+    await assert.rejects(repair(kept, "web"));
+    await failed(kept);
+  }
+  asked.length = 0;
+  for (const phase of ["idle", "suspended"]) {
+    const used = { ...stopped, lifecycle: { ...stopped.lifecycle, phase } };
+    await writeFile(stateFile(kept), JSON.stringify(used));
+    await repair(kept, "web");
+    assert.deepEqual(await state(kept), used);
+  }
+  assert.deepEqual(asked, []);
+
+  // Prepared afterwards, each is on its story's configuration.
+  for (const worktree of [twice, started, chosen, unprepared]) {
+    await prepare(worktree);
+    assert.equal((await state(worktree)).selectedConfigurationId, "admin");
+  }
+  assert.deepEqual(await state(unprepared), selected);
 });
 
 test("a service's log reaches the clients through the event sink", async () => {

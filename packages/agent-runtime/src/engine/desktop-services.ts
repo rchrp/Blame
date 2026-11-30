@@ -119,6 +119,16 @@ export type DesktopServices = {
     runtimeProfile: "local-container" | "vercel-compose";
     workspaceMode: "local-container" | "cloud-mirror" | "direct";
   }): Promise<{ ok: boolean }>;
+  // On the person's server, before a story starts: the branch it starts from
+  // (its own, else the project folder's), sent to the server's copy by an
+  // app that has the project open, and given back. With no such app, the
+  // copy serves as it is; null with none to start from yet. It throws why
+  // the branch may be older there, until a sync of it succeeds.
+  syncProject?(input: {
+    root: string;
+    /** The story's own. */
+    targetBranch?: string | null;
+  }): Promise<{ targetBranch: string | null } | null>;
   // Whether Git has a name and an email to commit with here.
   gitIdentity?(input: {
     root: string;
@@ -187,7 +197,7 @@ export type DesktopServices = {
 };
 
 export type CreateStoryWorktreeInput = {
-  /** The branch the story recorded on an earlier run, if any. */
+  /** The branch the story recorded on an earlier run or try, if any. */
   branch?: string | null;
   /** Run in the project folder instead of a new worktree. */
   direct?: boolean;
@@ -198,6 +208,8 @@ export type CreateStoryWorktreeInput = {
   /** The branch the story starts from and merges into; else the project folder's. */
   targetBranch?: string | null;
   title: string;
+  /** The worktree recorded with that branch: both are kept, whatever the title. */
+  worktree?: string | null;
 };
 
 export type StoryWorktree = {
@@ -244,6 +256,7 @@ export const desktopServiceNames = [
   "refreshPreviewDependencies",
   "createStoryWorktree",
   "checkHostDependencies",
+  "syncProject",
   "gitIdentity",
   "prepareStoryTurn",
   "stopStoryRuntime",

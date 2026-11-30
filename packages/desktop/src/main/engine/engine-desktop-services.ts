@@ -242,6 +242,7 @@ async function applyPreviewInitialization(input: unknown) {
     previewManifest: request.previewManifest,
     reason: request.reason,
     repairSessionId: request.repairSessionId,
+    runConfigurationId: request.runConfigurationId,
     runConfigurations: request.runConfigurations,
     storyId: String(request.storyId ?? "preview-repair"),
     worktree: String(request.worktree ?? ""),
