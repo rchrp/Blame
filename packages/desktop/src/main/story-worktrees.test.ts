@@ -47,6 +47,8 @@ process.env.BLAME_CLOUD_WORKTREE_ROOT = join(scratch, "worktrees");
 const failing = join(scratch, "failing");
 // What it does first the second time it lists the worktrees.
 const onSecondList = join(scratch, "second-list");
+// What it does first when it makes a story's branch.
+const onNewBranch = join(scratch, "new-branch");
 // One whose messages are translated, and that says which language it is asked.
 const translated = join(scratch, "translated");
 if (process.platform !== "win32") {
@@ -69,6 +71,9 @@ if [ -f "${onSecondList}" ] && [ "$1 $2" = "worktree list" ]; then
   if mkdir "${onSecondList}.first" 2>/dev/null; then :
   else . "${onSecondList}"; rm -f "${onSecondList}"; fi
 fi
+if [ -f "${onNewBranch}" ]; then
+  case "$*" in "branch blame/"*) . "${onNewBranch}"; rm -f "${onNewBranch}";; esac
+fi
 if [ -f "${translated}" ]; then
   echo "$LANGUAGE" >> "${translated}"
   "${real}" "$@" 2>/dev/null || { echo "fatal : une erreur" >&2; exit 128; }
@@ -79,7 +84,7 @@ exec "${real}" "$@"
     { mode: 0o755 },
   );
 }
-const { addScript, createWorktree, removeGitWorktree } =
+const { createWorktree, removeGitWorktree } =
   await import("./story-worktrees.ts");
 const { commandsScript, findWorktree, linkScript, storyWorktreeLock } =
   await import("./workspaces/story-place.ts");
@@ -286,6 +291,22 @@ test("a worktree Git could not fill leaves no branch behind", async (t) => {
   assert.deepEqual(branches(), [made.branch]);
   assert.deepEqual(worktrees(), [made.worktree]);
 });
+
+test(
+  "a worktree Git did not begin leaves nothing behind",
+  posixOnly,
+  async (t) => {
+    const { root, branches, worktrees } = await project(t);
+    t.after(() => rm(failing, { force: true }));
+    const tried = story(root, "Add login");
+    await writeFile(failing, "*|worktree add*");
+    await assert.rejects(tried.startUnrecorded(), /try again/);
+    assert.deepEqual([...branches(), ...worktrees()], []);
+    const made = await tried.start();
+    assert.equal(made.branch, "blame/story-US-004-add-login");
+    assertComplete(made.worktree, made.branch);
+  },
+);
 
 test("a worktree whose files were lost is made again on its branch", async (t) => {
   const { root, branches, worktrees } = await project(t);
@@ -1829,33 +1850,29 @@ for (const where of [
   });
 
 test(
-  "a worktree is made in a folder that only it made, once",
+  "a folder that another start makes first is left to it",
   posixOnly,
   async (t) => {
-    const { root } = await project(t);
-    const folder = join(await mkdtemp(join(scratch, "add-")), "worktree");
-    git(root, "branch", "story");
-    const add = async (...args: string[]) => {
-      const adding = spawn("sh", ["-c", addScript, "lock", folder, ...args], {
-        cwd: root,
-        stdio: "ignore",
-      });
-      return (await once(adding, "exit"))[0] as number;
-    };
-    // One that fails leaves nothing.
-    assert.notEqual(await add("worktree", "add", folder, "missing"), 0);
-    assert.ok(!existsSync(folder));
-    // Run twice, as in the runtime VM: one makes it, the other leaves it.
-    const codes = await Promise.all(
-      [0, 1].map(() => add("worktree", "add", folder, "story")),
-    );
-    assert.deepEqual(codes.filter((code) => code === 0).length, 1);
-    assertComplete(folder, "story");
-    // Nor is one that is there taken, even empty.
-    git(root, "worktree", "remove", "--force", folder);
-    await mkdir(folder);
-    assert.notEqual(await add("worktree", "add", folder, "story"), 0);
-    assert.deepEqual(await readdir(folder), []);
+    const { root, branches, worktrees } = await project(t);
+    // Where one of its name was is free.
+    const { branch, worktree } = await story(
+      root,
+      "Add login",
+      otherStoryId,
+    ).start();
+    git(root, "worktree", "remove", "--force", "--force", worktree);
+    git(root, "branch", "-q", "-D", branch);
+    const tried = story(root, "Add login");
+    t.after(() => rm(onNewBranch, { force: true }));
+    await writeFile(onNewBranch, `mkdir "${worktree}"\n`);
+    await assert.rejects(tried.start(), /There is already a folder in/);
+    assert.ok(!existsSync(onNewBranch), "it was made");
+    assert.deepEqual(await readdir(worktree), []);
+    assert.deepEqual([...branches(), ...worktrees()], []);
+    const made = await tried.start();
+    assert.notEqual(made.worktree, worktree);
+    assertComplete(made.worktree, made.branch);
+    assert.deepEqual(await readdir(worktree), []);
   },
 );
 

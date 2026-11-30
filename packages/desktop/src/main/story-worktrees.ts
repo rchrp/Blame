@@ -233,29 +233,12 @@ async function lockStoryWorktree(context: WorktreeCreationContext) {
 
 // Git fills a folder that is there when it is empty, but two of them may
 // find it so at the same time, then mix their files, or remove the other's.
-// Making it is what only one can do. In the runtime VM, it is one command:
-// run a second time, it finds the folder there.
-export const addScript = `folder=$1
-shift
-mkdir "$folder" || exit
-git "$@" && exit
-code=$?
-rmdir "$folder" 2>/dev/null
-exit "$code"`;
-
-async function addInNewFolder(
-  context: WorktreeCreationContext,
-  args: string[],
-) {
-  const { mode, repositoryRoot, storyId, worktree } = context;
-  const execution = workspaceExecution(mode);
+// Making it is what only one can do.
+async function makeFolder({ mode, worktree }: WorktreeCreationContext) {
   if (runtimeManagedPath(worktree)) {
-    const lock = storyWorktreeLock(storyId);
-    await run("sh", ["-c", addScript, lock, worktree, ...args], {
-      cwd: repositoryRoot,
-      execution,
-    }).catch((error: unknown) => {
-      throw scriptError(`The worktree ${worktree} could not be made.`, error);
+    const execution = workspaceExecution(mode);
+    await run("mkdir", [worktree], { execution }).catch((error: unknown) => {
+      throw scriptError(`The folder ${worktree} could not be made.`, error);
     });
     return;
   }
@@ -264,13 +247,13 @@ async function addInNewFolder(
       ? new Error(`There is already a folder in ${worktree}.`, { cause: error })
       : error;
   });
-  try {
-    await runRuntimeGit(repositoryRoot, args, execution);
-  } catch (error) {
-    // Git may have removed it, or left it as it was.
-    await rmdir(worktree).catch(() => undefined);
-    throw error;
-  }
+}
+
+// Git may have removed it, or left it as it was. With anything in it, it stays.
+async function removeEmptyFolder({ mode, worktree }: WorktreeCreationContext) {
+  if (runtimeManagedPath(worktree))
+    await run("rmdir", [worktree], { execution: workspaceExecution(mode) });
+  else await rmdir(worktree);
 }
 
 async function addStoryWorktree(context: WorktreeCreationContext) {
@@ -292,8 +275,12 @@ async function addStoryWorktree(context: WorktreeCreationContext) {
     worktree,
   });
   try {
+    await makeFolder(context);
     await timedWorktreeCreateStep(timings, "git worktree add", () =>
-      addInNewFolder(context, args),
+      git(args).catch(async (error: unknown) => {
+        await removeEmptyFolder(context).catch(() => undefined);
+        throw error;
+      }),
     );
   } catch (error) {
     // Git removes a worktree it could not fill, not the branch made for it,
