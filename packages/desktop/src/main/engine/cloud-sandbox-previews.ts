@@ -1,12 +1,10 @@
 // The preview sessions of Cloud Sandbox stories, as the app wakes their
-// sandboxes (cloud-story-sandbox.ts): found, created from the project's
-// folder (its manifest and preview variables; its files are not sent: the
-// sandbox gets the project's Git bundle instead), resumed, read.
+// sandboxes (cloud-story-sandbox.ts): found, created from the account's
+// preview setup and the project's preview variables (its files are not
+// sent: the sandbox gets the project's Git bundle instead), resumed, read.
 
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
-import { join } from "node:path";
 import { promisify } from "node:util";
 import { hostGitCommand } from "../host-git.ts";
 import { agentGithubAccessLevel } from "../ipc/agent-github-access-ipc.ts";
@@ -24,28 +22,16 @@ export function cloudSandboxes(
       find: async (storyId) =>
         (await previews.findForUserStory(storyId, "vercel-compose")).session ??
         null,
-      create: async (story, projectPath) => {
+      create: async (story, projectPath, setup) => {
         if (!story.consentAt)
           throw new Error(
             "Agree to send this project to Blame's cloud first: start a Cloud Sandbox preview once.",
           );
-        const manifest = await readFile(
-          join(
-            projectPath,
-            ".blame",
-            "initialization",
-            "preview-manifest.json",
-          ),
-          "utf8",
-        ).catch(() => {
-          throw new Error(
-            "Set up the project's preview environment before its first Cloud Sandbox story.",
-          );
-        });
         return previews.create({
           userStoryId: story.storyId,
           profile: "vercel-compose",
-          previewManifest: JSON.parse(manifest),
+          previewManifest: setup.previewManifest as never,
+          accountSetup: { databaseMode: setup.databaseMode },
           cloudUploadConsentAt: story.consentAt,
           operationId: randomUUID(),
           localPath: projectPath,

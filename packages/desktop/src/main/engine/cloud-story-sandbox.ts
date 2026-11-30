@@ -29,6 +29,12 @@ export type CloudStory = {
 const callTimeoutMs = 3 * 60_000;
 const uploadTimeoutMs = 10 * 60_000;
 
+/** The project's preview setup, as its account keeps it. */
+export type AccountPreviewSetup = {
+  previewManifest: unknown;
+  databaseMode?: "compose" | "existing" | null;
+};
+
 type SessionView = {
   id: string;
   sourceRevision?: string | null;
@@ -38,10 +44,17 @@ type SessionView = {
 
 export type CloudSandboxDeps = {
   api(): { url: string; token: string } | undefined;
-  /** The story's session: found, or created from its project's folder. */
+  /**
+   * The story's session: found, or created with the project's preview setup
+   * and variables. One created again is the same, with its variables now.
+   */
   previews: {
     find(storyId: string): Promise<SessionView | null>;
-    create(story: CloudStory, projectPath: string): Promise<SessionView>;
+    create(
+      story: CloudStory,
+      projectPath: string,
+      setup: AccountPreviewSetup,
+    ): Promise<SessionView>;
     command(sessionId: string, command: { type: string }): Promise<SessionView>;
     get(sessionId: string): Promise<SessionView>;
   };
@@ -95,13 +108,20 @@ export async function wakeCloudStory(
     await deps.previews.command(session.id, { type: "destroy-host" });
     session = null;
   }
+  const create = async (path: string) =>
+    deps.previews.create(
+      story,
+      path,
+      await accountPreviewSetup(api, story.projectId, deps.fetch ?? fetch),
+    );
+  const createdHere = !session;
   if (!session) {
     if (!projectPath)
       throw new Error("Open the story's project to start its cloud sandbox.");
-    session = await deps.previews.create(story, projectPath);
+    session = await create(projectPath);
   }
   session = await running(session, deps, assertNeeded);
-  const call = agentServerCall(api, session.id, deps.fetch ?? fetch);
+  let call = agentServerCall(api, session.id, deps.fetch ?? fetch);
   const { project } = await call<{ project: unknown }>({
     action: "project-status",
   });
@@ -110,6 +130,12 @@ export async function wakeCloudStory(
       throw new Error(
         "Open the story's project to send it to its cloud sandbox.",
       );
+    // Created by the API before its agent ever started: it has no variables
+    // yet, which only this computer knows.
+    if (!createdHere && !story.session) {
+      session = await running(await create(projectPath), deps, assertNeeded);
+      call = agentServerCall(api, session.id, deps.fetch ?? fetch);
+    }
     await sendProject(story, projectPath, call, deps);
   }
   assertNeeded();
@@ -121,6 +147,42 @@ export async function wakeCloudStory(
     url: grant.url,
     headers: { "x-blame-preview-capability": grant.capability },
     sessionId: session.id,
+  };
+}
+
+// A project's folder has no preview setup of its own: only its stories'
+// worktrees do, from the account's.
+async function accountPreviewSetup(
+  api: { url: string; token: string },
+  projectId: string,
+  fetchImplementation: typeof fetch,
+): Promise<AccountPreviewSetup> {
+  const response = await fetchImplementation(
+    `${api.url}/projects/${encodeURIComponent(projectId)}/initialization`,
+    {
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${api.token}`,
+      },
+      signal: AbortSignal.timeout(30_000),
+    },
+  );
+  if (!response.ok)
+    throw new Error(
+      `The project's preview environment could not be read (${response.status}).`,
+    );
+  const body = (await response.json()) as {
+    data?: { initialization?: AccountPreviewSetup | null };
+    initialization?: AccountPreviewSetup | null;
+  };
+  const setup = (body.data ?? body).initialization;
+  if (!setup?.previewManifest)
+    throw new Error(
+      "Set up the project's preview environment before its first Cloud Sandbox story.",
+    );
+  return {
+    previewManifest: setup.previewManifest,
+    databaseMode: setup.databaseMode,
   };
 }
 

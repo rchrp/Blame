@@ -1,4 +1,5 @@
 import { cloudPreviewEnvironment } from "../preview-environment/cloud-environment.ts";
+import type { PreviewDatabaseMode } from "../preview-environment/database-environment.ts";
 import type {
   ComponentPreviewSandboxCursor,
   ComponentPreviewSandboxStart,
@@ -46,11 +47,18 @@ export class PreviewService {
 
   async create(input: ManagedPreviewCreateInput) {
     const sourceMetadata = await this.sync.prepareInitial(input.localPath);
-    const { localPath: _localPath, ...cloudInput } = input;
+    const { localPath, accountSetup, ...cloudInput } = input;
     // Without a readable setup, the preview starts with the manifest alone.
-    const environment = await cloudPreviewEnvironment(input.localPath).catch(
-      () => undefined,
-    );
+    const environment = await cloudPreviewEnvironment(
+      localPath,
+      accountSetup && {
+        manifest: input.previewManifest,
+        databaseMode: accountSetup.databaseMode,
+      },
+    ).catch((error: unknown) => {
+      log.warn("The cloud preview starts without its variables", error);
+      return undefined;
+    });
     const session = await this.cloudClient().create({
       ...cloudInput,
       sourceMetadata,
@@ -220,4 +228,6 @@ export class PreviewService {
 
 export type ManagedPreviewCreateInput = CloudManagedPreviewCreateInput & {
   localPath: string;
+  /** The manifest is the account's: `localPath` is a project's own folder. */
+  accountSetup?: { databaseMode?: PreviewDatabaseMode | null };
 };

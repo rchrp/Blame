@@ -1,7 +1,12 @@
 import { posix } from "node:path";
+import { parsePreviewManifest } from "@blame/agent-runtime/preview-manifest";
 import type { PreviewEnvironmentSecrets } from "@blame/preview-runtime";
 import { materializePreviewEnvValues } from "../workspace-env.ts";
-import { readLocalDatabaseMode } from "../preview-runtime/local/local-preview-files.ts";
+import {
+  compileLocalPreviewPlan,
+  readLocalDatabaseMode,
+} from "../preview-runtime/local/local-preview-files.ts";
+import type { PreviewDatabaseMode } from "./database-environment.ts";
 import { localPreviewContext } from "../preview-runtime/local/local-preview-runner.ts";
 import { runtimeEnvFileName } from "./dotenv.ts";
 import { worktreeEnvDeclarations } from "./env-declarations.ts";
@@ -14,14 +19,26 @@ import { resolveWorktreeEnvironment } from "./worktree-environment.ts";
 // The cloud origin is only known once the sandbox runs, and a database on
 // this computer is out of a sandbox's reach, so neither is rewritten here.
 
+/**
+ * `setup` is the account's, for a project's own folder: only a story's
+ * worktree has its setup in files.
+ */
 export async function cloudPreviewEnvironment(
   worktree: string,
+  setup?: {
+    manifest: unknown;
+    databaseMode?: PreviewDatabaseMode | null;
+  },
 ): Promise<PreviewEnvironmentSecrets> {
-  const context = await localPreviewContext(worktree);
-  const databaseMode = await readLocalDatabaseMode(worktree);
+  const plan = setup
+    ? compileLocalPreviewPlan(parsePreviewManifest(setup.manifest))
+    : (await localPreviewContext(worktree)).plan;
+  const databaseMode = setup
+    ? setup.databaseMode
+    : await readLocalDatabaseMode(worktree);
   const environment = await resolveWorktreeEnvironment({
     worktree,
-    plan: context.plan,
+    plan,
     bindings: {},
     databaseMode,
     declarations: await worktreeEnvDeclarations(worktree),
