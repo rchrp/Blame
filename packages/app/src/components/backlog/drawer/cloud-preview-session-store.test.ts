@@ -161,13 +161,13 @@ test("keeps the sandbox's time when its drawer closes and opens again", () => {
   assert.equal(clock.seconds, 42, "the API's total, with nothing added")
   assert.equal(clock.shown, 43, "what was shown does not go back")
   assert.equal(told, 2)
-  // A sample that brings nothing, or comes late, tells no one.
+  // One that comes late changes nothing of it.
   publishCloudPreviewSession(
     writer,
     storageId,
     usageSession("2026-08-10T10:00:01.000Z", 41)
   )
-  assert.equal(told, 2)
+  assert.equal(sandboxClock(first.id)?.seconds, 42)
   assert.equal(sandboxClock("another"), undefined)
   stopClock()
 })

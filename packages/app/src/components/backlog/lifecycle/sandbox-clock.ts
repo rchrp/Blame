@@ -1,13 +1,17 @@
 import type { PreviewSessionView } from "@blame/preview-runtime"
 
 // How long a sandbox has run, and what it cost. The API counts it, up to
-// `observedAt`; the app only adds the time since then while it runs. What
-// was shown never goes back: an answer that comes out a little lower holds
-// it until the real total catches up, so nothing is ever counted twice.
+// `observedAt`; the app only adds the time since then while it runs, as far
+// as this window followed it: between two openings of its drawer, or while
+// the API is silent, it may have slept. What was shown never goes back: an
+// answer that comes out a little lower holds it until the real total catches
+// up, so nothing is ever counted twice.
 
-// An answer says nothing of what came long after it, sleep included: with
-// no newer one, the time waits rather than run ahead.
-const maxLiveMs = 90_000
+// An answer is read every few seconds while the time shows.
+const followedMs = 15_000
+// The most that is added to a total read while nothing was followed yet: it
+// may come from before the sandbox slept.
+const unfollowedMs = 90_000
 
 type SandboxUsage = NonNullable<PreviewSessionView["usage"]>
 
@@ -19,6 +23,8 @@ export type SandboxClock = {
   costUsd: number
   /** The most that was shown. */
   shown: number
+  /** When this window last had an answer. */
+  readAt: number
   /** The API's last answer, as it gave it. */
   answer: { activeSeconds: number; observedAt: number }
   /** An older API: its total leaves the run under way out. */
@@ -34,32 +40,41 @@ export function nextSandboxClock(
   const observedAt = Date.parse(usage.observedAt)
   if (!Number.isFinite(observedAt)) return previous
   const answer = { activeSeconds: usage.activeSeconds, observedAt }
+  const unfollowed = Math.max(observedAt, now - unfollowedMs)
   if (!previous)
     return {
       answer,
-      at: observedAt,
+      at: unfollowed,
       costUsd: usage.estimatedCostUsd,
       leavesOutRun: false,
+      readAt: now,
       running,
       seconds: usage.activeSeconds,
       shown: 0,
     }
   // A late answer, after a newer one: the newer one holds.
-  if (observedAt < previous.answer.observedAt) return previous
+  if (observedAt < previous.answer.observedAt)
+    return { ...previous, readAt: now }
+  const same = observedAt === previous.answer.observedAt
+  const followed = now - previous.readAt <= followedMs
   // Awake again, with the total from before it slept: it runs from now.
-  if (running && !previous.running && observedAt === previous.answer.observedAt)
-    return { ...previous, at: Math.max(previous.at, now), running }
+  if (same && running && !previous.running)
+    return { ...previous, at: now, readAt: now, running }
+  // The same total once more: counted on, as far as it was followed.
+  if (same && running)
+    return {
+      ...previous,
+      at: followed ? previous.at : Math.max(previous.at, unfollowed),
+      readAt: now,
+    }
   const bothRunning = previous.running && running
   const leavesOutRun = apiLeavesOutRun(previous, answer, bothRunning)
   return {
     answer,
-    // The same total again counts from where it did.
-    at:
-      bothRunning && observedAt === previous.answer.observedAt
-        ? previous.at
-        : observedAt,
+    at: followed ? observedAt : unfollowed,
     costUsd: Math.max(previous.costUsd, usage.estimatedCostUsd),
     leavesOutRun,
+    readAt: now,
     running,
     seconds: leavesOutRun
       ? Math.max(
@@ -74,9 +89,8 @@ export function nextSandboxClock(
 
 /** The seconds to show now. */
 export function sandboxClockSeconds(clock: SandboxClock, now: number) {
-  const live = clock.running
-    ? Math.min(Math.max(0, now - clock.at), maxLiveMs) / 1000
-    : 0
+  const followedUntil = Math.min(now, clock.readAt + followedMs)
+  const live = clock.running ? Math.max(0, followedUntil - clock.at) / 1000 : 0
   return Math.max(clock.shown, Math.floor(clock.seconds + live))
 }
 

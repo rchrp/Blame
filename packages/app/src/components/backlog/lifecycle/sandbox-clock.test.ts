@@ -23,12 +23,29 @@ class Screen {
     running = true,
     estimatedCostUsd = 0
   ) {
+    return this.answerAt(
+      second,
+      second,
+      activeSeconds,
+      running,
+      estimatedCostUsd
+    )
+  }
+
+  /** An answer read later than it was observed. */
+  answerAt(
+    observed: number,
+    second: number,
+    activeSeconds: number,
+    running = true,
+    estimatedCostUsd = 0
+  ) {
     this.clock = nextSandboxClock(
       this.clock,
       {
         activeSeconds,
         estimatedCostUsd,
-        observedAt: new Date(at(second)).toISOString(),
+        observedAt: new Date(at(observed)).toISOString(),
       },
       running,
       at(second)
@@ -85,8 +102,10 @@ test("the total holds when the drawer closes and opens again", () => {
   const screen = new Screen()
   screen.answer(0, 100)
   assert.equal(screen.show(5), 105)
-  // Closed for half an hour, of which the sandbox slept all but a minute:
-  // what it would have been is never shown.
+  // Closed for half an hour, of which the sandbox slept all but a minute.
+  // Opened again, it shows before its first answer: not what it would have
+  // been, which would then be held.
+  assert.equal(screen.show(1_800), 115)
   assert.equal(screen.answer(1_800, 165), 165)
   assert.equal(screen.show(1_801), 166)
   screen.neverWentBack()
@@ -104,14 +123,36 @@ test("waking up never counts the time it slept", () => {
   screen.neverWentBack()
 })
 
-test("an answer from long ago never makes the time run ahead", () => {
+test("followed all along, it counts on from a total that is not renewed", () => {
+  const screen = new Screen()
+  screen.answer(0, 60)
+  // The provider does not answer the API for five minutes: its sandbox is
+  // still read as running every few seconds.
+  for (let second = 2; second <= 300; second += 2) screen.again(second, true)
+  assert.equal(screen.show(300), 360)
+  assert.equal(screen.answer(302, 362), 362, "and there is nothing to catch up")
+  screen.neverWentBack()
+})
+
+test("a total from long ago never makes the time run ahead", () => {
   const screen = new Screen()
   // First seen awake, with a total from two hours ago.
-  screen.answer(0, 754)
+  screen.answerAt(0, 7_200, 754)
   assert.equal(screen.show(7_200), 754 + 90)
   assert.equal(screen.answer(7_201, 800), 844, "held")
-  assert.equal(screen.show(7_230), 844)
-  assert.equal(screen.show(7_246), 845, "and caught up with, soon after")
+  screen.answer(7_230, 829)
+  assert.equal(screen.show(7_244), 844, "until it is caught up with")
+  assert.equal(screen.answer(7_250, 849), 849)
+  screen.neverWentBack()
+})
+
+test("a silent API stops the time rather than let it be guessed", () => {
+  const screen = new Screen()
+  screen.answer(0, 10)
+  assert.equal(screen.show(15), 25)
+  assert.equal(screen.show(600), 25, "it may have slept meanwhile")
+  assert.equal(screen.answer(601, 611), 611, "it had not")
+  assert.equal(screen.show(603), 613)
   screen.neverWentBack()
 })
 
