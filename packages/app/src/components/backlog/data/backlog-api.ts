@@ -55,6 +55,9 @@ export function createBacklogApi(connection: ApiConnection) {
               ...(input.agentLastError
                 ? { agentLastError: boundedError(input.agentLastError) }
                 : {}),
+              ...(input.summary === undefined
+                ? {}
+                : { summary: sentSummary(input.summary) }),
               fileAttachments,
             }),
             method: "PATCH",
@@ -131,6 +134,7 @@ async function createInitialUserStory(
     await request<unknown>(connection, baseUrl, "/projects/user-stories", {
       body: JSON.stringify({
         ...input,
+        summary: sentSummary(input.summary),
         fileAttachments: storedFileAttachments(input.fileAttachments),
         fileAttachmentUploadPending: uploadsPending,
       }),
@@ -205,6 +209,9 @@ function userStory(value: unknown, options: UserStoryOptions = {}) {
     ...story,
     id,
     storyNumber: story.storyNumber,
+    ...(typeof story.summary === "string" && !story.summary.trim()
+      ? { summary: "" }
+      : {}),
   } as UserStory
   if (options.detail !== false || "codeSelectionAttachments" in story) {
     output.codeSelectionAttachments = codeSelectionAttachments(
@@ -305,6 +312,13 @@ async function responseMessage(response: Response) {
     return `Request failed with status ${response.status}`
   }
   return `Request failed with status ${response.status}`
+}
+
+// The API reads an empty text as none: it refuses a new story's, and leaves
+// a story's description as it was. A blank one goes as a space instead, and
+// is read back as empty.
+function sentSummary(summary: string) {
+  return summary.trim() ? summary : " "
 }
 
 // The API keeps up to this much of the agent's last error; a provider's

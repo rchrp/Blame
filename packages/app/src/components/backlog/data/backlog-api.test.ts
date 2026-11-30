@@ -33,6 +33,41 @@ test("bounds the agent's last error before sending a story update", async () => 
   }
 })
 
+test("a blank description is saved, and read back as empty", async () => {
+  const originalFetch = globalThis.fetch
+  const sent: unknown[] = []
+  // As the API does it: an empty text is none, which it refuses or ignores.
+  globalThis.fetch = async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as { summary?: string }
+    sent.push(body.summary)
+    if (init?.method === "POST" && !body.summary)
+      return Response.json(
+        { errors: [{ message: "The summary field must be defined" }] },
+        { status: 422 }
+      )
+    return Response.json({ data: { ...story, summary: body.summary ?? "old" } })
+  }
+
+  try {
+    const api = createBacklogApi({ url: "http://localhost:3333/api/v1" })
+    const draft = { projectId: "project-1", title: "Login" }
+    for (const summary of ["", " \n"]) {
+      const created = await api.create({ ...draft, summary })
+      assert.equal(created.story.summary, "")
+      const updated = await api.update(story.id, { summary })
+      assert.equal(updated.summary, "")
+    }
+    assert.ok(sent.every((summary) => summary === " "))
+    const written = await api.update(story.id, { summary: "Fix it\n" })
+    assert.equal(written.summary, "Fix it\n")
+    // An update that is not about it leaves it out.
+    await api.update(story.id, { title: "Login page" })
+    assert.equal(sent.at(-1), undefined)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test("surfaces structured validation errors as non-retryable", async () => {
   const originalFetch = globalThis.fetch
   globalThis.fetch = async () =>
