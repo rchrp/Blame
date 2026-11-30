@@ -341,7 +341,7 @@ test("from where the folder is, what to run keeps both sides of a story's branch
       const error = await refused(open);
       assert.match(
         error.message,
-        /is checked out on this computer, in .*project\. Switch that folder to another branch, then try again\.$/,
+        /is checked out on this computer, in .*project\. Switch that folder to another branch, then try again\. If it is gone, run this in the project folder instead: git worktree prune$/,
       );
       git(project, "switch", "-q", "main");
     }
@@ -362,6 +362,58 @@ test("from where the folder is, what to run keeps both sides of a story's branch
     await open();
     assert.ok(has("my fix") && has("agent two"), where);
   }
+});
+
+test("what to run goes back to a branch of any name, and runs no part of it", async (t) => {
+  for (const name of [
+    "feat(cart)/add",
+    "a&b",
+    "it's",
+    "x$HOME",
+    "v1;touch${IFS}ran",
+  ]) {
+    const { agent, project, commit, open, add, has } = await storyToBring(t);
+    await open();
+    await add("my fix");
+    await commit(agent, "agent two");
+    git(project, "switch", "-q", "-c", name);
+    run(project, whatToRun(await refused(open)));
+    assert.equal(git(project, "branch", "--show-current"), name);
+    assert.equal(git(project, "status", "--porcelain"), "", name);
+    await open();
+    assert.ok(has("my fix") && has("agent two"), name);
+  }
+});
+
+test("a second flow on a branch waits for the first, whose work is never offered to be removed", async (t) => {
+  const { agent, project, branch, commit, open, has } = await storyToBring(t);
+  let first = "";
+  await open(async (worktree) => {
+    first = worktree;
+    await writeFile(join(worktree, "unsaved"), "being resolved\n");
+    const error = await refused(open);
+    assert.equal(
+      error.message,
+      `An Approve & Merge or Open PR of ${branch} is already running on this computer. Wait until it ends.`,
+    );
+    assert.equal(
+      await readFile(join(worktree, "unsaved"), "utf8"),
+      "being resolved\n",
+    );
+    return { url: "x" };
+  });
+  assert.ok(first);
+  assert.ok(!git(project, "worktree", "list").includes(first));
+  await commit(agent, "agent two");
+  await open();
+  assert.ok(has("agent two"));
+  // The branch's folder is gone: what it says frees it.
+  const gone = `${project}-gone`;
+  git(project, "worktree", "add", "-q", gone, branch);
+  await rm(gone, { recursive: true });
+  const { message } = await refused(open);
+  run(project, /instead: (git .+)$/.exec(message)?.[1]);
+  await open();
 });
 
 test("a flow that was cut short is said, with how to clear what it left", async (t) => {

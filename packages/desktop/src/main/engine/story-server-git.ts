@@ -175,13 +175,17 @@ async function takeBranch(
     localGit(root, ["fetch", "--quiet", "--no-tags", source, to], env);
   // Git brings nothing to it there, nor can it be worked on here.
   const at = await checkedOutAt(root, branch);
+  if (at && flows.has(at))
+    throw new Error(
+      `An Approve & Merge or Open PR of ${branch} is already running on this computer. Wait until it ends.`,
+    );
   if (at && basename(at).startsWith(flowFolder))
     throw new Error(
       `${branch} is still checked out by an Approve & Merge or Open PR that was cut short. If none runs on this computer, run this in the project folder, then try again: git worktree remove --force ${quoted(at)}`,
     );
   if (at)
     throw new Error(
-      `${branch} is checked out on this computer, in ${at}. Switch that folder to another branch, then try again.`,
+      `${branch} is checked out on this computer, in ${at}. Switch that folder to another branch, then try again. If it is gone, run this in the project folder instead: git worktree prune`,
     );
   if (await asBlameLeftIt(root, branch)) await fetch(`+${ref}:${ref}`);
   else
@@ -198,9 +202,7 @@ async function takeBranch(
         throw error;
       // All of it is here already, under what was added.
       if (await isAncestor(root, theirs, mine)) return;
-      const on = await localGit(root, ["branch", "--show-current"]);
-      const back =
-        on || `--detach ${await localGit(root, ["rev-parse", "HEAD"])}`;
+      const back = await whereItIs(root);
       throw new Error(
         `${branch} has commits on this computer that its agent does not have, and the agent has made others. To keep them all, run this in the project folder (if Git reports a conflict, resolve and commit it, then run what is left), then try again: git switch ${branch} && git merge ${theirs} && git switch ${back}`,
         { cause: error },
@@ -257,6 +259,8 @@ function tipOf(root: string, branch: string) {
 }
 
 const flowFolder = "blame-server-story-";
+/** The folders that these flows use now. */
+const flows = new Set<string>();
 
 /** Runs a git flow of this computer in a worktree of the branch, then removes it. */
 async function inLocalWorktree<Result>(
@@ -265,17 +269,22 @@ async function inLocalWorktree<Result>(
   run: (worktree: string) => Promise<Result>,
 ) {
   const worktree = await mkdtemp(join(await realpath(tmpdir()), flowFolder));
-  await localGit(root, ["worktree", "add", "--quiet", worktree, branch]);
-  // What it adds (a merge of the target) is Blame's own.
-  const asLeft = await asBlameLeftIt(root, branch);
+  flows.add(worktree);
   try {
-    return await run(worktree);
+    await localGit(root, ["worktree", "add", "--quiet", worktree, branch]);
+    // What it adds (a merge of the target) is Blame's own.
+    const asLeft = await asBlameLeftIt(root, branch);
+    try {
+      return await run(worktree);
+    } finally {
+      if (asLeft) await noteBlameLeftIt(root, branch);
+    }
   } finally {
-    if (asLeft) await noteBlameLeftIt(root, branch);
     await localGit(root, ["worktree", "remove", "--force", worktree]).catch(
       () => undefined,
     );
     await rm(worktree, { recursive: true, force: true }).catch(() => undefined);
+    flows.delete(worktree);
   }
 }
 
@@ -312,6 +321,17 @@ async function readStory(here: GitHere, storyId: string) {
     worktree?: string | null;
     epicId?: string | null;
   };
+}
+
+/**
+ * Where a folder is, as `git switch` takes it in a shell: its branch, which
+ * may have any name, or its commit.
+ */
+export async function whereItIs(root: string) {
+  const on = await localGit(root, ["branch", "--show-current"]);
+  return on
+    ? quoted(on)
+    : `--detach ${await localGit(root, ["rev-parse", "HEAD"])}`;
 }
 
 /** Whether a commit is in another's history; false when one is not here. */

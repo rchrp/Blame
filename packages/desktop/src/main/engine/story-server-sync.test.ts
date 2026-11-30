@@ -758,6 +758,37 @@ test("a story waits rather than start from a branch that cannot be brought up to
   assert.ok(all.includes("the person's second fix"));
 });
 
+// Branch names that a shell reads otherwise: no part of them is ever run.
+test("what to run goes back to where the folder is, whatever its branch is named", async (t) => {
+  for (const name of [
+    "feat(cart)/add",
+    "a&b",
+    "it's",
+    "x$HOME",
+    "v1;touch${IFS}ran",
+    undefined,
+  ]) {
+    const { project, copy, push, start, commit } = await pushFixture(t);
+    await start();
+    git(project, "branch", "develop");
+    await push([], "develop");
+    const worktree = join(copy, "..", "..", "agent");
+    git(copy, "worktree", "add", "-q", worktree, "develop");
+    commitAs(worktree, "agent");
+    git(worktree, "switch", "-q", "--detach");
+    git(project, "switch", "-q", "develop");
+    await commit("mine");
+    if (name) git(project, "switch", "-q", "-c", name, "main");
+    else git(project, "switch", "-q", "--detach", "main");
+    const before = git(project, "rev-parse", "HEAD");
+    runAsSaid(project, toKeep((await push([], "develop")).problem));
+    assert.equal(git(project, "branch", "--show-current"), name ?? "");
+    assert.equal(git(project, "rev-parse", "HEAD"), before, name);
+    assert.equal(git(project, "status", "--porcelain"), "", name);
+    assert.equal((await push([], "develop")).problem, undefined);
+  }
+});
+
 // Taken from it, it could not end what it does: its branch is not dropped.
 for (const [what, begin, end] of [
   [
@@ -794,6 +825,7 @@ for (const [what, begin, end] of [
     assert.match(problem ?? "", /while a worktree there is on it \(.*agent\)/);
     assert.equal(toDrop(problem), undefined);
     assert.equal(toKeep(problem), undefined);
+    assert.match(problem ?? "", /end any rebase or bisect there/);
     git(worktree, ...end);
     assert.equal(git(worktree, "branch", "--show-current"), "develop");
     assert.equal(lastCommit(copy, "develop"), "agent: two");
@@ -818,7 +850,7 @@ test("a branch a worktree is on is not sent, and the person is told how to free 
   const on = (await push([], "develop")).problem ?? "";
   assert.match(
     on,
-    /Nothing can be sent to it while a worktree there is on it \(.*story-1-x\): ask the agent that works there to go back to its own branch/,
+    /Nothing can be sent to it while a worktree there is on it \(.*story-1-x\): ask the agent that works there to end any rebase or bisect there \(git bisect reset\), then to go back to its own branch/,
   );
   assert.match(on, otherBranch);
   runAsSaid(named, /\((git switch blame\/story-1-x)\)/.exec(on)?.[1]);

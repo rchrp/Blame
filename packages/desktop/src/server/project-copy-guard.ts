@@ -33,21 +33,23 @@ const updateHook = `#!/bin/sh
 # Written by Blame (project-copy-guard.ts), at each sync. A push replaces only
 # what a push put there: once something else moved a branch (an agent's
 # commit), it only moves forward. A worktree may have come on it since Git
-# looked.
+# looked: last, as close as can be to when Git moves it.
 case "$1" in refs/heads/*) ;; *) exit 0 ;; esac
 case "$2" in *[!0]*) ;; *) exit 0 ;; esac
-for head in "$GIT_DIR"/worktrees/*/HEAD; do
-  [ -f "$head" ] && [ "$(cat "$head")" = "ref: $1" ] || continue
+case "$(git reflog -1 --format='> %gs' "$1" -- 2>/dev/null)" in
+  "> push"* | "> ${firstCommit}") pushed=1 ;;
+  "") case "$1" in refs/heads/blame/story-*) pushed= ;; *) pushed=1 ;; esac ;;
+  *) pushed= ;;
+esac
+if [ -z "$pushed" ] && ! git merge-base --is-ancestor "$2" "$3" 2>/dev/null; then
+  echo "This push would remove commits made on this server." >&2
+  exit 1
+fi
+if grep -qxF -- "ref: $1" "$GIT_DIR"/worktrees/*/HEAD 2>/dev/null; then
   echo "A worktree on this server is on this branch." >&2
   exit 1
-done
-case "$(git reflog -1 --format='> %gs' "$1" -- 2>/dev/null)" in
-  "> push"* | "> ${firstCommit}") exit 0 ;;
-  "") case "$1" in refs/heads/blame/story-*) ;; *) exit 0 ;; esac ;;
-esac
-git merge-base --is-ancestor "$2" "$3" 2>/dev/null && exit 0
-echo "This push would remove commits made on this server." >&2
-exit 1
+fi
+exit 0
 `;
 
 export function writeUpdateHook(path: string) {
@@ -82,7 +84,7 @@ export function busyThere(path: string) {
     const branch =
       said("rebase-merge/head-name") ??
       said("rebase-apply/head-name") ??
-      said("BISECT_START");
+      (said("BISECT_LOG") && said("BISECT_START"));
     if (branch)
       folders.set(
         branch.replace(/^refs\/heads\//, ""),

@@ -371,6 +371,21 @@ test("the check of a push sees a worktree that came on its branch since Git look
   check();
 });
 
+test("what is left of a bisect that ended keeps no branch", async (t) => {
+  const { copy, directory, prepare, made } = await fixture(t);
+  await made();
+  const worktree = join(directory, "story");
+  git(copy, "worktree", "add", "-q", "--detach", worktree, "main");
+  const left = join(copy, ".git", "worktrees", "story", "BISECT_START");
+  await writeFile(left, "main\n");
+  assert.deepEqual((await prepare()).taken, {});
+  await writeFile(join(left, "..", "BISECT_LOG"), "git bisect start\n");
+  const { realpath } = await import("node:fs/promises");
+  assert.deepEqual((await prepare()).taken, {
+    main: { folder: await realpath(worktree) },
+  });
+});
+
 test("with no app, a story does not start from commits an agent left on a branch of the project", async (t) => {
   const { mirrors, copy, directory, restarted, project, push, made } =
     await fixture(t);

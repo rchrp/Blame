@@ -27,6 +27,7 @@ import {
   isAncestor,
   localGit,
   validBranch,
+  whereItIs,
   type GitHere,
   type GitServer,
 } from "./story-server-git.ts";
@@ -149,7 +150,7 @@ async function syncProject(
           ahead,
           host,
           copy: copy.path,
-          from: current,
+          back: current === branch ? "" : await whereItIs(path),
         }),
       );
   }
@@ -249,11 +250,11 @@ function keptThere(
     ahead: boolean;
     host: string;
     copy: string;
-    /** The folder's branch, if it is on one. */
-    from: string;
+    /** Where the folder is, when that is somewhere else. */
+    back: string;
   },
 ) {
-  const { ahead, copy, folder, from, host } = there;
+  const { ahead, back, copy, folder, host } = there;
   const what = ahead
     ? `An agent made commits on ${branch} on ${host}, which ${branch} does not have here.`
     : folder
@@ -262,13 +263,12 @@ function keptThere(
   if (folder && ofStory(branch))
     return `${what} They cannot be sent while its story works there (${folder}): merge or discard that story first. ${otherBranch}`;
   if (folder)
-    return `${what} Nothing can be sent to it while a worktree there is on it (${folder}): ask the agent that works there to go back to its own branch${
+    return `${what} Nothing can be sent to it while a worktree there is on it (${folder}): ask the agent that works there to end any rebase or bisect there (git bisect reset), then to go back to its own branch${
       ofStory(`blame/${basename(folder)}`)
         ? ` (git switch blame/${basename(folder)})`
         : ""
     }. If that folder is gone, run this on ${host}: git -C ${quoted(copy)} worktree prune. ${otherBranch}`;
-  const back = from && from !== branch ? ` && git switch ${from}` : "";
-  const join = `git switch ${branch} && git fetch ${quoted(`${host}:${copy}`)} ${branch} && git merge FETCH_HEAD${back}`;
+  const join = `git switch ${branch} && git fetch ${quoted(`${host}:${copy}`)} ${branch} && git merge FETCH_HEAD${back && ` && git switch ${back}`}`;
   const drop = `git -C ${quoted(copy)} update-ref -d refs/heads/${branch}`;
   return `${what} To keep the agent's, run this in the project folder (if Git reports a conflict, resolve and commit it, then run what is left): ${join}${
     // A story's are its work: only the story itself is discarded.
