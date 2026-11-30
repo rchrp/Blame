@@ -6,6 +6,7 @@ import {
   mkdtemp,
   readFile,
   rm,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { createServer, type AddressInfo } from "node:http";
@@ -346,6 +347,77 @@ test("a start ends after its push, even when the variables fail", async (t) => {
   hooks.variables = undefined;
   await commit("three");
   assert.deepEqual(await start(), pushed);
+});
+
+// Git refuses a push to the branch a copy is on while its files are in the
+// way: at each try, unless something changes.
+test("a copy whose files are changed takes new commits", async (t) => {
+  const { project, copy, start, commit } = await pushFixture(t);
+  await start();
+  await writeFile(join(copy, "shop.js"), "changed\n");
+  await commit("two");
+  assert.deepEqual(await start(), pushed);
+  assert.equal(git(copy, "branch", "--show-current"), "main");
+  assert.deepEqual(await start(), nothing);
+
+  // Windows line endings where the project says otherwise: Git never takes
+  // these files as unchanged, even just checked out.
+  git(project, "config", "core.autocrlf", "false");
+  await writeFile(join(project, "notes.txt"), "one\r\ntwo\r\n");
+  await commit("windows");
+  await writeFile(join(project, ".gitattributes"), "*.txt text\n");
+  git(project, "add", ".gitattributes");
+  git(project, "commit", "-qm", "attributes");
+  assert.deepEqual(await start(), pushed);
+  for (const value of ["three", "four"]) {
+    const later = new Date(Date.now() + 5_000);
+    await utimes(join(copy, "notes.txt"), later, later);
+    assert.match(git(copy, "status", "--porcelain"), /notes\.txt/);
+    // That file alone: `add -A` may read the other one again, when it was
+    // written in the same second as the index, and commit its new endings.
+    await writeFile(join(project, "shop.js"), `${value}\n`);
+    git(project, "commit", "-qm", value, "--", "shop.js");
+    assert.equal(git(project, "show", "--name-only", "--format="), "shop.js");
+    assert.deepEqual(await start(), pushed, value);
+  }
+});
+
+test("a copy takes the project after a sync cut short", async (t) => {
+  const { project, copy, mirrors, push, start, commit } = await pushFixture(t);
+  // What the server does with a sync that failed.
+  const failed = async () => {
+    const error = await push().then(
+      () => assert.fail("The push was not refused"),
+      (reason: Error) => reason,
+    );
+    assert.match(error.message, /\[remote rejected\] main -> main/);
+    mirrors.syncEnded("p1", error.message);
+  };
+  // Cut during the first one: a file is there, the copy has no commit yet.
+  await mirrors.prepare({ projectId: "p1" });
+  git(copy, "symbolic-ref", "HEAD", "refs/heads/main");
+  await writeFile(join(copy, "shop.js"), "half");
+  await failed();
+  assert.deepEqual(await start(), pushed);
+  mirrors.syncEnded("p1");
+  assert.equal(git(copy, "status", "--porcelain"), "");
+
+  // Cut during a later one: a new file is there, which no branch has.
+  await writeFile(join(project, "cart.js"), "cart\n");
+  await commit("two");
+  await writeFile(join(copy, "cart.js"), "ca");
+  await failed();
+  assert.deepEqual(await start(), pushed);
+  assert.equal(await readFile(join(copy, "cart.js"), "utf8"), "cart\n");
+  assert.equal(git(copy, "branch", "--show-current"), "main");
+
+  // Until a sync that works is known, the copy is checked out again, even
+  // with nothing to push: its files may not be its branch's.
+  assert.equal((await mirrors.prepare({ projectId: "p1" })).branch, null);
+  assert.equal((await start()).checkouts, 1);
+  mirrors.syncEnded("p1");
+  assert.deepEqual(await start(), nothing);
+  assert.equal(git(copy, "branch", "--show-current"), "main");
 });
 
 test("two starts of a project at once push one after the other", async (t) => {
