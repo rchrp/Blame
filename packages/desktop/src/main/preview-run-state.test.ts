@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { PreviewManifest } from "@blame/agent-runtime";
+import type {
+  PreviewLifecycleState,
+  PreviewManifest,
+} from "@blame/agent-runtime";
 
 import {
   initialPreviewRuntimeSelection,
+  preparedPreviewRuntimeSelection,
   previewRunConfigurationStatus,
   previewRunConfigurationServiceIds,
   selectedPreviewRuntimeServiceIds,
   selectedPreviewRunConfiguration,
   shouldStartBrowserPreview,
+  type PreviewRuntimeSelectionState,
 } from "./preview-run-state.ts";
 
 const configurations = [
@@ -80,14 +85,59 @@ test("keeps preview stopped when no run configuration was requested", () => {
   }
 });
 
-test("only selects the requested configuration while the preview is prepared", () => {
-  assert.deepEqual(initialPreviewRuntimeSelection(configurations, "app"), {
-    desiredStatus: "running",
-    selectedConfigurationId: "app",
-  });
+test("a prepared preview only has its configuration selected, or stays as it was used", () => {
+  const prepared = (
+    before: PreviewRuntimeSelectionState,
+    requestedId: string | null = "app",
+  ) => preparedPreviewRuntimeSelection(configurations, requestedId, before);
+  const lifecycle = (
+    phase: PreviewLifecycleState["phase"],
+    status: PreviewLifecycleState["status"],
+  ) => ({ phase, since: "2026-11-30T10:00:00.000Z", status });
+  const selected = { desiredStatus: "stopped", selectedConfigurationId: "app" };
+  assert.deepEqual(prepared({ desiredStatus: "stopped" }), selected);
+  // Meant to run by an older Blame, with no start.
+  assert.deepEqual(prepared({ desiredStatus: "running" }), selected);
+
+  // Started, whatever became of it: preparing it again changes nothing.
+  for (const state of [
+    lifecycle("starting", "pending"),
+    lifecycle("ready", "ready"),
+    lifecycle("failed", "error"),
+  ])
+    for (const requested of ["app", "marketing", null]) {
+      const before = {
+        desiredStatus: "running",
+        lifecycle: state,
+        selectedConfigurationId: "app",
+      } as const;
+      assert.deepEqual(prepared(before, requested), before);
+      assert.deepEqual(prepared(prepared(before, requested)), before);
+    }
+  // On a configuration its new setup no longer has.
   assert.deepEqual(
-    initialPreviewRuntimeSelection(configurations, "app", false),
-    { desiredStatus: "stopped", selectedConfigurationId: "app" },
+    prepared({
+      desiredStatus: "running",
+      lifecycle: lifecycle("ready", "ready"),
+      selectedConfigurationId: "gone",
+    }),
+    {
+      desiredStatus: "running",
+      lifecycle: lifecycle("ready", "ready"),
+      selectedConfigurationId: "app",
+    },
+  );
+
+  // Asleep, it wakes on what it ran. Stopped by the person, it stays so.
+  const asleep = {
+    desiredStatus: "stopped",
+    lifecycle: lifecycle("suspended", "idle"),
+    selectedConfigurationId: "marketing",
+  } as const;
+  assert.deepEqual(prepared(asleep), asleep);
+  assert.deepEqual(
+    prepared({ ...asleep, lifecycle: lifecycle("idle", "idle") }),
+    { ...selected, lifecycle: lifecycle("idle", "idle") },
   );
 });
 

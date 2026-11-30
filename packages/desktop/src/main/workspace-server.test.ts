@@ -1,9 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 
 // The workspace server runs in plain Node, as a headless Blame server runs
@@ -88,6 +95,135 @@ test("a project folder works as a Direct story's workspace, with no Electron loa
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+});
+
+test("a preview is prepared, and its setup repaired, as its story needs it", async () => {
+  // Docker, which refuses everything: what is asked of it is what counts.
+  const asked: string[] = [];
+  const { useLocalDockerHost } =
+    await import("./preview-runtime/local/local-preview-runner.ts");
+  useLocalDockerHost({
+    run: async (command: string, args: string[]) => {
+      asked.push([command, ...args].join(" "));
+      return { exitCode: 1, stdout: "", stderr: "refused" };
+    },
+    readFile: (path: string) => readFile(path, "utf8").catch(() => undefined),
+    writeFile: async (path: string, content: string) => {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, content);
+    },
+  } as never);
+  const ids = ["web", "admin"];
+  const setup = {
+    previewManifest: {
+      confidence: "high",
+      project: { detectedStack: ["node"] },
+      setup: [],
+      services: ids.map((id, index) => ({
+        id,
+        kind: "preview",
+        container: { image: "node:22-bookworm-slim" },
+        command: "npm run dev",
+        endpoints: [
+          {
+            id: "http",
+            protocol: "http",
+            port: 3000 + index,
+            healthcheck: { type: "http", path: "/", timeoutMs: 10_000 },
+          },
+        ],
+      })),
+      caches: [],
+      risks: [],
+      probes: [],
+    } as never,
+    runConfigurations: ids.map((id) => ({
+      id,
+      name: id,
+      command: "npm run dev",
+      cwd: ".",
+      category: "web" as const,
+      default: id === "web",
+      previewService: id,
+      services: [id],
+      scopes: [id],
+    })) as never,
+  };
+  const story = async (name: string, startsNext = false) => {
+    const worktree = join(scratch, name);
+    execFileSync("git", ["init", "-q", "-b", "main", worktree]);
+    await writeFile(join(worktree, "package.json"), "{}");
+    asked.length = 0;
+    await server.prepareProjectPreview({
+      ...setup,
+      worktree,
+      runConfigurationId: "admin",
+      hostDependenciesChecked: true,
+      runtimeProfile: "local-container",
+      ...(startsNext ? { startsNext } : {}),
+    });
+    return worktree;
+  };
+  const stateFile = (worktree: string) =>
+    join(worktree, ".blame/initialization/preview-runtime-state.json");
+  const state = async (worktree: string) =>
+    JSON.parse(await readFile(stateFile(worktree), "utf8")) as {
+      desiredStatus: string;
+      lifecycle?: { status: string };
+      selectedConfigurationId: string;
+    };
+  const repair = (worktree: string) =>
+    server.applyProjectPreviewInitialization({
+      ...setup,
+      databaseMode: "compose",
+      reason: "A database is missing",
+      repairSessionId: "repair",
+      storyId: "story",
+      worktree,
+    } as never);
+
+  // A start follows: it prepares what it needs itself, and recovery would
+  // make it if it were lost.
+  const followed = await story("followed", true);
+  assert.deepEqual(await state(followed), {
+    desiredStatus: "running",
+    selectedConfigurationId: "admin",
+  });
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.deepEqual(asked, []);
+
+  // None follows: nothing asks for it to run, and what its start needs is
+  // still prepared.
+  const prepared = await story("prepared");
+  assert.deepEqual(await state(prepared), {
+    desiredStatus: "stopped",
+    selectedConfigurationId: "admin",
+  });
+  await waitFor(() => asked.length > 0);
+
+  // Never started, its repair is checked by its first start, which fails
+  // here, on the story's own configuration.
+  await assert.rejects(repair(prepared));
+  const repaired = await state(prepared);
+  assert.equal(repaired.selectedConfigurationId, "admin");
+  assert.equal(repaired.desiredStatus, "running");
+  assert.equal(repaired.lifecycle?.status, "error");
+
+  // Stopped by the person, it stays so, and keeps its configuration.
+  const stopped = {
+    desiredStatus: "stopped",
+    lifecycle: {
+      phase: "idle",
+      since: "2026-11-30T10:00:00.000Z",
+      status: "idle",
+    },
+    selectedConfigurationId: "admin",
+  };
+  await writeFile(stateFile(followed), JSON.stringify(stopped));
+  asked.length = 0;
+  await repair(followed);
+  assert.deepEqual(await state(followed), stopped);
+  assert.deepEqual(asked, []);
 });
 
 test("a service's log reaches the clients through the event sink", async () => {

@@ -20,13 +20,12 @@ export type PreviewRuntimeContainerState = {
 };
 
 /**
- * The run configuration asked for, else the project's default. One that was
- * asked for is also meant to run, unless it is only selected (`wanted`).
+ * The run configuration asked for, which is also meant to run, else the
+ * project's default.
  */
 export function initialPreviewRuntimeSelection(
   configurations: ProjectRunConfiguration[],
   requestedId: string | null | undefined,
-  wanted = true,
 ): PreviewRuntimeSelectionState {
   const requested = configurations.find(({ id }) => id === requestedId);
   const selected =
@@ -34,17 +33,34 @@ export function initialPreviewRuntimeSelection(
     configurations.find(({ default: isDefault }) => isDefault) ??
     configurations[0];
   return {
-    desiredStatus: requested && wanted ? "running" : "stopped",
+    desiredStatus: requested ? "running" : "stopped",
     ...(selected ? { selectedConfigurationId: selected.id } : {}),
   };
 }
 
-/** It is meant to run, and a start was made: not only selected. */
-export function previewWasStarted({
-  desiredStatus,
-  lifecycle,
-}: PreviewRuntimeSelectionState) {
-  return desiredStatus === "running" && lifecycle !== undefined;
+/**
+ * What a preview that is only prepared is left as: its run configuration is
+ * selected, and nothing asks for it to run, which preview recovery would
+ * take for a start. One that was started, stopped or put to sleep before
+ * stays so (its lifecycle says it was); in use or asleep, on what it ran.
+ */
+export function preparedPreviewRuntimeSelection(
+  configurations: ProjectRunConfiguration[],
+  requestedId: string | null | undefined,
+  before: PreviewRuntimeSelectionState,
+): PreviewRuntimeSelectionState {
+  const { lifecycle } = before;
+  const started = before.desiredStatus === "running" && Boolean(lifecycle);
+  const kept =
+    started || lifecycle?.phase === "suspended"
+      ? configurations.find(({ id }) => id === before.selectedConfigurationId)
+      : undefined;
+  return {
+    ...initialPreviewRuntimeSelection(configurations, requestedId),
+    ...(kept ? { selectedConfigurationId: kept.id } : {}),
+    ...(lifecycle ? { lifecycle } : {}),
+    desiredStatus: started ? "running" : "stopped",
+  };
 }
 
 export function selectedPreviewRunConfiguration(

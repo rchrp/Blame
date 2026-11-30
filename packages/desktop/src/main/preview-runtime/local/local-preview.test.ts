@@ -193,8 +193,8 @@ test("a preview that is only prepared has its configuration and waits for a star
     ...selected,
   });
 
-  // One that was started stays as it is.
-  await writeLocalRuntimeState(worktree, {
+  // One that was started stays as it is, however often it is prepared.
+  const started = {
     desiredStatus: "running",
     lifecycle: {
       phase: "ready",
@@ -202,12 +202,11 @@ test("a preview that is only prepared has its configuration and waits for a star
       status: "ready",
     },
     ...selected,
-  });
+  } as const;
+  await writeLocalRuntimeState(worktree, started);
   await prepare();
-  assert.deepEqual(await readLocalRuntimeState(worktree), {
-    desiredStatus: "running",
-    ...selected,
-  });
+  await prepare();
+  assert.deepEqual(await readLocalRuntimeState(worktree), started);
 });
 
 test("keeps the ports of the previous start while they are free or ours", async (t) => {

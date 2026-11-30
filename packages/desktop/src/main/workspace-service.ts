@@ -509,19 +509,22 @@ export async function applyProjectPreviewInitialization(
     if (state.desiredStatus === "running") {
       await controlProjectPreview({ action: "stop", worktree });
     }
-    await prepareProjectPreviewArtifacts({
-      worktree,
-      previewManifest: input.previewManifest,
-      runConfigurations: input.runConfigurations,
-      runConfigurationId:
-        state.desiredStatus === "running"
-          ? state.selectedConfigurationId
-          : undefined,
-      hostDependenciesChecked: true,
-      runtimeProfile: "local-container",
-      databaseMode: input.databaseMode,
-    });
-    if (state.desiredStatus === "running") {
+    // A start checks the repair, the preview's first one included. One that
+    // was stopped, or sleeps, stays so.
+    const starts = state.desiredStatus === "running" || !state.lifecycle;
+    await prepareProjectPreviewArtifacts(
+      {
+        worktree,
+        previewManifest: input.previewManifest,
+        runConfigurations: input.runConfigurations,
+        runConfigurationId: state.selectedConfigurationId,
+        hostDependenciesChecked: true,
+        runtimeProfile: "local-container",
+        databaseMode: input.databaseMode,
+      },
+      { selectOnly: !starts },
+    );
+    if (starts) {
       await controlProjectPreview({ action: "start", worktree });
       await writeProjectPreviewRepairCandidate(worktree, input);
     }

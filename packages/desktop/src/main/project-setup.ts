@@ -73,7 +73,9 @@ export type RunProjectSetupInput = {
 };
 
 export type PrepareProjectPreviewInput = RunProjectSetupInput & {
-  /** A start follows at once: it prepares images and dependencies itself. */
+  /**
+   * A start follows at once: it prepares images and dependencies itself.
+   */
   startsNext?: boolean;
 };
 
@@ -94,11 +96,11 @@ export async function runProjectSetup(input: RunProjectSetupInput) {
   );
 }
 
-// Preparing a preview starts nothing: who wants it to run starts it next,
-// the person, or the window when Settings says so.
+// Preparing a preview starts nothing. When a start follows, the preview is
+// already meant to run: recovery makes the start that would be lost.
 export async function prepareProjectPreview(input: PrepareProjectPreviewInput) {
   const { worktree } = await prepareProjectPreviewArtifacts(input, {
-    selectOnly: true,
+    selectOnly: !input.startsNext,
   });
   if (input.runtimeProfile === "local-container" && !input.startsNext)
     prefetchProjectPreview(worktree);

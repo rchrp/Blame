@@ -12,7 +12,7 @@ import {
 } from "@blame/preview-runtime";
 import {
   initialPreviewRuntimeSelection,
-  previewWasStarted,
+  preparedPreviewRuntimeSelection,
   type PreviewRuntimeSelectionState,
 } from "../../preview-run-state.ts";
 import {
@@ -77,10 +77,7 @@ export function localPreviewPaths(worktree: string) {
 }
 
 export type LocalPreviewInitializationOptions = {
-  /**
-   * The run configuration is selected, and not meant to run unless its
-   * preview was started before: preview recovery starts one that is.
-   */
+  /** The run configuration is selected, and nothing asks for it to run. */
   selectOnly?: boolean;
 };
 
@@ -93,7 +90,6 @@ export async function writeLocalPreviewInitialization(
   { selectOnly = false }: LocalPreviewInitializationOptions = {},
 ) {
   const paths = localPreviewPaths(worktree);
-  const before = selectOnly ? await readLocalRuntimeState(worktree) : undefined;
   const initialization = dirnameWorkspacePath(paths.manifest);
   // Native/cloud worktrees start without .blame; native writes need their parent.
   await mkdir(initialization);
@@ -109,11 +105,14 @@ export async function writeLocalPreviewInitialization(
   );
   await writeLocalRuntimeState(
     worktree,
-    initialPreviewRuntimeSelection(
-      runConfigurations,
-      runConfigurationId,
-      !before || previewWasStarted(before),
-    ),
+    // Read last: the preview may be started or stopped meanwhile.
+    selectOnly
+      ? preparedPreviewRuntimeSelection(
+          runConfigurations,
+          runConfigurationId,
+          await readLocalRuntimeState(worktree),
+        )
+      : initialPreviewRuntimeSelection(runConfigurations, runConfigurationId),
   );
   // The database mode chosen for the project; without it, the env layer
   // reads it from the manifest.
