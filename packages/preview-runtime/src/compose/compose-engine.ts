@@ -11,7 +11,7 @@ import {
   type DockerHost,
   type HostCommandOptions,
 } from "./docker-host.js";
-import { selectedSetupTasks } from "./service-selection.js";
+import { selectedSetupTasks, withDependencies } from "./service-selection.js";
 import {
   setupServiceDigests,
   sharedSetupFor,
@@ -312,7 +312,7 @@ export class ComposeEngine {
         ...selectedSetupTasks(plan, serviceIds).map(({ id }) =>
           setupServiceId(id),
         ),
-        ...serviceIds,
+        ...withDependencies(plan, serviceIds),
       ],
       fingerprints,
     );

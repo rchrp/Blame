@@ -67,6 +67,7 @@ import {
   localPreviewProbesPass,
   localPreviewServicesRunning,
   assertLocalPreviewHasServices,
+  localPreviewStarts,
   removeLocalPreview,
   stopLocalPreview,
 } from "./preview-runtime/local/local-preview-runner.ts";
@@ -506,12 +507,8 @@ export async function applyProjectPreviewInitialization(
   const worktree = resolveRuntimePath(input.worktree);
   return worktreeActivity.run(worktree, async () => {
     const state = await readPreviewRuntimeFileState(worktree);
-    if (state.desiredStatus === "running") {
-      await controlProjectPreview({ action: "stop", worktree });
-    }
-    // A start checks the repair, the preview's first one included. One that
-    // was stopped, or sleeps, stays so.
-    const starts = state.desiredStatus === "running" || !state.lifecycle;
+    const running = state.desiredStatus === "running";
+    if (running) await controlProjectPreview({ action: "stop", worktree });
     await prepareProjectPreviewArtifacts(
       {
         worktree,
@@ -522,9 +519,15 @@ export async function applyProjectPreviewInitialization(
         runtimeProfile: "local-container",
         databaseMode: input.databaseMode,
       },
-      { selectOnly: !starts },
+      { selectOnly: !running },
     );
-    if (starts) {
+    // A start checks the repair, be it the first one of a preview that was
+    // prepared. One that was stopped, or sleeps, stays so.
+    if (
+      running ||
+      (!state.lifecycle &&
+        (await localPreviewStarts(worktree, state.selectedConfigurationId)))
+    ) {
       await controlProjectPreview({ action: "start", worktree });
       await writeProjectPreviewRepairCandidate(worktree, input);
     }

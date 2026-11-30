@@ -168,6 +168,18 @@ export function selectedServiceIds(context: LocalPreviewContext) {
   ).filter((id) => ids.has(id));
 }
 
+/** Whether a start would run services of this configuration. */
+export async function localPreviewStarts(
+  worktree: string,
+  configurationId: string | undefined,
+) {
+  const context = await localPreviewContext(worktree);
+  return (
+    context.selected?.id === configurationId &&
+    selectedServiceIds(context).length > 0
+  );
+}
+
 /**
  * Fails a start that would run nothing: a host-only configuration (a
  * native app, a wrapper that opens host tools) has no container service.
@@ -309,9 +321,6 @@ export async function prefetchLocalPreview(
   options: LocalPreviewRunOptions = {},
 ) {
   const context = await localPreviewContext(worktree);
-  const serviceIds = selectedServiceIds(context);
-  // A desktop app or a device may need no container.
-  if (!serviceIds.length) return;
   const engine = localPreviewEngine(worktree, options);
   const local = await renderLocalPreview({
     worktree,
@@ -324,9 +333,10 @@ export async function prefetchLocalPreview(
     tunedDependencies: await localTunedDependencies(worktree, context.plan),
   });
   await engine.prepare(local.rendered, local.owner);
+  // A desktop app or a device may need no service, and fetches nothing.
   await engine.prefetch(
     context.plan,
-    serviceIds,
+    selectedServiceIds(context),
     localWorkspaceFingerprints(local),
   );
 }

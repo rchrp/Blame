@@ -210,20 +210,25 @@ test("prefetch pulls a start's images and installs without starting a service", 
   assert.deepEqual(host.composeRuns(), ["setup-migrate"], "install is done");
 });
 
-test("prefetch leaves what its start does not use: other services, and the tasks that need them", async () => {
-  const host = new FakeHost();
-  const engine = engineFor(host, "story-a");
-  await engine.prepare(renderCompose(plan(), target("story-a")), owner);
-  host.commands.length = 0;
-  await engine.prefetch(plan(), ["web"], fingerprints);
-  const pull = host.commands.find((command) => command.includes("pull"))!;
-  assert.deepEqual(pull.slice(pull.indexOf("--ignore-buildable") + 1).sort(), [
+test("prefetch has what its services depend on, and leaves the others", async () => {
+  const prefetched = async (serviceIds: string[]) => {
+    const host = new FakeHost();
+    const engine = engineFor(host, "story-a");
+    await engine.prepare(renderCompose(plan(), target("story-a")), owner);
+    host.commands.length = 0;
+    await engine.prefetch(plan(), serviceIds, fingerprints);
+    const pull = host.commands.find((command) => command.includes("pull"));
+    return pull?.slice(pull.indexOf("--ignore-buildable") + 1).sort();
+  };
+  // Compose starts the database with the app, listed or not, as it does a
+  // display's own container. Its task is the start's only when it is listed.
+  assert.deepEqual(await prefetched(["web"]), ["db", "setup-install", "web"]);
+  assert.deepEqual(await prefetched(["db"]), [
+    "db",
     "setup-install",
-    "web",
+    "setup-migrate",
   ]);
-  host.commands.length = 0;
-  await engine.prefetch(plan(), [], fingerprints);
-  assert.deepEqual(host.commands, [], "a start of nothing prepares nothing");
+  assert.equal(await prefetched([]), undefined);
 });
 
 test("the host's user owns the shared volumes only as the containers' root of a remapped Docker", async () => {

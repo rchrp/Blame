@@ -97,11 +97,13 @@ test("a project folder works as a Direct story's workspace, with no Electron loa
   }
 });
 
-test("a preview is prepared, and its setup repaired, as its story needs it", async () => {
+test("a preview is prepared, and its setup repaired, as its story needs it", async (t) => {
   // Docker, which refuses everything: what is asked of it is what counts.
   const asked: string[] = [];
-  const { useLocalDockerHost } =
+  const { localDockerHost, useLocalDockerHost } =
     await import("./preview-runtime/local/local-preview-runner.ts");
+  const host = localDockerHost();
+  t.after(() => useLocalDockerHost(host));
   useLocalDockerHost({
     run: async (command: string, args: string[]) => {
       asked.push([command, ...args].join(" "));
@@ -137,27 +139,46 @@ test("a preview is prepared, and its setup repaired, as its story needs it", asy
       risks: [],
       probes: [],
     } as never,
-    runConfigurations: ids.map((id) => ({
-      id,
-      name: id,
-      command: "npm run dev",
-      cwd: ".",
-      category: "web" as const,
-      default: id === "web",
-      previewService: id,
-      services: [id],
-      scopes: [id],
-    })) as never,
+    runConfigurations: [
+      ...ids.map((id) => ({
+        id,
+        name: id,
+        command: "npm run dev",
+        cwd: ".",
+        category: "web",
+        default: id === "web",
+        previewService: id,
+        services: [id],
+        scopes: [id],
+      })),
+      {
+        id: "cli",
+        name: "cli",
+        command: "npm start",
+        cwd: ".",
+        category: "terminal",
+        default: false,
+        services: [],
+        scopes: ["cli"],
+      },
+    ] as never,
   };
-  const story = async (name: string, startsNext = false) => {
+  const repository = async (name: string) => {
     const worktree = join(scratch, name);
     execFileSync("git", ["init", "-q", "-b", "main", worktree]);
     await writeFile(join(worktree, "package.json"), "{}");
     asked.length = 0;
+    return worktree;
+  };
+  const story = async (
+    name: string,
+    { runConfigurationId = "admin", startsNext = false } = {},
+  ) => {
+    const worktree = await repository(name);
     await server.prepareProjectPreview({
       ...setup,
       worktree,
-      runConfigurationId: "admin",
+      runConfigurationId,
       hostDependenciesChecked: true,
       runtimeProfile: "local-container",
       ...(startsNext ? { startsNext } : {}),
@@ -184,7 +205,7 @@ test("a preview is prepared, and its setup repaired, as its story needs it", asy
 
   // A start follows: it prepares what it needs itself, and recovery would
   // make it if it were lost.
-  const followed = await story("followed", true);
+  const followed = await story("followed", { startsNext: true });
   assert.deepEqual(await state(followed), {
     desiredStatus: "running",
     selectedConfigurationId: "admin",
@@ -223,6 +244,30 @@ test("a preview is prepared, and its setup repaired, as its story needs it", asy
   asked.length = 0;
   await repair(followed);
   assert.deepEqual(await state(followed), stopped);
+  assert.deepEqual(asked, []);
+
+  // Not prepared yet, its configuration is still to be chosen: a start of
+  // the default one would keep it.
+  const early = await repository("early");
+  await repair(early);
+  assert.deepEqual(await state(early), {
+    desiredStatus: "stopped",
+    selectedConfigurationId: "web",
+  });
+  assert.deepEqual(asked, []);
+
+  // One that runs on the person's computer only has nothing to start.
+  const hostOnly = await story("host-only", {
+    runConfigurationId: "cli",
+    startsNext: true,
+  });
+  const selected = {
+    desiredStatus: "stopped",
+    selectedConfigurationId: "cli",
+  };
+  await writeFile(stateFile(hostOnly), JSON.stringify(selected));
+  await repair(hostOnly);
+  assert.deepEqual(await state(hostOnly), selected);
   assert.deepEqual(asked, []);
 });
 

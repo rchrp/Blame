@@ -99,11 +99,10 @@ test("a prepared preview only has its configuration selected, or stays as it was
   // Meant to run by an older Blame, with no start.
   assert.deepEqual(prepared({ desiredStatus: "running" }), selected);
 
-  // Started, whatever became of it: preparing it again changes nothing.
+  // Started: preparing it again changes nothing.
   for (const state of [
     lifecycle("starting", "pending"),
     lifecycle("ready", "ready"),
-    lifecycle("failed", "error"),
   ])
     for (const requested of ["app", "marketing", null]) {
       const before = {
@@ -114,6 +113,20 @@ test("a prepared preview only has its configuration selected, or stays as it was
       assert.deepEqual(prepared(before, requested), before);
       assert.deepEqual(prepared(prepared(before, requested)), before);
     }
+  // What failed is over: its new setup may fix it.
+  for (const desiredStatus of ["running", "stopped"] as const) {
+    const failed = prepared({
+      desiredStatus,
+      lifecycle: lifecycle("failed", "error"),
+      selectedConfigurationId: "app",
+    });
+    assert.deepEqual(failed, {
+      desiredStatus,
+      lifecycle: lifecycle("idle", "idle"),
+      selectedConfigurationId: "app",
+    });
+    assert.deepEqual(prepared(failed), failed);
+  }
   // On a configuration its new setup no longer has.
   assert.deepEqual(
     prepared({
