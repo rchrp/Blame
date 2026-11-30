@@ -223,8 +223,16 @@ exec sh -c "\${@: -1}"
     log: () => undefined,
     localCall: async () => undefined,
   };
-  const push = (targetBranches: string[] = ["main"]) =>
-    pushProject(server, here, { projectId: "p1", targetBranches });
+  const push = (
+    targetBranches: string[] = ["main"],
+    /** The branch the starting story starts from, when it has its own. */
+    targetBranch?: string,
+  ) =>
+    pushProject(server, here, {
+      projectId: "p1",
+      targetBranch,
+      targetBranches,
+    });
   const copyHasIt = async (targetBranches: string[] = ["main"]) => {
     assert.equal(
       git(copy, "rev-parse", "HEAD"),
@@ -279,6 +287,8 @@ exec sh -c "\${@: -1}"
 
 const pushed = { pushes: 1, checkouts: 1 };
 const nothing = { pushes: 0, checkouts: 0 };
+/** The branches sent, the copy staying on its own. */
+const sent = { pushes: 1, checkouts: 0 };
 
 test("a project is pushed to its copy only when the copy lacks something", async (t) => {
   const fixture = await pushFixture(t);
@@ -471,6 +481,127 @@ test("a copy takes the project after a sync cut short", async (t) => {
   assert.deepEqual(await start(), nothing);
   assert.equal(git(copy, "branch", "--show-current"), "main");
 });
+
+// Its branch came here for a pull request, then its agent went on: a push
+// of what is here would take its commits and files away.
+test("a push never replaces the work of a story on the server", async (t) => {
+  const fixture = await pushFixture(t);
+  const { project, copy, push, start, commit, during } = fixture;
+  await start();
+  const worktree = join(copy, "..", "story-1");
+  git(copy, "worktree", "add", "-q", "-b", "story-1", worktree, "main");
+  git(project, "fetch", "-q", copy, "+refs/heads/story-1:refs/heads/story-1");
+  await writeFile(join(worktree, "work.js"), "work\n");
+  git(worktree, "add", "-A");
+  git(
+    worktree,
+    "-c",
+    "user.name=Agent",
+    "-c",
+    "user.email=agent@example.com",
+    "commit",
+    "-qm",
+    "the agent's work",
+  );
+  const untouched = async () => {
+    assert.equal(git(worktree, "log", "-1", "--format=%s"), "the agent's work");
+    assert.equal(git(worktree, "status", "--porcelain"), "");
+    assert.equal(await readFile(join(worktree, "work.js"), "utf8"), "work\n");
+  };
+
+  // Another story starts from that branch: from what it is there.
+  await commit("two");
+  assert.deepEqual(
+    await during(() => push([], "story-1")),
+    pushed,
+    "the rest is sent",
+  );
+  assert.equal(git(copy, "log", "-1", "--format=%s", "main"), "two");
+  await untouched();
+  assert.deepEqual(
+    await during(() => push(["main", "story-1"], "story-1")),
+    nothing,
+    "a branch left alone is not one the copy lacks",
+  );
+
+  // The folder is on it, to try it: a story that follows the folder cannot
+  // start, as the copy cannot be on it too. The rest is sent all the same:
+  // a server of before starts the story whatever is said.
+  await commit("three");
+  git(project, "switch", "-q", "story-1");
+  const refused = () =>
+    assert.rejects(
+      push(),
+      /The project folder is on story-1, which a story on the server works on/,
+    );
+  assert.deepEqual(await during(refused), sent);
+  assert.equal(git(copy, "log", "-1", "--format=%s", "main"), "three");
+  assert.deepEqual(await during(refused), nothing);
+  // One with a branch of its own starts from it as it is here.
+  git(project, "switch", "-q", "main");
+  await commit("four");
+  git(project, "switch", "-q", "story-1");
+  assert.deepEqual(await during(() => push([], "main")), sent);
+  assert.equal(git(copy, "log", "-1", "--format=%s", "main"), "four");
+  assert.deepEqual(await during(() => push([], "main")), nothing);
+  // So does one that starts from what that story did: nothing to send.
+  assert.deepEqual(await during(() => push([], "story-1")), nothing);
+  assert.equal(git(copy, "branch", "--show-current"), "main");
+  await untouched();
+
+  // Its worktree gone, the branch is the project's again.
+  git(copy, "worktree", "remove", worktree);
+  git(project, "switch", "-q", "main");
+  assert.deepEqual(await start(["story-1"]), pushed);
+});
+
+// Where the folder is matters only to a story that follows it.
+for (const [where, leave, why] of [
+  [
+    "on no branch",
+    (project: string) => git(project, "switch", "-q", "--detach"),
+    /The project folder is on no branch/,
+  ],
+  [
+    "on a branch with no commit",
+    (project: string) => git(project, "switch", "-q", "--orphan", "empty"),
+    /The project folder's branch, empty, cannot be sent/,
+  ],
+] as const)
+  test(`with the project folder ${where}, a story that has its own branch is sent it`, async (t) => {
+    const fixture = await pushFixture(t);
+    const { project, copy, mirrors, push, start, commit, during } = fixture;
+    const head = (branch: string) =>
+      git(copy, "log", "-1", "--format=%s", branch);
+    await start();
+    git(project, "switch", "-q", "-c", "release");
+    await commit("release one");
+    leave(project);
+    assert.deepEqual(
+      await during(() => assert.rejects(push([]), why)),
+      nothing,
+    );
+
+    // The copy stays on its branch: with no app, a story with none of its
+    // own still starts from there.
+    assert.deepEqual(await during(() => push([], "release")), sent);
+    assert.equal(head("release"), "release one");
+    assert.equal(git(copy, "branch", "--show-current"), "main");
+    assert.deepEqual(await during(() => push([], "release")), nothing);
+
+    // Off it, after a sync that failed, or with no commit yet, it goes to
+    // the story's: it must be on one.
+    mirrors.syncEnded("p1", "refused");
+    assert.deepEqual(await during(() => push([], "release")), pushed);
+    assert.equal(git(copy, "branch", "--show-current"), "release");
+    mirrors.syncEnded("p1");
+    assert.deepEqual(await during(() => push([], "release")), nothing);
+    await rm(copy, { recursive: true });
+    assert.deepEqual(await during(() => push([], "release")), pushed);
+    assert.equal(git(copy, "branch", "--show-current"), "release");
+    assert.equal(git(copy, "status", "--porcelain"), "");
+    assert.equal(await mirrors.usable("p1"), true);
+  });
 
 test("two starts of a project at once push one after the other", async (t) => {
   const fixture = await pushFixture(t);

@@ -30,6 +30,8 @@ export type MirrorContent = {
   heads: Record<string, string>;
   /** The branch it is on, while its files are exactly that branch's. */
   branch: string | null;
+  /** The branches its stories' worktrees are on: what their agents did. */
+  taken: string[];
 };
 
 export function projectMirrors(dataDirectory: string) {
@@ -59,7 +61,17 @@ export function projectMirrors(dataDirectory: string) {
         ? ["checkout", "-q", "-f", "--detach"]
         : ["symbolic-ref", "HEAD", "refs/heads/blame-no-commit"],
     );
-  const content = async (path: string): Promise<MirrorContent> => {
+  const takenBranches = async (path: string) => {
+    const { stdout } = await git(path, ["worktree", "list", "--porcelain"]);
+    // The copy itself comes first.
+    return stdout
+      .split("\n\n")
+      .slice(1)
+      .flatMap((each) => /^branch refs\/heads\/(.+)$/m.exec(each)?.[1] ?? []);
+  };
+  const content = async (
+    path: string,
+  ): Promise<Omit<MirrorContent, "taken">> => {
     const [refs, branch, changes] = await Promise.all([
       git(path, [
         "for-each-ref",
@@ -109,12 +121,20 @@ export function projectMirrors(dataDirectory: string) {
         await git(path, ["config", "user.name", input.identity.name]);
         await git(path, ["config", "user.email", input.identity.email]);
       }
-      // Not read, everything is pushed, as to a server that does not say.
-      const has = await content(path).catch(() => undefined);
+      const [has, taken] = await Promise.all([
+        // Not read, everything is pushed, as to a server that does not say…
+        content(path).catch(() => undefined),
+        // …but these, always: without them, nothing is.
+        takenBranches(path),
+      ]);
       if (has?.branch !== null && !existsSync(failureOf(path)))
-        return { path, ...has };
+        return { path, taken, ...has };
       await leaveBranch(path);
-      return { path, ...(has && { heads: has.heads, branch: null }) };
+      return {
+        path,
+        taken,
+        ...(has && { heads: has.heads, branch: null }),
+      };
     },
     /** How the copy's last sync ended: with why it failed, if it did. */
     syncEnded(projectId: string, failure?: string) {

@@ -61,14 +61,21 @@ export type PullRequestInput = EngineHostInput<"openPullRequest">;
 // changes, and a push that finds it locked fails.
 const syncs = new Map<string, Promise<unknown>>();
 
-type PushInput = { projectId: string; targetBranches: Iterable<string> };
+type PushInput = {
+  projectId: string;
+  /** The branch the starting story starts from, when it has its own. */
+  targetBranch?: string | null;
+  /** Those the other stories placed there start from, as far as is known. */
+  targetBranches: Iterable<string>;
+};
 
 /**
  * Before a story starts on a server: the project folder's branch, and the
  * branches stories placed there start from, pushed to its copy there with
  * the identity this computer commits with, unless the copy has them, then
- * its preview variables, which the server seals with its own key. It fails
- * with why, for the person: the story waits for a sync that works.
+ * its preview variables, which the server seals with its own key. A branch
+ * one of its stories works on is left as it is there. It fails with why,
+ * for the person: the story waits for a sync that works.
  */
 export function pushProject(
   server: GitServer,
@@ -117,7 +124,8 @@ async function syncProject(
   input: PushInput,
   path: string,
 ) {
-  const targetBranches = [...input.targetBranches];
+  const own = input.targetBranch || undefined;
+  const targetBranches = [...(own ? [own] : []), ...input.targetBranches];
   const [before, identity] = await Promise.all([
     currentBranch(path),
     readGitIdentity({ root: path }),
@@ -141,12 +149,21 @@ async function syncProject(
     current === before
       ? read
       : await localCommits(path, [current, ...targetBranches]);
-  const branches = [...commits.keys()];
+  // What a story there works on is its agent's: a push would take its
+  // commits and files away. A server of before does not say.
+  const taken = new Set(copy.taken);
+  const branches = [...commits.keys()].filter((branch) => !taken.has(branch));
+  // The copy is on the folder's branch, which a story with none of its own
+  // follows. When it cannot be, it stays where it is or, on no branch with
+  // a commit, goes to the story's own.
+  const sendable = (branch: string | undefined) =>
+    branch && branches.includes(branch) ? branch : undefined;
+  const settled = Boolean(copy.branch && copy.heads?.[copy.branch]);
+  const onto = sendable(current) ?? (settled ? undefined : sendable(own));
   // A story often starts from what the copy has already: nothing to push,
   // and its folder is on this branch. A server of before does not say.
   const upToDate =
-    copy.branch === current &&
-    commits.has(current) &&
+    (onto === undefined || copy.branch === onto) &&
     branches.every((branch) => copy.heads?.[branch] === commits.get(branch));
   // Both end before this does: the story starts next, even when the
   // variables fail, and must not start while the push still runs.
@@ -156,11 +173,16 @@ async function syncProject(
       : pushBranches(server, path, copy.path, {
           projectId: input.projectId,
           branches,
-          current,
+          onto,
         }),
     sendVariables(server, path, input.projectId),
   ]);
   for (const end of ended) if (end.status === "rejected") throw end.reason;
+  // Said once the rest is sent: a server of before starts the story anyway.
+  if (!own && !onto)
+    throw new Error(
+      `${cannotFollow(current, taken)} Switch it to another branch, or choose the one the story starts from.`,
+    );
   here.log(
     upToDate
       ? `${server.host}: already has ${branches.join(", ")} of ${input.projectId}`
@@ -169,13 +191,17 @@ async function syncProject(
   return { branches };
 }
 
-async function currentBranch(path: string) {
-  const current = await localGit(path, ["branch", "--show-current"]);
-  if (!current)
-    throw new Error(
-      "The project folder is on no branch: Blame pushes a branch to the server.",
-    );
-  return current;
+/** The folder's branch; none ("") while a commit is checked out. */
+function currentBranch(path: string) {
+  return localGit(path, ["branch", "--show-current"]);
+}
+
+/** Why the copy cannot be on the folder's branch. */
+function cannotFollow(current: string, taken: ReadonlySet<string>) {
+  if (!current) return "The project folder is on no branch.";
+  return taken.has(current)
+    ? `The project folder is on ${current}, which a story on the server works on.`
+    : `The project folder's branch, ${current}, cannot be sent: it has no commit yet, or a name Blame does not send.`;
 }
 
 /** The commit of each of the branches the project folder has. */
@@ -196,30 +222,33 @@ async function localCommits(path: string, branches: string[]) {
   return new Map(found.filter((entry) => entry !== undefined));
 }
 
-/** The branches pushed to the server's copy, which is then on `current`. */
+/** The branches pushed to the server's copy, which is then on `onto`, if any. */
 async function pushBranches(
   server: GitServer,
   path: string,
   copy: string,
-  input: { projectId: string; branches: string[]; current: string },
+  input: { projectId: string; branches: string[]; onto: string | undefined },
 ) {
-  await localGit(
-    path,
-    [
-      "push",
-      "--quiet",
-      "--force",
-      `${server.host}:${copy}`,
-      ...input.branches.map(
-        (branch) => `refs/heads/${branch}:refs/heads/${branch}`,
-      ),
-    ],
-    { GIT_SSH_COMMAND: sshCommand(server.target) },
-  );
-  await server.request("server.projectMirrorCheckout", {
-    projectId: input.projectId,
-    branch: input.current,
-  });
+  // With none named, Git would push what its settings say.
+  if (input.branches.length)
+    await localGit(
+      path,
+      [
+        "push",
+        "--quiet",
+        "--force",
+        `${server.host}:${copy}`,
+        ...input.branches.map(
+          (branch) => `refs/heads/${branch}:refs/heads/${branch}`,
+        ),
+      ],
+      { GIT_SSH_COMMAND: sshCommand(server.target) },
+    );
+  if (input.onto)
+    await server.request("server.projectMirrorCheckout", {
+      projectId: input.projectId,
+      branch: input.onto,
+    });
 }
 
 /** The project's preview variables, which the server seals with its key. */

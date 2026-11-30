@@ -69,6 +69,7 @@ test("a project's copy takes the app's pushes, its branch and the identity its s
       path,
       heads: { main: head },
       branch: "main",
+      taken: [],
     });
     assert.equal(git(path, "log", "--format=%s", "-1"), "two");
     // Files that are not its branch's are not said to be.
@@ -80,6 +81,27 @@ test("a project's copy takes the app's pushes, its branch and the identity its s
     await mirrors.checkout({ projectId: "project-1", branch: "main" });
     const restored = await mirrors.prepare({ projectId: "project-1" });
     assert.equal(restored.branch, "main");
+
+    // The branches its stories' worktrees are on, whatever their folders'
+    // names, and not its own; said as well while its files are changed.
+    git(path, "worktree", "add", "-q", "-b", "story/1", join(directory, "a b"));
+    git(path, "worktree", "add", "-q", "-b", "story-2", join(directory, "c"));
+    git(path, "worktree", "add", "-q", "--detach", join(directory, "d"));
+    const { taken } = await mirrors.prepare({ projectId: "project-1" });
+    assert.deepEqual(taken.sort(), ["story-2", "story/1"]);
+    await writeFile(join(path, "index.js"), "changed again\n");
+    const busy = await mirrors.prepare({ projectId: "project-1" });
+    assert.equal(busy.branch, null);
+    assert.deepEqual(busy.taken.sort(), ["story-2", "story/1"]);
+    await mirrors.checkout({ projectId: "project-1", branch: "main" });
+    // So are they when the rest cannot be read, and everything else is sent.
+    const index = join(path, ".git", "index");
+    const kept = await readFile(index);
+    await writeFile(index, "not an index");
+    const unread = await mirrors.prepare({ projectId: "project-1" });
+    assert.deepEqual(Object.keys(unread).sort(), ["path", "taken"]);
+    assert.deepEqual(unread.taken.sort(), ["story-2", "story/1"]);
+    await writeFile(index, kept);
 
     assert.throws(() => mirrors.pathOf("../escape"), /not valid/);
     await assert.rejects(
