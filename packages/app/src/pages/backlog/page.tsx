@@ -81,8 +81,8 @@ import { withStoryMove, withStoryTransition } from "./story-transitions"
 import { missingUserStoryTitle } from "./queued-story-title"
 import {
   emptyStoryRequest,
+  LateChangesError,
   sendsMore,
-  sentWithoutChanges,
   storyRequest,
 } from "./story-request"
 import { useQueuedStoryTitles } from "./use-queued-story-titles"
@@ -328,7 +328,7 @@ export function BacklogPage({
         edits &&
           ((sent) => {
             if (sendsMore(activeStory(sent, storiesRef.current), edits))
-              throw new Error(sentWithoutChanges)
+              throw new LateChangesError()
             return sent
           })
       )

@@ -260,7 +260,9 @@ export async function edgeScenarios(drive, page) {
     await send("Input.insertText", { text: " And on the profile page." });
     await until(() => evaluate(`Boolean(${button("Send to Dev Agent", drawer)})`), 3_000, "its Send button");
     await click(button("Send to Dev Agent", drawer));
-    await expectText("without your last changes", 12_000, drawer);
+    await expectText("Your last changes weren't sent", 12_000, drawer);
+    // Only its run configuration is being chosen: its title is its own.
+    check("its own title stays in sight", !(await evaluate(`Boolean(document.querySelector(".user-story-title-cloud-active"))`)));
     check("its changes stay in its drawer", (await text(editor)).includes("And on the profile page."));
     check("and were not saved behind its agent's back", !(await row(story)).summary.includes("profile page"));
     await shot("58-sent-twice");

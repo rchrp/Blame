@@ -883,7 +883,7 @@ export function UserStoryDrawerPanel({
       // The drawer stays open on the story as it moves on.
     } catch (error) {
       // What the person wrote stays in the drawer, to send again.
-      setFailure({ error, title: storyActionFailure(action) })
+      setFailure({ error, title: storyActionFailure(action, error) })
     } finally {
       setPendingAction(undefined)
     }

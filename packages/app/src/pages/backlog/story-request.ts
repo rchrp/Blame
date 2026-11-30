@@ -58,8 +58,14 @@ function differ<Item>(
   return told(edited) !== told(sent)
 }
 
-export const sentWithoutChanges =
-  "It was already being sent, without your last changes. Move it back to the backlog, then send it again with them."
+/** A story sent again with changes: it had left without them. */
+export class LateChangesError extends Error {
+  constructor() {
+    super(
+      "The story was already on its way to its agent. Move it back to the backlog, then send it again with them."
+    )
+  }
+}
 
 export const emptyStoryRequest =
   "Describe what the agent should do, or give the story a title, then send it again."

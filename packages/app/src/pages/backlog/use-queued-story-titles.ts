@@ -24,6 +24,7 @@ import { useLatestCallback } from "@/lib/use-latest-callback"
 import { keptStoryTitles, type KeptStoryTitle } from "./kept-story-titles"
 import {
   lateTitleUpdate,
+  missingUserStoryTitle,
   nextTitleStep,
   queuedStoryNeedsTitle,
   requestMark,
@@ -223,8 +224,11 @@ export function useQueuedStoryTitles({
     })
   })
 
+  // A title the person gave stays in sight while only its run configuration
+  // is chosen.
   const isWriting = React.useCallback(
-    (story: Pick<UserStory, "id">) => writing.has(story.id),
+    (story: Pick<UserStory, "id" | "title">) =>
+      writing.has(story.id) && missingUserStoryTitle(story.title),
     [writing]
   )
   return { isWriting, write }

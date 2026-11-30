@@ -1,7 +1,8 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import { sendsMore, storyRequest } from "./story-request.ts"
+import { storyActionFailure } from "../../components/backlog/shared/story-action-failure.ts"
+import { LateChangesError, sendsMore, storyRequest } from "./story-request.ts"
 
 test("a story asks its description, else its title, else its files", () => {
   const story = {
@@ -80,4 +81,12 @@ test("a story sent twice at once is only sent without what it does not have", ()
     )
   const bare = { summary: "", title: "" }
   assert.equal(sendsMore(bare, { fileAttachments: [] }), false)
+})
+
+test("only its changes are said not to be sent, never the story", () => {
+  const send = "Send to Dev Agent"
+  assert.match(storyActionFailure(send, new Error("offline")), /the story/)
+  const late = new LateChangesError()
+  assert.equal(storyActionFailure(send, late), "Your last changes weren't sent")
+  assert.match(late.message, /already on its way/)
 })
