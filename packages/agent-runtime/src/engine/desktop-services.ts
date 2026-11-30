@@ -119,6 +119,11 @@ export type DesktopServices = {
     runtimeProfile: "local-container" | "vercel-compose";
     workspaceMode: "local-container" | "cloud-mirror" | "direct";
   }): Promise<{ ok: boolean }>;
+  // On the person's server, before a story starts: its project sent to the
+  // server's copy by an app that has it open. With none, the copy serves as
+  // it is: false when there is none to start from yet. It throws why a sync
+  // failed, until one succeeds: the copy may be older than the project.
+  syncProject?(input: { root: string }): Promise<boolean>;
   // Whether Git has a name and an email to commit with here.
   gitIdentity?(input: {
     root: string;
@@ -244,6 +249,7 @@ export const desktopServiceNames = [
   "refreshPreviewDependencies",
   "createStoryWorktree",
   "checkHostDependencies",
+  "syncProject",
   "gitIdentity",
   "prepareStoryTurn",
   "stopStoryRuntime",

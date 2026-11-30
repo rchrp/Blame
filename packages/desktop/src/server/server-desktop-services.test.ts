@@ -1,10 +1,25 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
+import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { DeviceCredentialStore } from "../main/device-credentials/device-credential-store.ts";
+import { StoryServers } from "../main/engine/story-servers.ts";
 import { fileSecretStorage } from "./file-secret-storage.ts";
+import { projectMirrors } from "./project-mirrors.ts";
+import { BlameServerClient } from "./server-client.ts";
+import { ServerGateway } from "./server-gateway.ts";
 import { ServerCallError } from "./server-protocol.ts";
 
 // The server's sources import without extensions, as its build resolves
@@ -182,6 +197,348 @@ test("the key an app gave for a story here is sealed, and outlives the server's 
       "sk-rotated-on-the-mac",
     );
   } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+/**
+ * A server whose data folder has no copy of "p1" yet. Each sync is asked of
+ * one that just started: what it knows of the last ones is what it kept.
+ */
+async function copyServer(
+  ask: (method: string, input: unknown) => Promise<unknown>,
+) {
+  const directory = await mkdtemp(join(tmpdir(), "blame-server-copy-"));
+  const mirrors = projectMirrors(directory);
+  const started = () => {
+    const request = serverDesktopRequest({
+      ask: (method, input) => ask(method, input) as never,
+      agentPreview: {} as never,
+      applicationPath: "",
+      deviceKeys: new DeviceCredentialStore(
+        join(directory, "device-credentials"),
+        fileSecretStorage(directory),
+      ),
+      mirrors: projectMirrors(directory),
+    });
+    return (method: string, root: string) =>
+      request(method as never, { root }, new AbortController().signal);
+  };
+  return {
+    directory,
+    mirrors,
+    copy: mirrors.pathOf("p1"),
+    call: (method: string, root: string) => started()(method, root),
+    sync: () => started()("syncProject", mirrors.pathOf("p1")),
+    /** What an app's first sync leaves. */
+    async made() {
+      await mirrors.prepare({
+        projectId: "p1",
+        identity: { name: "Me", email: "me@example.com" },
+      });
+      git(mirrors.pathOf("p1"), "commit", "-q", "--allow-empty", "-m", "one");
+    },
+  };
+}
+
+const away = new ServerCallError({
+  message: "This needs the Blame app, and none is connected.",
+  code: "client_away",
+});
+
+for (const [what, failure, message] of [
+  [
+    "refused",
+    new ServerCallError({ message: "The project could not be sent to vps: x" }),
+    "The project could not be sent to vps: x",
+  ],
+  [
+    "cut by the app's leave",
+    new ServerCallError({
+      message: "The Blame server connection closed.",
+      code: "disconnected",
+    }),
+    "The connection to the app closed before the project was sent to the server.",
+  ],
+] as const)
+  test(`a sync ${what} holds its project's stories back until one works, with no app and after a restart`, async () => {
+    let answer: unknown = failure;
+    const server = await copyServer(async () => {
+      if (answer instanceof Error) throw answer;
+      return answer;
+    });
+    try {
+      await server.made();
+      await assert.rejects(server.sync(), { message });
+      // The app left, or only others are there: its last sync still failed.
+      answer = away;
+      await assert.rejects(server.sync(), { message });
+      await assert.rejects(server.sync(), { message });
+      answer = { branches: ["main"] };
+      assert.equal(await server.sync(), true);
+      answer = away;
+      assert.equal(await server.sync(), true);
+    } finally {
+      await rm(server.directory, { recursive: true, force: true });
+    }
+  });
+
+test("a project no app has open starts from the server's copy, once there is one", async () => {
+  let answer = away;
+  const asked: unknown[] = [];
+  const server = await copyServer(async (method, input) => {
+    asked.push([method, input]);
+    throw answer;
+  });
+  try {
+    for (const error of [
+      away,
+      // An app of before says so in words alone.
+      new ServerCallError({
+        message: "The project is not open on this computer.",
+      }),
+    ]) {
+      answer = error;
+      await rm(server.copy, { recursive: true, force: true });
+      assert.equal(await server.sync(), false, "no copy");
+      await server.mirrors.prepare({ projectId: "p1" });
+      assert.equal(await server.sync(), false, "a copy nothing was sent to");
+      await server.made();
+      assert.equal(await server.sync(), true, "its copy as it is");
+      assert.equal(
+        existsSync(join(server.copy, ".git", "blame-sync-failed")),
+        false,
+      );
+    }
+    assert.deepEqual(
+      [...new Set(asked.map((each) => JSON.stringify(each)))],
+      [
+        JSON.stringify([
+          "app.syncProject",
+          { projectId: "p1", root: server.copy },
+        ]),
+      ],
+    );
+
+    // A folder that is no copy (a Cloud Sandbox's, the server's own project)
+    // is never sent, and who commits is asked of Git alone.
+    asked.length = 0;
+    assert.equal(await server.call("syncProject", server.directory), true);
+    assert.deepEqual(await server.call("gitIdentity", server.copy), {
+      available: true,
+      configured: true,
+    });
+    assert.deepEqual(asked, []);
+  } finally {
+    await rm(server.directory, { recursive: true, force: true });
+  }
+});
+
+// The app as it is, its link and its pushes through an SSH that runs what
+// it is given on this computer, and the server's own part.
+test("a server's project comes from an app that has it, with a window open or not, and a push that fails is said", async () => {
+  const gateway = new ServerGateway({
+    info: { version: "test", startedAt: new Date().toISOString() },
+    log: () => undefined,
+  });
+  const server = await copyServer((method, input) =>
+    gateway.ask(method, input),
+  );
+  const { directory, mirrors, copy } = server;
+  gateway.serve("server.status", () => ({
+    id: "abcdefghijkl",
+    version: "test",
+    projectsDirectory: mirrors.directory,
+  }));
+  gateway.serve("engine.call", (value) =>
+    (value as { method: string }).method === "storyQueueState"
+      ? { waiting: [], starting: [], localRunning: 0 }
+      : null,
+  );
+  gateway.serve("server.projectMirror", (input) =>
+    mirrors.prepare(input as never),
+  );
+  gateway.serve("server.projectMirrorCheckout", (input) =>
+    mirrors.checkout(input as never),
+  );
+  gateway.serve("server.projectVariables", () => ({ count: 0 }));
+  const links = new Set<Socket>();
+  const socket = join(directory, "s");
+  const listener = createServer((link) => {
+    links.add(link);
+    gateway.accept(link);
+  });
+  await new Promise<void>((resolve) => listener.listen(socket, resolve));
+
+  const refusal = join(directory, "refusal");
+  await writeFile(refusal, "");
+  const pipe = join(directory, "pipe.cjs");
+  await writeFile(
+    pipe,
+    `const link = require("node:net").connect(process.argv[2]);
+process.stdin.pipe(link);
+link.pipe(process.stdout);
+link.on("close", () => process.exit(0));
+`,
+  );
+  const bin = join(directory, "bin");
+  await mkdir(bin);
+  await writeFile(
+    join(bin, "ssh"),
+    `#!/bin/sh
+for command in "$@"; do :; done
+case "$command" in
+git-receive-pack*)
+  if [ -s "${refusal}" ]; then cat "${refusal}" >&2; exit 255; fi
+  exec sh -c "$command" ;;
+esac
+exec "${process.execPath}" "${pipe}" "${socket}"
+`,
+  );
+  await chmod(join(bin, "ssh"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  // Git with no settings but the project's, which has no name by then.
+  const nobody = {
+    GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_CONFIG_NOSYSTEM: "1",
+  };
+  const somebody = {
+    GIT_CONFIG_GLOBAL: process.env.GIT_CONFIG_GLOBAL,
+    GIT_CONFIG_NOSYSTEM: process.env.GIT_CONFIG_NOSYSTEM,
+  };
+
+  const project = join(directory, "project");
+  git(directory, "init", "-q", "-b", "main", project);
+  git(project, "config", "user.name", "Me");
+  git(project, "config", "user.email", "me@example.com");
+  const commit = (value: string) =>
+    git(project, "commit", "-q", "--allow-empty", "-m", value);
+  const inCopy = () => git(copy, "log", "-1", "--format=%s");
+
+  const apps: StoryServers[] = [];
+  type Syncs = Array<{ window: string; projects: unknown[] }>;
+  const app = async (syncs: () => Syncs) => {
+    const file = join(directory, `servers-${apps.length}.json`);
+    await writeFile(
+      file,
+      JSON.stringify({ servers: [{ host: "vps", id: "abcdefghijkl" }] }),
+    );
+    const servers = new StoryServers({
+      file,
+      clientVersion: "test",
+      desktop: {},
+      windowsConnection: () => undefined,
+      localWorkspace: async () => undefined,
+      localCall: async () => undefined,
+      windowSyncs: () => syncs() as never,
+      route: () => undefined,
+      changed: () => undefined,
+      log: () => undefined,
+    }).start();
+    apps.push(servers);
+    for (let i = 0; i < 400 && gateway.attached < apps.length; i += 1)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(gateway.attached, apps.length);
+    return servers;
+  };
+  let leaving: BlameServerClient | undefined;
+  try {
+    let windows: Syncs = [
+      { window: "one", projects: [{ id: "p1", path: project }] },
+    ];
+    const mine = await app(() => windows);
+    commit("one");
+    assert.equal(await server.sync(), true);
+    assert.equal(inCopy(), "one");
+
+    const reason = "ssh: connect to host vps port 22: No route to host";
+    await writeFile(refusal, `${reason}\n`);
+    commit("two");
+    const failed = (error: Error) =>
+      error.message.startsWith(
+        `The project could not be sent to vps: ${reason}`,
+      );
+    await assert.rejects(server.sync(), failed);
+    assert.equal(inCopy(), "one");
+    await writeFile(refusal, "");
+    assert.equal(await server.sync(), true);
+    assert.equal(inCopy(), "two");
+
+    // The last window closed: the app runs on, and so does the queue.
+    mine.windowClosed(1);
+    windows = [];
+    commit("three");
+    assert.equal(await server.sync(), true);
+    assert.equal(inCopy(), "three");
+    // What it then fails to send holds the story back all the same.
+    await writeFile(refusal, `${reason}\n`);
+    commit("four");
+    await assert.rejects(server.sync(), failed);
+    await writeFile(refusal, "");
+    assert.equal(await server.sync(), true);
+    assert.equal(inCopy(), "four");
+
+    // An app on another computer, which has not this project, came last:
+    // the one that has it is asked.
+    await app(() => [
+      { window: "elsewhere", projects: [{ id: "p2", path: directory }] },
+    ]);
+    commit("five");
+    assert.equal(await server.sync(), true);
+    assert.equal(inCopy(), "five");
+
+    // Its windows no longer list it, so none has: the copy as it is.
+    windows = [{ window: "two", projects: [] }];
+    commit("six");
+    assert.equal(await server.sync(), true);
+    assert.equal(inCopy(), "five");
+
+    // An app that leaves while it sends the project.
+    let sending!: () => void;
+    const sends = new Promise<void>((resolve) => (sending = resolve));
+    leaving = new BlameServerClient({
+      socket,
+      client: { name: "leaves", version: "1" },
+      onRequest: async () => {
+        sending();
+        return new Promise(() => undefined);
+      },
+    }).start();
+    await leaving.request("server.status", undefined);
+    const cut = assert.rejects(server.sync(), /connection to the app closed/);
+    await sends;
+    leaving.close();
+    await cut;
+    await assert.rejects(server.sync(), /connection to the app closed/);
+    windows = [{ window: "two", projects: [{ id: "p1", path: project }] }];
+    assert.equal(await server.sync(), true);
+    assert.equal(inCopy(), "six");
+    assert.equal(git(copy, "branch", "--show-current"), "main");
+
+    // With no name anywhere the project is still sent, and Git asked after:
+    // it has its own wait, not a failed sync's.
+    Object.assign(process.env, nobody);
+    git(project, "config", "--remove-section", "user");
+    await rm(copy, { recursive: true });
+    assert.equal(await server.sync(), true);
+    assert.equal(inCopy(), "six");
+    assert.deepEqual(await server.call("gitIdentity", copy), {
+      available: true,
+      configured: false,
+    });
+  } finally {
+    for (const [name, value] of Object.entries(somebody))
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    leaving?.close();
+    for (const each of apps) each.close();
+    for (const link of links) link.destroy();
+    listener.close();
+    process.env.PATH = path;
     await rm(directory, { recursive: true, force: true });
   }
 });

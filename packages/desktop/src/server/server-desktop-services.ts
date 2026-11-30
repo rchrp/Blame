@@ -171,12 +171,35 @@ function serverServices({
     createStoryWorktree: (input) => createStoryWorktree(input),
     checkHostDependencies: async (input) =>
       (await checkWorkspaceHostDependencies(input)) as { ok: boolean },
+    // A story placed here is about to start: the app that has its project
+    // open pushes its branch to the copy first, with the identity it
+    // commits with. With no such app, the copy serves as it is, unless its
+    // last sync failed. One whose app left meanwhile failed too: its push
+    // may have stopped anywhere.
+    syncProject: async ({ root }) => {
+      const projectId = mirrors?.projectOf(root);
+      if (!mirrors || !projectId) return true;
+      try {
+        await ask("app.syncProject", { projectId, root });
+      } catch (error) {
+        if (noAppHasIt(error)) return mirrors.usable(projectId);
+        const failure =
+          (error as ServerCallError).code === "disconnected"
+            ? "The connection to the app closed before the project was sent to the server."
+            : error instanceof Error
+              ? error.message
+              : String(error);
+        try {
+          mirrors.syncEnded(projectId, failure);
+        } catch {
+          // Why the sync failed matters more than why it was not kept.
+        }
+        throw new Error(failure);
+      }
+      mirrors.syncEnded(projectId);
+      return true;
+    },
     gitIdentity: async ({ root }) => {
-      // A story placed here is about to start: the app pushes its
-      // project's branch to the copy first, with the identity it commits
-      // with. With no app attached, the copy serves as it is.
-      const projectId = root ? mirrors?.projectOf(root) : undefined;
-      if (projectId) await askApp("app.syncProject", { projectId, root });
       const identity = await readGitIdentity({ root });
       return { available: identity.available, configured: identity.configured };
     },
@@ -356,6 +379,16 @@ function appAway(error: unknown) {
     (error.code === "client_away" ||
       error.code === "disconnected" ||
       error.code === "unknown_method")
+  );
+}
+
+// No app to ask for a project, or only apps that do not have it open: an
+// older one says so in these words alone.
+function noAppHasIt(error: unknown) {
+  return (
+    error instanceof ServerCallError &&
+    (error.code === "client_away" ||
+      error.message === "The project is not open on this computer.")
   );
 }
 
