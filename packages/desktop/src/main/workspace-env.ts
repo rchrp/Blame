@@ -587,7 +587,7 @@ async function workspaceEnvFileMatches(path: string, content: string) {
   }
 }
 
-function runtimeEnvFile(name: string) {
+export function runtimeEnvFile(name: string) {
   if (name !== ".env" && !name.startsWith(".env.")) return false;
   return !envTemplateSuffixes.some((suffix) => name.endsWith(suffix));
 }

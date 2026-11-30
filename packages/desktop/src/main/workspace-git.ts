@@ -24,15 +24,19 @@ const gitReadLimit = pLimit(6);
 
 export function storyWorktreeAddArguments(input: {
   branch: string;
-  existing: boolean;
-  // The last commit of the story's target branch; HEAD without one.
-  startPoint: string;
+  /** Why Git keeps it locked. */
+  lock: string;
+  /** In place of a worktree Git still has, whose folder is gone. */
+  replace?: boolean;
   worktree: string;
 }) {
-  const args = ["worktree", "add", "--lock", "--reason", "Managed by Blame"];
-  return input.existing
-    ? [...args, input.worktree, input.branch]
-    : [...args, "-b", input.branch, input.worktree, input.startPoint];
+  return [
+    ...["worktree", "add", "--lock", "--reason", input.lock],
+    // Once for the worktree Git has, once for its lock.
+    ...(input.replace ? ["--force", "--force"] : []),
+    input.worktree,
+    input.branch,
+  ];
 }
 
 export function storyWorktreeRemoveArguments(worktree: string) {
