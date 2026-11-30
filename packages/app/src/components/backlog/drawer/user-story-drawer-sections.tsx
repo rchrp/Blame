@@ -17,6 +17,7 @@ import {
 } from "@/components/backlog/drawer/markdown-editor"
 import { RuntimeProfileSelector } from "@/components/backlog/drawer/runtime-profile-selector"
 import { BranchSelector } from "@/components/backlog/drawer/branch-selector"
+import { StoryDrawerProgress } from "@/components/backlog/lifecycle/story-drawer-progress"
 import { StartsAfterField } from "@/components/backlog/drawer/starts-after-field"
 import { composerDraftStorageKey } from "@/components/backlog/drawer/composer-draft-storage"
 import type { SpeechTarget } from "@/components/backlog/drawer/speech-session-store"
@@ -224,7 +225,8 @@ export const UserStoryContent = React.memo(function UserStoryContent({
             ) : undefined
           }
           placeholder="Describe the user story, expected behavior, and acceptance criteria."
-          minHeight="min-h-80"
+          // Room to write; once sent, what becomes of it shows right under.
+          minHeight={editable ? "min-h-80" : "min-h-40"}
           maxHeight="max-h-180"
         />
         {(onStartsAfterChange || summary.trim()) && (
@@ -238,7 +240,6 @@ export const UserStoryContent = React.memo(function UserStoryContent({
                   status === "ready"
                 }
                 onChange={onStartsAfterChange}
-                queued={status === "ready"}
                 storyId={userStory?.id}
                 value={startsAfter ?? []}
               />
@@ -255,6 +256,9 @@ export const UserStoryContent = React.memo(function UserStoryContent({
           </div>
         )}
       </div>
+      {userStory && mode !== "create" ? (
+        <StoryDrawerProgress story={userStory} />
+      ) : null}
       <div className="mx-auto w-full max-w-4xl">
         <AgentRunTimeline
           loadChangedFileDiffs={

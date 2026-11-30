@@ -61,35 +61,37 @@ export function useManagedPreviewLog(sessionId?: string, service?: string) {
     : { error: "", loading: Boolean(sessionId) }
 }
 
-// The services of the preview's manifest, read again when the desktop
-// changes the preview's setup or state.
-export function useProjectServices(worktree?: string | null) {
+// The services of the story's own manifest, read again when the desktop
+// changes the preview's setup or state. Undefined until they are known: they
+// stay as last read while a read fails, and none is not a failure.
+export function useProjectServices(
+  worktree: string | null | undefined,
+  // The state of the link to its machine: read again when it changes.
+  link?: string
+) {
   const platform = usePlatform()
   const [result, setResult] = React.useState<{
     services: string[]
     worktree: string
-  }>({ services: [], worktree: "" })
+  }>()
 
   React.useEffect(() => {
     const workspace = platform.workspace
     if (!worktree || !workspace?.listProjectServices) return
     let cancelled = false
-    const show = (services: string[]) =>
-      setResult((current) =>
-        current.worktree === worktree &&
-        current.services.join("\n") === services.join("\n")
-          ? current
-          : { services, worktree }
-      )
     const loadServices = () => {
-      workspace
-        .listProjectServices?.({ worktree })
-        .then((nextServices) => {
-          if (!cancelled) show(nextServices)
-        })
-        .catch(() => {
-          if (!cancelled) show([])
-        })
+      workspace.listProjectServices?.({ worktree }).then(
+        (services) => {
+          if (cancelled) return
+          setResult((current) =>
+            current?.worktree === worktree &&
+            current.services.join("\n") === services.join("\n")
+              ? current
+              : { services, worktree }
+          )
+        },
+        () => undefined
+      )
     }
     loadServices()
     const stopListening = workspace.onProjectPreviewRuntimeChanged?.(
@@ -101,9 +103,9 @@ export function useProjectServices(worktree?: string | null) {
       cancelled = true
       stopListening?.()
     }
-  }, [platform.workspace, worktree])
+  }, [link, platform.workspace, worktree])
 
-  return worktree && result.worktree === worktree ? result.services : []
+  return result && result.worktree === worktree ? result.services : undefined
 }
 
 export function useProjectServiceLog(

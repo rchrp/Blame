@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import type { UserStory } from "@/components/backlog/data/backlog-data"
 import type { useBacklogStore } from "@/components/backlog/data/backlog-store"
 import { setStoryPreviewWaiting } from "@/components/backlog/data/preview-environment-waits"
+import { storySetupFailure } from "@/components/backlog/lifecycle/preview-setup"
 import { useModelSelection } from "@/components/model/model-selection"
 import { useBlameRuntime } from "@/context/blame-runtime"
 import {
@@ -12,6 +13,7 @@ import {
 } from "@/context/cloud-auth"
 import { usePlatform } from "@/context/platform"
 import { useProjects } from "@/context/projects"
+import { readableError } from "@/lib/readable-error"
 import { readStoryPreviewAutoStart } from "@/lib/story-preview-auto-start"
 import { storyPreviewStartsAutomatically } from "@/lib/story-preview-auto-start-decision"
 import { syncPreviewEnvironment } from "./preview-environment-sync"
@@ -133,6 +135,8 @@ async function prepareStoryPreview(
     if (!workspace || (await fileExists(workspace, story, previewRepairPath)))
       return
     await workspace.prepareProjectPreview({
+      // Not worth waking a sandbox for: its own server writes its setup.
+      ...(inSandbox(story) ? { background: true } : {}),
       worktree: story.worktree,
       previewManifest: environment.previewManifest,
       runConfigurations: environment.runConfigurations,
@@ -148,10 +152,12 @@ async function prepareStoryPreview(
     // A start that fails explains itself in the preview pane.
     void startRequestedPreview(current(), fresh).catch(() => undefined)
   } catch (error) {
-    toast.error("Couldn't prepare the preview", {
-      description: `${story.title}: ${error instanceof Error ? error.message : String(error)}`,
-      position: "bottom-right",
-    })
+    const reason = readableError(error)
+    if (storySetupFailure(reason).status !== "asleep")
+      toast.error("Couldn't prepare the preview", {
+        description: `${story.title}: ${reason}`,
+        position: "bottom-right",
+      })
   } finally {
     preparing.delete(key)
     writeInterrupted(key, false)
@@ -202,10 +208,20 @@ function fileExists(
   story: PreviewStory,
   path: string
 ) {
-  return workspace.readFile({ root: story.worktree, path }).then(
-    () => true,
-    () => false
-  )
+  return workspace
+    .readFile({
+      ...(inSandbox(story) ? { background: true } : {}),
+      root: story.worktree,
+      path,
+    })
+    .then(
+      () => true,
+      () => false
+    )
+}
+
+function inSandbox(story: PreviewStory) {
+  return story.workspaceMode === "cloud-mirror"
 }
 
 function previewStory(story: UserStory): story is PreviewStory {

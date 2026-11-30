@@ -38,7 +38,7 @@ function IntegratedPreviewSurface({
   workspaceMode,
   runRequested,
   surfaceWorktree,
-  manifest: providedManifest,
+  manifest,
   ...native
 }: React.ComponentProps<typeof NativePreviewPanel> & {
   onRestart?: () => void
@@ -51,7 +51,6 @@ function IntegratedPreviewSurface({
   surfaceWorktree?: string
 }) {
   const platform = usePlatform()
-  const manifest = usePreviewSurfaceManifest(providedManifest, surfaceWorktree)
   const [enabled, setEnabled] = React.useState<string[]>([])
   React.useEffect(() => {
     let cancelled = false
@@ -172,42 +171,6 @@ function PhonePreview({
       />
     </PhoneFrame>
   )
-}
-
-/** The manifest that tells which surface a configuration shows. */
-export function usePreviewSurfaceManifest(
-  provided: PreviewManifest | undefined,
-  worktree: string | undefined,
-  /** Read again when it changes: a new story writes its manifest later. */
-  refreshKey?: string
-) {
-  const platform = usePlatform()
-  const [read, setRead] = React.useState<PreviewManifest>()
-  React.useEffect(() => {
-    if (provided || !worktree) return
-    let cancelled = false
-    void platform.workspace
-      ?.readFile({
-        root: worktree,
-        path: ".blame/initialization/preview-manifest.json",
-      })
-      .then((text) => {
-        if (cancelled || !text) return
-        try {
-          setRead(JSON.parse(text))
-        } catch {
-          setRead(undefined)
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setRead(undefined)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [platform, worktree, provided, refreshKey])
-  // A provided manifest wins over the one read from the worktree.
-  return provided ?? read
 }
 
 export function previewSurfaceType(

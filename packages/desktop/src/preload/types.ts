@@ -394,7 +394,13 @@ export type BlameDesktopApi = {
       root: string;
       path?: string;
     }): Promise<WorkspaceEntry[]>;
-    readFile(input: { root: string; path: string }): Promise<string>;
+    // `background`, here and below: a read nobody asked for, which leaves the
+    // cloud sandbox of a story asleep (it is refused then).
+    readFile(input: {
+      background?: boolean;
+      root: string;
+      path: string;
+    }): Promise<string>;
     searchFiles(input: {
       root: string;
       query: string;
@@ -511,6 +517,7 @@ export type BlameDesktopApi = {
     }): Promise<HostDependencyReport>;
     databaseEvidence(input: { root: string }): Promise<{ evidence: string[] }>;
     prepareProjectPreview(input: {
+      background?: boolean;
       worktree: string;
       previewManifest: PreviewManifest;
       runConfigurations: ProjectRunConfiguration[];
@@ -562,6 +569,7 @@ export type BlameDesktopApi = {
     ): Promise<HostDependencyReport>;
     projectRuntimeHealthy(input: { worktree: string }): Promise<boolean>;
     projectPreviewRuntimeState(input: {
+      background?: boolean;
       workspaceMode?: "local-container" | "cloud-mirror" | "direct";
       worktree: string;
     }): Promise<ProjectPreviewRuntimeState>;

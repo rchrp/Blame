@@ -2,45 +2,45 @@ import type { RuntimeProfileId } from "@blame/preview-runtime"
 import type {
   PreviewManifest,
   ProjectPreviewRuntimeState,
+  ProjectRunConfiguration,
 } from "@blame/agent-runtime"
-import type { PreviewSessionView } from "@blame/preview-runtime"
 import * as React from "react"
 import { toast } from "sonner"
 
 import type { ProjectRunnerPendingOperation } from "@/components/backlog/board/project-runner-types"
+import { managedPublicPreviewUrl } from "@/components/backlog/drawer/managed-preview-url"
 import {
-  managedPublicPreviewUrl,
-  primaryPreviewRoute,
-} from "@/components/backlog/drawer/managed-preview-url"
-import { managedPreviewStopCommand } from "@/components/backlog/drawer/managed-preview-control"
-import {
-  idleManagedPreviewRuntime,
   managedPreviewActive,
   managedPreviewReady,
-  managedPreviewRuntimeState,
 } from "@/components/backlog/drawer/managed-preview-runtime-state"
 import {
-  acquireCloudPreviewControl,
-  activeCloudPreviewControl,
-  beginCloudPreviewControl,
-  cachedCloudPreviewPendingOperation,
-  cachedCloudPreviewSession,
-  clearCloudPreviewSession,
-  cloudPreviewSessionStorageId,
-  publishCloudPreviewPendingOperation,
-  publishCloudPreviewSession,
-  subscribeCloudPreviewPendingOperation,
-  subscribeCloudPreviewSession,
-} from "@/components/backlog/drawer/cloud-preview-session-store"
+  clearPreviewStopped,
+  isPreviewAutoStartDisabled,
+  markPreviewStopped,
+} from "@/components/backlog/drawer/preview-story-flags"
+import { useCloudPreviewRuntime } from "@/components/backlog/drawer/use-cloud-preview-runtime"
+import { useStoryPreviewRuntime } from "@/components/backlog/drawer/use-story-preview-runtime"
+import { previewFailureReport } from "@/components/backlog/lifecycle/preview-failure"
 import {
-  usePreviewSetupRepair,
-  type PreviewSetupRepairAction,
-} from "@/components/backlog/drawer/preview-setup-repair"
-import { readableFailure } from "@/components/backlog/drawer/preview-failure-message"
-import { usePreviewRuntimePolling } from "@/components/backlog/drawer/use-preview-runtime-polling"
+  previewLink,
+  previewUnknown,
+} from "@/components/backlog/lifecycle/preview-state"
+import {
+  previewSetup,
+  type AccountSetup,
+  type StorySetupRead,
+} from "@/components/backlog/lifecycle/preview-setup"
+import type {
+  StoryPlace,
+  StoryServer,
+} from "@/components/backlog/lifecycle/story-place"
+import { useProjectInitializationReading } from "@/components/project-initialization/use-project-initialization"
+import {
+  useCloudAuth,
+  type CloudProjectInitialization,
+} from "@/context/cloud-auth"
 import { usePlatform } from "@/context/platform"
-import { useCloudAuth } from "@/context/cloud-auth"
-import { requestHostedService } from "@/lib/hosted-services"
+import { readableError } from "@/lib/readable-error"
 import {
   recordRuntimeSessionState,
   useRuntimePreference,
@@ -50,14 +50,21 @@ export type PreviewRunnerAction = "start" | "stop" | "restart"
 type PreviewRunnerOptions = {
   autoStart?: boolean
   autoStartConfigurationId?: string | null
+  /** The story's run configuration, until its own files say which runs. */
+  runConfigurationId?: string | null
+  /** Where the story runs, with its server; this computer by default. */
+  place?: StoryPlace
+  server?: StoryServer
+  /** It runs in its own cloud sandbox. */
+  sandboxed?: boolean
   // The story's own mode once it runs: its preview follows it, whatever
   // the default for new stories is.
   workspaceMode?: "local-container" | "cloud-mirror" | "direct" | null
 }
-type PreviewRuntimeSetter = React.Dispatch<
-  React.SetStateAction<ProjectPreviewRuntimeState | undefined>
->
-const deletedPreviewStories = new Set<string>()
+type Workspace = NonNullable<ReturnType<typeof usePlatform>["workspace"]>
+
+// The story's own setup is a file read away: the account's waits this long.
+const ownSetupPatienceMs = 600
 
 export function useUserStoryPreviewRunner(
   worktree: string | null | undefined,
@@ -82,10 +89,8 @@ export function useUserStoryPreviewRunner(
         : accountPreference,
     [accountPreference, storyProfile]
   )
-  const autoStart =
-    Boolean(options.autoStart) &&
-    (premium || preference.profile === "local-container")
-  const [runtime, setRuntime] = React.useState<ProjectPreviewRuntimeState>()
+  const managed = preference.profile !== "local-container"
+  const autoStart = Boolean(options.autoStart) && (premium || !managed)
   const [selection, setSelection] = React.useState<{
     configurationId: string
     worktree?: string | null
@@ -94,93 +99,92 @@ export function useUserStoryPreviewRunner(
     (configurationId: string) => setSelection({ configurationId, worktree }),
     [worktree]
   )
-  usePreviewRuntimePolling(
-    workspace,
-    worktree,
+  const own = useStoryPreviewRuntime({
     enabled,
-    preference.profile === "local-container"
-      ? "local-container"
-      : "cloud-mirror",
-    autoStart,
-    runtime?.configurations.length,
-    setRuntime
+    link: options.server?.state,
+    stopAfterConfigured: autoStart,
+    workspace,
+    workspaceMode: managed ? "cloud-mirror" : "local-container",
+    worktree,
+  })
+  const { initialization, account } = useAccountSetup()
+  const patient = useOwnSetupPatience(enabled, worktree)
+  const ownConfigurations = own.runtime?.configurations
+  const setup = React.useMemo(
+    () =>
+      previewSetup({
+        account,
+        configurations: ownConfigurations,
+        patient,
+        read: own.read,
+      }),
+    [account, own.read, ownConfigurations, patient]
+  )
+  // What its machine says of it, else that nothing of its setup runs.
+  const runtime = React.useMemo(
+    () =>
+      own.runtime ??
+      (worktree
+        ? idlePreviewRuntime(setup.configurations, options.runConfigurationId)
+        : undefined),
+    [options.runConfigurationId, own.runtime, setup.configurations, worktree]
   )
   const cloud = useCloudPreviewRuntime({
+    accountManifest: initialization?.previewManifest,
     enabled,
     localRuntime: runtime,
     platform,
     preference,
+    sandboxed: Boolean(options.sandboxed),
+    setup,
     userStoryId,
     worktree,
     autoStart,
     premium,
   })
-  const cloudControl = cloud.control
-  const cloudPendingOperation = cloud.pendingOperation
-  const cloudRuntime = cloud.runtime
-  const cloudSession = cloud.session
-  const cloudPreviewIsReady = managedPreviewReady(cloudSession)
-  const autoStartAttemptRef = React.useRef<string | undefined>(undefined)
-  React.useEffect(() => {
-    if (
-      !autoStart ||
-      !enabled ||
-      !userStoryId ||
-      !worktree ||
-      !workspace ||
-      !platform.previewRuntime ||
-      !preference.confirmedCloudUploadAt ||
-      options.autoStartConfigurationId === null ||
-      cloudPendingOperation ||
-      cloudPreviewIsReady ||
-      isCloudPreviewAutoStartDisabled(userStoryId)
-    )
-      return
-    const configuration = options.autoStartConfigurationId
-      ? cloudRuntime?.configurations.find(
-          ({ id }) => id === options.autoStartConfigurationId
-        )
-      : (cloudRuntime?.configurations.find(
-          ({ default: isDefault }) => isDefault
-        ) ?? cloudRuntime?.configurations[0])
-    if (!configuration?.services.length || !configuration.previewService) return
-    const attemptKey = `${userStoryId}:${worktree}:${configuration.id}`
-    if (autoStartAttemptRef.current === attemptKey) return
-    autoStartAttemptRef.current = attemptKey
-    void cloudControl("start", configuration.id)
-  }, [
-    cloudControl,
-    cloudPendingOperation,
-    cloudRuntime?.configurations,
-    cloudPreviewIsReady,
-    enabled,
-    autoStart,
-    options.autoStartConfigurationId,
-    platform.previewRuntime,
-    preference.confirmedCloudUploadAt,
+  useManagedAutoStart({
+    // An automatic start never wakes a sandbox: only the person does.
+    awake:
+      cloud.reach === "known" &&
+      (cloud.session
+        ? cloud.session.state.host === "running"
+        : own.fresh && own.read.status === "read"),
+    cloud,
+    configurationId: options.autoStartConfigurationId,
+    consented: Boolean(preference.confirmedCloudUploadAt),
+    enabled: autoStart && enabled && managed && Boolean(workspace),
     userStoryId,
-    workspace,
     worktree,
-  ])
-  const repairAction = usePreviewSetupRepair(worktree, userStoryId)
-  const local = usePreviewRuntimeControl(
-    preference.profile === "local-container" ? workspace : undefined,
-    worktree,
-    setRuntime,
+  })
+  const local = useLocalPreviewControl({
+    initialization,
+    pageShown: Boolean(own.runtime?.previewUrl),
+    place: options.place ?? "local",
+    read: own.read,
     select,
-    repairAction,
-    userStoryId
-  )
-  useResumeSuspendedLocalPreview(
-    enabled && preference.profile === "local-container",
+    server: options.server,
+    setRuntime: own.setRuntime,
+    userStoryId,
+    workspace: managed ? undefined : workspace,
     worktree,
-    runtime,
+  })
+  useResumeSuspendedLocalPreview(
+    enabled && !managed && own.fresh,
+    worktree,
+    own.runtime,
     local.control
   )
-  const { control, pendingOperation } =
-    preference.profile === "local-container" ? local : cloud
-  const effectiveRuntime =
-    preference.profile === "local-container" ? runtime : cloud.runtime
+  const { control, error, pendingOperation } = managed ? cloud : local
+  const link = previewLink({
+    place: options.place ?? (managed ? "cloud" : "local"),
+    read: own.read,
+    server: options.server,
+    session: {
+      host: cloud.session?.state.host,
+      unreachable: managed && cloud.reach === "lost",
+    },
+  })
+  const effectiveRuntime = managed ? cloud.runtime : runtime
   React.useEffect(() => {
     if (!userStoryId) return
     const effectiveProfile = cloud.session?.profile ?? preference.profile
@@ -204,9 +208,26 @@ export function useUserStoryPreviewRunner(
     selectedConfigurationId(effectiveRuntime, selectedOverride)
   return {
     control,
-    error: cloud.error,
+    error,
+    /** Its machine said what runs: until then, what the story last had may. */
+    answered: managed
+      ? cloud.reach !== "unknown" || Boolean(cloud.session)
+      : Boolean(own.runtime) || own.read.status === "missing",
+    link,
+    /** Whether it runs is still to be told, by its machine or the API. */
+    unknown: previewUnknown({
+      link,
+      told: managed ? Boolean(cloud.session) : Boolean(own.runtime),
+      // A platform that cannot ask has nothing to wait for.
+      waiting: managed
+        ? Boolean(platform.previewRuntime) && cloud.reach === "unknown"
+        : Boolean(workspace?.projectPreviewRuntimeState) &&
+          own.read.status === "loading",
+    }),
+    manifest: initialization?.previewManifest,
     pendingOperation,
     runtime: effectiveRuntime,
+    setup,
     lifecycle: effectiveRuntime?.lifecycle,
     previewSessionId: cloud.session?.id,
     integratedPreviewRequired:
@@ -215,584 +236,124 @@ export function useUserStoryPreviewRunner(
       cloud.session?.endpointMap?.incompatibilityReasons ?? [],
     publicPreviewUrl: managedPublicPreviewUrl(cloud.session?.endpointMap),
     profile: cloud.session?.profile ?? preference.profile,
-    usage: cloud.session?.usage,
-    usageActive: cloud.session?.state.host === "running",
     selectedId,
     select,
+    /** Its code, for a managed preview that failed. */
+    failureCode: cloud.session?.failure?.code,
   }
 }
 
-function useCloudPreviewRuntime(input: {
+/** The project's setup, as the account has it, for a story without its own. */
+function useAccountSetup() {
+  const { availability, reading } = useProjectInitializationReading()
+  const initialization =
+    reading.status === "read" ? (reading.value ?? undefined) : undefined
+  const account = React.useMemo((): AccountSetup => {
+    if (reading.status === "loading") return reading
+    if (reading.status === "failed")
+      return { status: "failed", error: readableError(reading.error) }
+    // One that did not finish gives no setup to run.
+    const usable = reading.value?.previewManifest
+    return {
+      status: "read",
+      availability,
+      configurations: usable ? (reading.value?.runConfigurations ?? []) : [],
+      manifest: reading.value?.previewManifest,
+    }
+  }, [availability, reading])
+  return { account, initialization }
+}
+
+/** Until the story's own setup had a moment to answer, once, while it shows. */
+function useOwnSetupPatience(
+  enabled: boolean,
+  worktree: string | null | undefined
+) {
+  const [over, setOver] = React.useState<string | null>()
+  React.useEffect(() => {
+    if (!enabled || !worktree) return
+    const timer = window.setTimeout(() => setOver(worktree), ownSetupPatienceMs)
+    return () => window.clearTimeout(timer)
+  }, [enabled, worktree])
+  return !worktree || over !== worktree
+}
+
+function idlePreviewRuntime(
+  configurations: ProjectRunConfiguration[],
+  preferredId: string | null | undefined
+): ProjectPreviewRuntimeState | undefined {
+  if (!configurations.length) return undefined
+  const selected =
+    configurations.find(({ id }) => id === preferredId) ??
+    configurations.find((configuration) => configuration.default) ??
+    configurations[0]
+  return {
+    configurations,
+    desiredStatus: "stopped",
+    ...(selected ? { selectedConfigurationId: selected.id } : {}),
+    statuses: Object.fromEntries(
+      configurations.map(({ id }) => [id, "stopped"])
+    ),
+  }
+}
+
+// A story's managed preview started by itself, once, while its sandbox is
+// awake.
+function useManagedAutoStart({
+  awake,
+  cloud,
+  configurationId,
+  consented,
+  enabled,
+  userStoryId,
+  worktree,
+}: {
+  awake: boolean
+  cloud: ReturnType<typeof useCloudPreviewRuntime>
+  configurationId: string | null | undefined
+  consented: boolean
   enabled: boolean
-  localRuntime?: ProjectPreviewRuntimeState
-  platform: ReturnType<typeof usePlatform>
-  preference: ReturnType<typeof useRuntimePreference>
-  userStoryId?: string
-  worktree?: string | null
-  autoStart?: boolean
-  premium: boolean
+  userStoryId: string | undefined
+  worktree: string | null | undefined
 }) {
-  const auth = useCloudAuth()
-  const [session, setSession] = React.useState<PreviewSessionView>()
-  const [error, setError] = React.useState<string>()
-  const [pendingOperation, setPendingOperation] =
-    React.useState<ProjectRunnerPendingOperation>()
-  const stoppingSessionIdRef = React.useRef<string | undefined>(undefined)
-  const client = input.platform.previewRuntime
-  const profile = input.preference.profile
-  const storageId = input.userStoryId
-    ? cloudPreviewSessionStorageId(input.userStoryId, profile)
-    : undefined
-  const sessionId = session?.id
-  const updateSession = React.useCallback(
-    (value: PreviewSessionView) => {
-      const current = storageId
-        ? publishCloudPreviewSession(localStorage, storageId, value)
-        : value
-      setSession(current)
-      return current
-    },
-    [storageId]
-  )
-  const updatePendingOperation = React.useCallback(
-    (operation: ProjectRunnerPendingOperation | undefined) => {
-      setPendingOperation(operation)
-      if (storageId) {
-        publishCloudPreviewPendingOperation(storageId, operation)
-      }
-    },
-    [storageId]
-  )
-
+  const attemptRef = React.useRef<string | undefined>(undefined)
+  const { control, pendingOperation } = cloud
+  const configurations = cloud.runtime?.configurations
+  const ready = managedPreviewReady(cloud.session)
   React.useEffect(() => {
-    let cancelled = false
     if (
-      !input.enabled ||
-      profile === "local-container" ||
-      !client ||
-      !storageId
-    ) {
-      queueMicrotask(() => {
-        if (!cancelled) setSession(undefined)
-      })
-      return () => {
-        cancelled = true
-      }
-    }
-    queueMicrotask(() => {
-      if (cancelled) return
-      const latest = cachedCloudPreviewSession(storageId)
-      setSession(latest)
-    })
-    const accept = (value: PreviewSessionView | undefined) => {
-      if (cancelled) return
-      setSession(value)
-    }
-    const unsubscribe = subscribeCloudPreviewSession(storageId, accept)
-    void client
-      .findForUserStory({
-        userStoryId: input.userStoryId!,
-        profile: "vercel-compose",
-      })
-      .then(({ session }) => {
-        if (cancelled) return
-        if (session) updateSession(session)
-        else if (!activeCloudPreviewControl(input.userStoryId!))
-          clearCloudPreviewSession(localStorage, storageId)
-      })
-      .catch(() => undefined)
-    return () => {
-      cancelled = true
-      unsubscribe()
-    }
+      !enabled ||
+      !awake ||
+      !consented ||
+      !userStoryId ||
+      !worktree ||
+      configurationId === null ||
+      pendingOperation ||
+      ready ||
+      isPreviewAutoStartDisabled(userStoryId)
+    )
+      return
+    const configuration = configurationId
+      ? configurations?.find(({ id }) => id === configurationId)
+      : (configurations?.find(({ default: isDefault }) => isDefault) ??
+        configurations?.[0])
+    if (!configuration?.services.length || !configuration.previewService) return
+    const attemptKey = `${userStoryId}:${worktree}:${configuration.id}`
+    if (attemptRef.current === attemptKey) return
+    attemptRef.current = attemptKey
+    void control("start", configuration.id)
   }, [
-    client,
-    input.enabled,
-    input.userStoryId,
-    profile,
-    storageId,
-    updateSession,
-  ])
-
-  React.useEffect(() => {
-    let cancelled = false
-    if (
-      !input.enabled ||
-      profile === "local-container" ||
-      !client ||
-      !storageId
-    ) {
-      queueMicrotask(() => {
-        if (!cancelled) setPendingOperation(undefined)
-      })
-      return () => {
-        cancelled = true
-      }
-    }
-    const accept = (operation: ProjectRunnerPendingOperation | undefined) => {
-      if (!cancelled) setPendingOperation(operation)
-    }
-    const unsubscribe = subscribeCloudPreviewPendingOperation(storageId, accept)
-    queueMicrotask(() => {
-      if (!cancelled) {
-        setPendingOperation(cachedCloudPreviewPendingOperation(storageId))
-      }
-    })
-    return () => {
-      cancelled = true
-      unsubscribe()
-    }
-  }, [client, input.enabled, profile, storageId])
-
-  React.useEffect(() => {
-    if (!sessionId || !client || !input.enabled) return
-    return client.onEvent({ sessionId }, () => {
-      void client
-        .get({ sessionId })
-        .then((value) => {
-          if (stoppingSessionIdRef.current !== sessionId) {
-            updateSession(value)
-          }
-        })
-        .catch(() => undefined)
-    })
-  }, [client, input.enabled, sessionId, updateSession])
-
-  React.useEffect(() => {
-    if (!sessionId || !client || !input.enabled || !input.userStoryId) return
-    const interval = window.setInterval(() => {
-      // The session's events still come; the window reads again once shown.
-      if (document.visibilityState === "hidden") return
-      void client
-        .findForUserStory({
-          userStoryId: input.userStoryId!,
-          profile: "vercel-compose",
-        })
-        .then(({ session: value }) => {
-          if (stoppingSessionIdRef.current !== sessionId) {
-            if (value) updateSession(value)
-            else if (
-              storageId &&
-              !activeCloudPreviewControl(input.userStoryId!)
-            )
-              clearCloudPreviewSession(localStorage, storageId)
-          }
-        })
-        .catch(() => undefined)
-    }, 2_000)
-    return () => window.clearInterval(interval)
-  }, [
-    client,
-    input.enabled,
-    input.userStoryId,
-    sessionId,
-    storageId,
-    updateSession,
-  ])
-
-  const control = React.useCallback(
-    async (action: PreviewRunnerAction, configurationId?: string) => {
-      if (action !== "stop" && !input.premium) {
-        requestHostedService(auth, "cloud-preview")
-        return undefined
-      }
-      if (
-        !client ||
-        !input.worktree ||
-        !input.userStoryId ||
-        !configurationId ||
-        profile === "local-container" ||
-        !input.preference.confirmedCloudUploadAt ||
-        pendingOperation
-      )
-        return undefined
-      if (deletedPreviewStories.has(input.userStoryId)) return undefined
-      const configuration = input.localRuntime?.configurations.find(
-        ({ id }) => id === configurationId
-      )
-      if (!configuration) return undefined
-      const controlLease = beginCloudPreviewControl(input.userStoryId)
-      if (!controlLease.acquired) {
-        await controlLease.completed
-        return undefined
-      }
-      updatePendingOperation({ action, configurationId })
-      setError(undefined)
-      let active = session
-      let servicesRequested = false
-      try {
-        let importedCurrentWorkspace = false
-        const cancelAutoStartIfRequested = async () => {
-          if (
-            !input.autoStart ||
-            !isCloudPreviewAutoStartDisabled(input.userStoryId!)
-          ) {
-            return false
-          }
-          active = await client.command({
-            sessionId: active!.id,
-            command: managedPreviewStopCommand("stop"),
-            operationId: crypto.randomUUID(),
-          })
-          active = updateSession(active)
-          return true
-        }
-        if (!active && action === "stop") return undefined
-        const manifestText =
-          action === "start" || action === "restart"
-            ? await input.platform.workspace?.readFile({
-                root: input.worktree,
-                path: ".blame/initialization/preview-manifest.json",
-              })
-            : undefined
-        if ((action === "start" || action === "restart") && !manifestText) {
-          throw new Error("Preview manifest is unavailable")
-        }
-        if (!active) {
-          const operationId = await pendingCloudCreateOperation(
-            input.userStoryId,
-            profile,
-            manifestText!
-          )
-          active = await client.create({
-            userStoryId: input.userStoryId,
-            profile,
-            previewManifest: JSON.parse(manifestText!),
-            cloudUploadConsentAt: input.preference.confirmedCloudUploadAt,
-            operationId,
-            localPath: input.worktree,
-          })
-          active = updateSession(active)
-          localStorage.removeItem(
-            cloudCreateOperationStorageId(input.userStoryId)
-          )
-        }
-        if ((action === "start" || action === "restart") && !input.autoStart) {
-          clearCloudPreviewAutoStartDisabled(input.userStoryId)
-        }
-        if (
-          (action === "start" || action === "restart") &&
-          (await cancelAutoStartIfRequested())
-        ) {
-          return managedPreviewRuntimeState(active!, input.localRuntime)
-        }
-        if (action === "start" || action === "restart") {
-          if (
-            active.pendingDeltaArtifactId &&
-            ["pending_local_sync", "conflict"].includes(active.state.sync)
-          ) {
-            active = (
-              await client.syncOut({
-                sessionId: active.id,
-                localPath: input.worktree,
-              })
-            ).session
-            active = updateSession(active)
-          }
-          if (
-            active.state.host !== "running" ||
-            active.desired.host !== "active"
-          ) {
-            active = await client.command({
-              sessionId: active.id,
-              command: { type: "resume-host" },
-              operationId: crypto.randomUUID(),
-            })
-          }
-        }
-        if (action === "stop") {
-          const optimistic = stoppedCloudPreviewSession(active)
-          stoppingSessionIdRef.current = active.id
-          updateSession(optimistic)
-          try {
-            active = await settleCloudPreviewStop(
-              client,
-              active.id,
-              input.userStoryId,
-              optimistic,
-              updateSession
-            )
-          } finally {
-            if (stoppingSessionIdRef.current === active?.id) {
-              stoppingSessionIdRef.current = undefined
-            }
-          }
-          return managedPreviewRuntimeState(active, input.localRuntime)
-        }
-        if (!active.sourceRevision) {
-          active = (
-            await client.syncIn({
-              sessionId: active.id,
-              localPath: input.worktree,
-            })
-          ).session
-          importedCurrentWorkspace = true
-        }
-        if (action === "restart") {
-          active = await client.command({
-            sessionId: active.id,
-            command: managedPreviewStopCommand(action),
-            operationId: crypto.randomUUID(),
-          })
-        }
-        if (action === "start" || action === "restart") {
-          if (await cancelAutoStartIfRequested()) {
-            return managedPreviewRuntimeState(active!, input.localRuntime)
-          }
-          // A Cloud Sandbox story's workspace is its agent's: no local copy.
-          if (
-            !importedCurrentWorkspace &&
-            active.state.sync !== "agent" &&
-            ["idle", "stopped", "failed"].includes(active.state.engine)
-          ) {
-            active = (
-              await client.syncIn({
-                sessionId: active.id,
-                localPath: input.worktree,
-              })
-            ).session
-          }
-          servicesRequested = true
-          active = await client.command({
-            sessionId: active.id,
-            command: {
-              type: "start-services",
-              configurationId,
-              serviceIds: configuration.services,
-              primaryRoute: primaryPreviewRoute(
-                JSON.parse(manifestText!) as PreviewManifest,
-                configuration
-              ),
-            },
-            operationId: crypto.randomUUID(),
-          })
-        }
-        active = updateSession(active)
-        return managedPreviewRuntimeState(active, input.localRuntime)
-      } catch (error) {
-        // A start that fails before its services run leaves nothing worth
-        // keeping in the sandbox: suspend it now instead of after the idle
-        // timeout. A failed setup or app keeps its sandbox for its logs.
-        if (
-          active &&
-          (action === "start" || action === "restart") &&
-          !servicesRequested &&
-          active.desired.services !== "running"
-        ) {
-          void client
-            .command({
-              sessionId: active.id,
-              command: managedPreviewStopCommand("stop"),
-              operationId: crypto.randomUUID(),
-            })
-            .then(updateSession)
-            .catch(() => undefined)
-        }
-        const message = readableFailure(errorText(error))
-        setError(message)
-        toast.error("Unable to control managed preview", {
-          description: message,
-          position: "bottom-right",
-        })
-        return undefined
-      } finally {
-        controlLease.release()
-        updatePendingOperation(undefined)
-      }
-    },
-    [
-      auth,
-      client,
-      input.localRuntime,
-      input.platform.workspace,
-      input.autoStart,
-      input.premium,
-      input.preference.confirmedCloudUploadAt,
-      input.userStoryId,
-      input.worktree,
-      pendingOperation,
-      profile,
-      session,
-      updatePendingOperation,
-      updateSession,
-    ]
-  )
-
-  return {
+    awake,
+    configurationId,
+    configurations,
+    consented,
     control,
-    error,
+    enabled,
     pendingOperation,
-    runtime: session
-      ? managedPreviewRuntimeState(session, input.localRuntime)
-      : idleManagedPreviewRuntime(input.localRuntime),
-    session,
-  }
-}
-
-function stoppedCloudPreviewSession(session: PreviewSessionView) {
-  const stateChangedAt = new Date().toISOString()
-  return {
-    ...session,
-    desired: {
-      ...session.desired,
-      host: "suspended" as const,
-      services: "stopped" as const,
-      preview: "closed" as const,
-      agent: "idle" as const,
-    },
-    state: {
-      ...session.state,
-      engine: "stopping" as const,
-      preview: "closing" as const,
-      agent: "idle" as const,
-    },
-    endpointMap: undefined,
-    stateChangedAt,
-  } satisfies PreviewSessionView
-}
-
-async function settleCloudPreviewStop(
-  client: NonNullable<ReturnType<typeof usePlatform>["previewRuntime"]>,
-  sessionId: string,
-  userStoryId: string,
-  optimistic: PreviewSessionView,
-  updateSession: (session: PreviewSessionView) => PreviewSessionView
-) {
-  markCloudPreviewAutoStartDisabled(userStoryId)
-  try {
-    const next = await client.command({
-      sessionId,
-      command: managedPreviewStopCommand("stop"),
-      operationId: crypto.randomUUID(),
-    })
-    return updateSession(next)
-  } catch (error) {
-    toast.error("Unable to stop managed preview", {
-      description: readableFailure(errorText(error)),
-      position: "bottom-right",
-    })
-    try {
-      return updateSession(await client.get({ sessionId }))
-    } catch {
-      // Keep the optimistic stopped state when the follow-up read is unavailable.
-      return optimistic
-    }
-  }
-}
-
-export async function stopManagedCloudPreview(
-  platform: ReturnType<typeof usePlatform>,
-  userStoryId: string
-) {
-  markCloudPreviewAutoStartDisabled(userStoryId)
-  const controlLease = await acquireCloudPreviewControl(userStoryId)
-  try {
-    const client = platform.previewRuntime
-    if (!client) return false
-    const storageId = cloudPreviewSessionStorageId(
-      userStoryId,
-      "vercel-compose"
-    )
-    const cachedSessionId = localStorage.getItem(storageId)
-    const sessionId = await client
-      .findForUserStory({ userStoryId, profile: "vercel-compose" })
-      .then(({ session }) => session?.id)
-      .catch(() => cachedSessionId)
-    if (!sessionId) return false
-    const session = await client.command({
-      sessionId,
-      command: managedPreviewStopCommand("stop"),
-      operationId: crypto.randomUUID(),
-    })
-    publishCloudPreviewSession(localStorage, storageId, session)
-    recordRuntimeSessionState(userStoryId, "vercel-compose", true)
-    return true
-  } finally {
-    controlLease.release()
-  }
-}
-
-export async function beginUserStoryPreviewDeletion(userStoryId: string) {
-  deletedPreviewStories.add(userStoryId)
-  markCloudPreviewAutoStartDisabled(userStoryId)
-  await activeCloudPreviewControl(userStoryId)
-}
-
-export function clearUserStoryPreviewState(userStoryId: string) {
-  const storageId = cloudPreviewSessionStorageId(userStoryId, "vercel-compose")
-  clearCloudPreviewSession(localStorage, storageId)
-  localStorage.removeItem(cloudPreviewAutoStartDisabledStorageId(userStoryId))
-  localStorage.removeItem(cloudCreateOperationStorageId(userStoryId))
-  recordRuntimeSessionState(userStoryId, "local-container", true)
-  recordRuntimeSessionState(userStoryId, "vercel-compose", true)
-  deletedPreviewStories.delete(userStoryId)
-}
-
-export function cancelUserStoryPreviewDeletion(userStoryId: string) {
-  deletedPreviewStories.delete(userStoryId)
-  localStorage.removeItem(cloudPreviewAutoStartDisabledStorageId(userStoryId))
-}
-
-export function clearCloudPreviewAutoStartDisabled(userStoryId: string) {
-  localStorage.removeItem(cloudPreviewAutoStartDisabledStorageId(userStoryId))
-}
-
-function markCloudPreviewAutoStartDisabled(userStoryId: string) {
-  localStorage.setItem(cloudPreviewAutoStartDisabledStorageId(userStoryId), "1")
-}
-
-/** Whether the user stopped this story's preview, cloud or local. */
-export function isPreviewAutoStartDisabled(userStoryId: string) {
-  return isCloudPreviewAutoStartDisabled(userStoryId)
-}
-
-function isCloudPreviewAutoStartDisabled(userStoryId: string) {
-  return (
-    deletedPreviewStories.has(userStoryId) ||
-    localStorage.getItem(
-      cloudPreviewAutoStartDisabledStorageId(userStoryId)
-    ) === "1"
-  )
-}
-
-function cloudPreviewAutoStartDisabledStorageId(userStoryId: string) {
-  return `blame.preview-auto-start-disabled.${userStoryId}`
-}
-
-function cloudCreateOperationStorageId(userStoryId: string) {
-  return `blame.preview-create-operation.${userStoryId}`
-}
-
-async function pendingCloudCreateOperation(
-  userStoryId: string,
-  profile: string,
-  manifestText: string
-) {
-  const storageId = cloudCreateOperationStorageId(userStoryId)
-  const fingerprint = await crypto.subtle
-    .digest("SHA-256", new TextEncoder().encode(`${profile}\0${manifestText}`))
-    .then((value) =>
-      Array.from(new Uint8Array(value), (byte) =>
-        byte.toString(16).padStart(2, "0")
-      ).join("")
-    )
-  try {
-    const pending = JSON.parse(localStorage.getItem(storageId) ?? "null") as {
-      fingerprint?: unknown
-      operationId?: unknown
-    } | null
-    if (
-      pending?.fingerprint === fingerprint &&
-      typeof pending.operationId === "string"
-    ) {
-      return pending.operationId
-    }
-  } catch {
-    localStorage.removeItem(storageId)
-  }
-  const operationId = crypto.randomUUID()
-  localStorage.setItem(storageId, JSON.stringify({ fingerprint, operationId }))
-  return operationId
+    ready,
+    userStoryId,
+    worktree,
+  ])
 }
 
 // Blame stops a local preview nobody used for a while and marks it
@@ -819,75 +380,146 @@ function useResumeSuspendedLocalPreview(
   }, [configurationId, control, lifecycle, viewing, worktree])
 }
 
-function usePreviewRuntimeControl(
-  workspace: ReturnType<typeof usePlatform>["workspace"],
-  worktree: string | null | undefined,
-  setRuntime: PreviewRuntimeSetter,
-  setSelectedId: (configurationId: string) => void,
-  repairAction: (error: string) => PreviewSetupRepairAction | undefined,
+// A preview in the story's own containers, on this computer or its server.
+function useLocalPreviewControl({
+  initialization,
+  pageShown,
+  place,
+  read,
+  select,
+  server,
+  setRuntime,
+  userStoryId,
+  workspace,
+  worktree,
+}: {
+  initialization: CloudProjectInitialization | undefined
+  pageShown: boolean
+  place: StoryPlace
+  read: StorySetupRead
+  select: (configurationId: string) => void
+  server: StoryServer | undefined
+  setRuntime: (runtime: ProjectPreviewRuntimeState) => void
   userStoryId: string | undefined
-) {
+  workspace: Workspace | undefined
+  worktree: string | null | undefined
+}) {
   const [pendingOperation, setPendingOperation] =
     React.useState<ProjectRunnerPendingOperation>()
+  const [failure, setFailure] = React.useState<{
+    connection: boolean
+    message: string
+    worktree: string
+  }>()
+  // Its machine answers again: what it could not be asked is over.
+  if (failure?.connection && read.status === "read") setFailure(undefined)
   const control = React.useCallback(
     async (action: PreviewRunnerAction, configurationId?: string) => {
       if (!worktree || !workspace?.controlProjectPreview || pendingOperation)
         return undefined
-      const selectedId = configurationId
-      if (!selectedId) return undefined
-      setSelectedId(selectedId)
-      setPendingOperation({ action, configurationId: selectedId })
+      if (!configurationId) return undefined
+      select(configurationId)
+      setPendingOperation({ action, configurationId })
+      setFailure(undefined)
       // A preview the user stopped stays stopped until they start it again.
-      if (userStoryId && action === "stop")
-        markCloudPreviewAutoStartDisabled(userStoryId)
-      else if (userStoryId) clearCloudPreviewAutoStartDisabled(userStoryId)
-      const next = await requestPreviewRuntime(
-        workspace,
-        worktree,
-        action,
-        selectedId,
-        repairAction
-      )
-      if (next) setRuntime(next)
-      setPendingOperation(undefined)
-      return next
+      if (userStoryId && action === "stop") markPreviewStopped(userStoryId)
+      else if (userStoryId) clearPreviewStopped(userStoryId)
+      try {
+        if (action !== "stop")
+          await ensureStorySetup(workspace, {
+            configurationId,
+            initialization,
+            worktree,
+          })
+        const next = await workspace.controlProjectPreview({
+          action,
+          configurationId,
+          worktree,
+        })
+        setRuntime(next)
+        return next
+      } catch (error) {
+        const report = previewFailureReport(
+          { message: readableError(error) },
+          { place, server }
+        )
+        setFailure({
+          connection: report.kind === "connection",
+          message: report.detail,
+          worktree,
+        })
+        // Its tab says it, and offers what can be done: not over a page.
+        if (action === "stop" || pageShown)
+          toast.error(
+            action === "stop"
+              ? "The preview couldn't be stopped"
+              : report.title,
+            {
+              description: report.explanation ?? report.detail,
+              duration: 15_000,
+              position: "bottom-right",
+            }
+          )
+        return undefined
+      } finally {
+        setPendingOperation(undefined)
+      }
     },
     [
+      initialization,
+      pageShown,
       pendingOperation,
-      repairAction,
+      place,
+      select,
+      server,
       setRuntime,
-      setSelectedId,
       userStoryId,
       workspace,
       worktree,
     ]
   )
-  return { control, pendingOperation }
+  return {
+    control,
+    error: failure?.worktree === worktree ? failure : undefined,
+    pendingOperation,
+  }
 }
 
-async function requestPreviewRuntime(
-  workspace: NonNullable<ReturnType<typeof usePlatform>["workspace"]>,
-  worktree: string,
-  action: PreviewRunnerAction,
-  configurationId: string | undefined,
-  repairAction: (error: string) => PreviewSetupRepairAction | undefined
-) {
-  try {
-    return await workspace.controlProjectPreview!({
-      action,
-      configurationId,
-      worktree,
-    })
-  } catch (error) {
-    const description = readableFailure(errorText(error))
-    toast.error("Unable to control preview", {
-      action: action === "stop" ? undefined : repairAction(description),
-      description,
-      duration: 15_000,
-      position: "bottom-right",
-    })
-    return undefined
+/**
+ * A story with no preview setup of its own gets the project's before it
+ * starts. Its own files are asked for once more first, and kept whenever
+ * they can be read, or when nothing says that they are not there: its agent
+ * may have repaired them.
+ */
+async function ensureStorySetup(
+  workspace: Workspace,
+  input: {
+    configurationId: string
+    initialization:
+      | (Pick<
+          CloudProjectInitialization,
+          "databaseMode" | "runConfigurations"
+        > & { previewManifest: PreviewManifest | null })
+      | undefined
+    worktree: string
   }
+) {
+  const { configurationId, initialization, worktree } = input
+  if (!initialization?.previewManifest || !workspace.projectPreviewRuntimeState)
+    return
+  const own = await workspace
+    .projectPreviewRuntimeState({ workspaceMode: "local-container", worktree })
+    .catch(() => undefined)
+  if (!own || own.configurations.length) return
+  await workspace.prepareProjectPreview({
+    worktree,
+    previewManifest: initialization.previewManifest,
+    runConfigurations: initialization.runConfigurations,
+    runConfigurationId: configurationId,
+    hostDependenciesChecked: true,
+    runtimeProfile: "local-container",
+    databaseMode: initialization.databaseMode,
+  })
 }
 
 export type UserStoryPreviewRunner = ReturnType<
@@ -902,8 +534,4 @@ function selectedConfigurationId(
     ({ id }) => id === selectedOverride
   )
   return overrideExists ? selectedOverride : runtime?.selectedConfigurationId
-}
-
-function errorText(error: unknown) {
-  return error instanceof Error ? error.message : String(error)
 }

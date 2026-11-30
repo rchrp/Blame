@@ -23,6 +23,7 @@ import {
 } from "@/components/backlog/development/pierre-syntax-highlighting"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useTheme } from "@/components/providers/theme-provider"
+import { readableError } from "@/lib/readable-error"
 
 type FileState = {
   path: string
@@ -52,7 +53,7 @@ export function DevelopmentFileView({
       .catch((error) => {
         if (!cancelled) {
           setState({
-            error: error instanceof Error ? error.message : "Unable to read file",
+            error: readableError(error),
             path,
           })
         }

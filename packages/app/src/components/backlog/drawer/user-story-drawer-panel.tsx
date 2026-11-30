@@ -5,7 +5,6 @@ import {
 import { replaceFileAttachments } from "./user-story-attachment-files"
 import * as React from "react"
 import type { PullRequestAvailability } from "@blame/agent-runtime"
-import { toast } from "sonner"
 import { mergeDraftSummary } from "@/components/backlog/data/user-story-context"
 import {
   AppWindowIcon,
@@ -78,10 +77,12 @@ import {
   recallDrawerTabs,
   useDrawerTabMemory,
 } from "@/components/backlog/drawer/use-drawer-tab-memory"
+import { useStoryChoices } from "@/components/backlog/drawer/use-story-choices"
 import {
   type CodeSelectionAttachment,
   type PendingCodeSelectionAttachment,
 } from "@/components/backlog/shared/comment-attachment-events"
+import { storyActionFailure } from "@/components/backlog/shared/story-action-failure"
 import { storyAcceptsExcerpts } from "@/components/backlog/shared/excerpt-model"
 import { ExcerptTargetProvider } from "@/components/backlog/shared/selection-excerpt-actions"
 import { Button } from "@/components/ui/button"
@@ -106,18 +107,23 @@ import {
   useStoryDrawerWidth,
 } from "@/components/backlog/drawer/drawer-resize-handle"
 import { useLatestCallback } from "@/lib/use-latest-callback"
-import { readStoryRunMode, type StoryRunMode } from "@/lib/runtime-preference"
+import { reportError } from "@/lib/report-error"
+import { readStoryRunMode } from "@/lib/runtime-preference"
 import { readStoryRunner } from "@/lib/story-servers"
-import type { Ambition } from "@/lib/personalization"
+import { missingUserStoryTitle } from "@/pages/backlog/queued-story-title"
 import {
   actionInput,
   createdAtLabel,
   createInput,
+  DrawerActionBar,
+  type DrawerActionFailure,
+  focusEditor,
   DrawerBody,
   DrawerHeaderTitle,
   initialDrawerTab,
   isSendToDevAgentShortcut,
   mergeAttachments,
+  storyRequestProblem,
   updatePendingDraftMarkdown,
 } from "./user-story-drawer-parts"
 
@@ -142,7 +148,6 @@ export function UserStoryDrawerPanel({
   onUndoUserStoryComment,
   onUpdateUserStory,
   reviewDiffEmpty,
-  setupInitializing,
   status,
   titleGenerating,
   userStory,
@@ -182,7 +187,6 @@ export function UserStoryDrawerPanel({
     input: UserStoryUpdate
   ) => Promise<UserStory>
   reviewDiffEmpty?: boolean
-  setupInitializing?: boolean
   status: BacklogColumnId
   titleGenerating?: boolean
   userStory?: UserStory
@@ -290,23 +294,23 @@ export function UserStoryDrawerPanel({
     [developmentWorkspaceRoot, platform]
   )
   const [pendingAction, setPendingAction] = React.useState<DrawerAction>()
-  const [runMode, setRunMode] = React.useState<StoryRunMode | null>(
-    userStory?.runMode ?? null
-  )
-  const [runner, setRunner] = React.useState<string | null>(
-    userStory?.runnerId ?? null
-  )
+  const [failure, setFailure] = React.useState<DrawerActionFailure>()
+  const {
+    ambition,
+    changeAmbition,
+    changeRunMode,
+    changeStartsAfter,
+    changeTargetBranch,
+    newStartsAfter,
+    runMode,
+    runner,
+    targetBranch,
+  } = useStoryChoices({
+    initialStartsAfter: initialDraft?.startsAfter,
+    onUpdate: onUpdateUserStory,
+    story: mode === "create" ? undefined : userStory,
+  })
   useRuntimeWarmup(mode === "create" && (runMode ?? readStoryRunMode()) === "local-container")
-  const [targetBranch, setTargetBranch] = React.useState<string | null>(
-    userStory?.targetBranch ?? null
-  )
-  // A new story's choice waits for its creation; a story's own is saved.
-  const [newStartsAfter, setNewStartsAfter] = React.useState<string[]>(
-    initialDraft?.startsAfter ?? []
-  )
-  const [ambition, setAmbition] = React.useState<Ambition | null>(
-    userStory?.ambition ?? null
-  )
   // A second click does not send the message twice.
   const sendingComment = React.useRef(false)
   // The stats panel opens in full; it can fold into a small pill.
@@ -357,29 +361,29 @@ export function UserStoryDrawerPanel({
 
   React.useEffect(() => {
     if (!focusComment) return
-    const frame = requestAnimationFrame(() => {
-      const target = commentRef.current ?? summaryRef.current
-      target
-        ?.querySelector<HTMLElement>("[data-markdown-editor-input='true']")
-        ?.focus()
-    })
+    const frame = requestAnimationFrame(() =>
+      focusEditor(commentRef.current ?? summaryRef.current)
+    )
     return () => cancelAnimationFrame(frame)
   }, [focusComment])
 
   React.useEffect(() => {
     if (mode === "create") return
     const storyTitle = userStory?.title ?? ""
-    // A title that changes behind the drawer (generated, renamed elsewhere)
-    // replaces the one shown, unless the user has typed their own.
+    // A title that changes behind the drawer (written for the story,
+    // renamed elsewhere) replaces the one shown, unless the person typed
+    // their own, even while one is being written.
     const frame = requestAnimationFrame(() => {
       const previousStoryTitle = syncedStoryTitleRef.current
       syncedStoryTitleRef.current = storyTitle
       setTitle((current) =>
-        titleGenerating || current === previousStoryTitle ? storyTitle : current
+        current === previousStoryTitle || missingUserStoryTitle(current)
+          ? storyTitle
+          : current
       )
     })
     return () => cancelAnimationFrame(frame)
-  }, [mode, titleGenerating, userStory?.title])
+  }, [mode, userStory?.title])
 
   React.useEffect(() => {
     if (mode === "create") return
@@ -427,9 +431,7 @@ export function UserStoryDrawerPanel({
         { ...excerpt, id: crypto.randomUUID() },
       ])
       requestAnimationFrame(() => {
-        targetRef.current
-          ?.querySelector<HTMLElement>("[data-markdown-editor-input='true']")
-          ?.focus()
+        focusEditor(targetRef.current)
       })
     },
     [setTab, status, summaryEditable]
@@ -525,20 +527,23 @@ export function UserStoryDrawerPanel({
       void onUpdateUserStory(userStory, {
         previewUrl: previewUrl ?? null,
         runConfigurationId,
-      })
+      }).catch((error: unknown) =>
+        reportError("Couldn't save the run configuration", error)
+      )
     }
   )
   const handlePreviewCapture = useLatestCallback((file: File) => {
-    void addPreviewCaptureAttachment(file)
+    void addPreviewCaptureAttachment(file).catch((error: unknown) =>
+      reportError("Couldn't attach the capture", error)
+    )
     setTab("user-story")
     requestAnimationFrame(() => {
-      commentRef.current
-        ?.querySelector<HTMLElement>("[data-markdown-editor-input='true']")
-        ?.focus()
+      focusEditor(commentRef.current)
     })
   })
   const drawerActionButtons = React.useMemo(
     () => (
+      <DrawerActionBar failure={failure}>
       <DrawerActions
         hasCommentDraft={hasCommentDraft}
         loadingAction={pendingAction}
@@ -553,8 +558,10 @@ export function UserStoryDrawerPanel({
         onStopAgent={onStopAgent}
         story={userStory}
       />
+      </DrawerActionBar>
     ),
     [
+      failure,
       hasCommentDraft,
       handleDrawerAction,
       mode,
@@ -744,7 +751,7 @@ export function UserStoryDrawerPanel({
                 "min-h-0 overflow-hidden",
                 tab !== "preview" && "hidden",
                 // The toolbar starts where the story's thread does.
-                hasDevelopment ? "pt-32" : "pt-24"
+                hasDevelopment ? "pt-32 max-md:pt-36" : "pt-24"
               )}
             >
               {directPreview ? (
@@ -756,7 +763,6 @@ export function UserStoryDrawerPanel({
                 />
               ) : (
                 <UserStoryPreview
-                  setupInitializing={setupInitializing}
                   userStory={userStory}
                   visible={previewVisible}
                   onRunConfigurationChange={handlePreviewRunConfigurationChange}
@@ -769,7 +775,7 @@ export function UserStoryDrawerPanel({
           {hasDevelopment && (
             <TabsContent
               value="development"
-              className="min-h-0 overflow-hidden pt-32"
+              className="min-h-0 overflow-hidden pt-32 max-md:pt-36"
             >
               <DevelopmentContent
                 key={developmentFileTarget?.id ?? "development"}
@@ -810,39 +816,25 @@ export function UserStoryDrawerPanel({
     </ExcerptTargetProvider>
   )
 
-  // Applies right away to an existing story; a new one takes it on create.
-  function changeRunMode(next: StoryRunMode, nextRunner: string | null) {
-    setRunMode(next)
-    setRunner(nextRunner)
-    if (mode !== "create" && userStory)
-      void onUpdateUserStory(userStory, { runMode: next, runnerId: nextRunner })
-  }
-
-  // Like the run mode; the first run locks it with the story's worktree.
-  function changeTargetBranch(next: string) {
-    setTargetBranch(next)
-    if (mode !== "create" && userStory)
-      void onUpdateUserStory(userStory, { targetBranch: next })
-  }
-
-  // Saved with the story at once; the API's refusal reaches the field.
-  async function changeStartsAfter(next: string[]) {
-    if (mode === "create" || !userStory) setNewStartsAfter(next)
-    else await onUpdateUserStory(userStory, { startsAfter: next })
-  }
-
-  // Kept with the story, and told to its agent from the next turn on.
-  function changeAmbition(next: Ambition | null) {
-    setAmbition(next)
-    if (mode !== "create" && userStory)
-      void onUpdateUserStory(userStory, { ambition: next })
-  }
-
   async function handleAction(action: DrawerAction) {
     if (pendingAction || sendingComment.current) return
     if (action === "Close") return onCancel()
     if (action === "Discard") return discardUserStory()
     if (action === "Request Changes") return submitComment()
+    const problem = storyRequestProblem(action, {
+      attachments: Boolean(
+        summaryCodeSelectionAttachments.length || summaryFileAttachments.length
+      ),
+      summary: summaryValueRef.current,
+      title,
+    })
+    setFailure(
+      problem ? { error: problem, title: storyActionFailure(action) } : undefined
+    )
+    if (problem) {
+      focusEditor(summaryRef.current)
+      return
+    }
     setPendingAction(action)
     try {
       if (mode === "create") {
@@ -885,6 +877,9 @@ export function UserStoryDrawerPanel({
         }
       }
       // The drawer stays open on the story as it moves on.
+    } catch (error) {
+      // What the person wrote stays in the drawer, to send again.
+      setFailure({ error, title: storyActionFailure(action) })
     } finally {
       setPendingAction(undefined)
     }
@@ -896,6 +891,8 @@ export function UserStoryDrawerPanel({
     try {
       await onDeleteUserStory(userStory)
       onCancel()
+    } catch (error) {
+      setFailure({ error, title: storyActionFailure("Delete Permanently") })
     } finally {
       setPendingAction(undefined)
     }
@@ -950,10 +947,7 @@ export function UserStoryDrawerPanel({
       if (!sent) restore()
     } catch (error) {
       restore()
-      toast.error("Unable to send comment", {
-        description: error instanceof Error ? error.message : String(error),
-        position: "bottom-right",
-      })
+      reportError("Couldn't send your message", error)
     } finally {
       sendingComment.current = false
       setPendingAction(undefined)
@@ -991,9 +985,7 @@ export function UserStoryDrawerPanel({
     setCommentEditorKey((key) => key + 1)
     setTab("user-story")
     requestAnimationFrame(() => {
-      commentRef.current
-        ?.querySelector<HTMLElement>("[data-markdown-editor-input='true']")
-        ?.focus()
+      focusEditor(commentRef.current)
     })
   }
 

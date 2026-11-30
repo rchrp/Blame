@@ -11,10 +11,13 @@ export const previewRuntimeSettledPollMs = 10_000
 
 /** The delay before the next read, none while the window is hidden. */
 export function previewRuntimePollDelay(input: {
+  /** It could not be read: its machine's return is told, not polled for. */
+  failed?: boolean
   hidden: boolean
   runtime: ProjectPreviewRuntimeState | undefined
 }) {
   if (input.hidden) return undefined
+  if (input.failed) return previewRuntimeSettledPollMs
   return previewRuntimeSettled(input.runtime)
     ? previewRuntimeSettledPollMs
     : previewRuntimeChangingPollMs

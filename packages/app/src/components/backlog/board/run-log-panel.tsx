@@ -9,6 +9,8 @@ import {
 } from "@/components/backlog/board/run-log-text"
 import { AttachedTabs } from "@/components/backlog/shared/attached-tabs"
 import { Button } from "@/components/ui/button"
+import { Skeleton } from "@/components/ui/skeleton"
+import { useSteadyLoading } from "@/lib/use-steady-loading"
 import { cn } from "@/lib/utils"
 
 export type RunLogEmpty = {
@@ -20,6 +22,8 @@ export type RunLogEmpty = {
 type RunLogPanelProps = {
   empty: RunLogEmpty
   items: RunLogItem[]
+  // The tabs are not known yet: their place is kept.
+  loading?: boolean
   // Shown in place of the tabs while there are none.
   placeholder?: string
   log?: RunLog
@@ -33,12 +37,14 @@ type RunLogPanelProps = {
 export function RunLogPanel({
   empty,
   items,
+  loading = false,
   log,
   notice,
   placeholder,
   value,
   onValueChange,
 }: RunLogPanelProps) {
+  const placeholderShown = useSteadyLoading(loading)
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden p-4">
       <div className="flex h-12 shrink-0 items-start gap-2">
@@ -51,6 +57,8 @@ export function RunLogPanel({
               value={value}
               onValueChange={onValueChange}
             />
+          ) : loading || placeholderShown ? (
+            <RunLogTabsLoading shown={placeholderShown} />
           ) : (
             <p className="truncate px-3 pb-2 text-sm text-muted-foreground">
               {placeholder}
@@ -66,6 +74,21 @@ export function RunLogPanel({
         log={log}
         notice={notice}
       />
+    </div>
+  )
+}
+
+// The tabs' outline, as high as they are: the terminal under them stays put.
+function RunLogTabsLoading({ shown }: { shown: boolean }) {
+  return (
+    <div className="flex h-9 items-center gap-4 px-3" role="status">
+      <span className="sr-only">Loading services</span>
+      {shown ? (
+        <>
+          <Skeleton className="h-4 w-20" />
+          <Skeleton className="h-4 w-16" />
+        </>
+      ) : null}
     </div>
   )
 }

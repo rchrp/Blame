@@ -36,6 +36,8 @@ import {
   InsetSwitch,
   insetSwitchGroupClassName,
 } from "@/components/backlog/shared/inset-switch"
+import { Skeleton } from "@/components/ui/skeleton"
+import { useSteadyLoading } from "@/lib/use-steady-loading"
 import { cn } from "@/lib/utils"
 
 // What the runner shows of its app: the same buttons, in the same order,
@@ -123,7 +125,51 @@ export function ProjectRunnerControls(props: ProjectRunnerControlsProps) {
   )
 }
 
-// The views alone, while the runner's controls are not there yet.
+/** The controls while what they run is not known: as large, and disabled. */
+export function RunnerControlsLoading({ views }: { views: RunnerView[] }) {
+  const shown = useSteadyLoading(true)
+  return (
+    <TooltipProvider>
+      <ButtonGroup className={runnerGroupClassName}>
+        <Button
+          aria-label="Loading run configurations"
+          className="min-w-36 justify-between"
+          disabled
+          type="button"
+          variant="ghost"
+        >
+          {shown ? <Skeleton className="h-3.5 w-16" /> : <span />}
+          <ChevronDownIcon />
+        </Button>
+        <div data-slot="runner-actions" className="flex items-center p-0.5">
+          <Button
+            aria-label="Start"
+            className={runnerStartClassName(false)}
+            disabled
+            size="icon"
+            type="button"
+          >
+            <PlayIcon />
+          </Button>
+          <Button
+            aria-label="Stop"
+            className={runnerStopClassName(false)}
+            disabled
+            size="icon"
+            type="button"
+          >
+            <SquareIcon />
+          </Button>
+        </div>
+        {views.length ? (
+          <RunnerViewSwitch className="ml-1" views={views} />
+        ) : null}
+      </ButtonGroup>
+    </TooltipProvider>
+  )
+}
+
+// The views alone, where there is nothing to run.
 export function RunnerViewGroup({ views }: { views: RunnerView[] }) {
   if (!views.length) return null
   return (

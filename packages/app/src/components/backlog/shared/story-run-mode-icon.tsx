@@ -6,18 +6,21 @@ import {
 } from "lucide-react"
 
 import type { UserStory } from "@/components/backlog/data/backlog-data"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
-import { usePlatform } from "@/context/platform"
-import { useStoryServers } from "@/lib/story-servers"
+import { useStoryPlace } from "@/components/backlog/lifecycle/use-story-progress"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { cn } from "@/lib/utils"
 
-const modes = {
-  "local-container": {
+const places = {
+  local: {
     className: "text-primary dark:text-blue-300",
     icon: ContainerIcon,
     label: "Local Container",
   },
-  "vercel-compose": {
+  cloud: {
     className: "text-sky-600 dark:text-sky-300",
     icon: CloudIcon,
     label: "Cloud Sandbox",
@@ -36,20 +39,18 @@ const modes = {
 
 // Where a story runs (or will run), as a small colored icon on its card.
 export function StoryRunModeIcon({ story }: { story: UserStory }) {
-  const servers = useStoryServers(usePlatform().storyServers)
-  const mode = story.runnerId ? "server" : storyRunModeKey(story)
-  if (!mode) return null
-  const { className, icon: Icon } = modes[mode]
-  const server = story.runnerId
-    ? servers.find(({ runnerId }) => runnerId === story.runnerId)
-    : undefined
-  // A story placed on a server that does not answer waits for it.
-  const away = Boolean(story.runnerId) && server?.state !== "connected"
-  const label = story.runnerId
-    ? away
-      ? `${server?.name ?? modes.server.label} is unreachable: its story waits for it`
-      : `${server?.name ?? modes.server.label}, over SSH`
-    : modes[mode].label
+  const { place, server } = useStoryPlace(story)
+  // Made before each story had a choice of its own, and never run.
+  if (!story.runnerId && !story.workspaceMode && !story.runMode) return null
+  const { className, icon: Icon } = places[place]
+  const away =
+    place === "server" && (!server || server.state === "unreachable")
+  const label =
+    place !== "server"
+      ? places[place].label
+      : away
+        ? `${server?.name ?? places.server.label}, not connected`
+        : `${server?.name ?? places.server.label}, over SSH`
   return (
     <Tooltip>
       <TooltipTrigger asChild>
@@ -66,10 +67,4 @@ export function StoryRunModeIcon({ story }: { story: UserStory }) {
       <TooltipContent side="top">{label}</TooltipContent>
     </Tooltip>
   )
-}
-
-function storyRunModeKey(story: UserStory) {
-  if (story.workspaceMode === "cloud-mirror") return "vercel-compose"
-  if (story.workspaceMode) return story.workspaceMode
-  return story.runMode ?? undefined
 }

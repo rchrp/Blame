@@ -2,7 +2,6 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronUpIcon,
-  ClockIcon,
   ListEndIcon,
   LoaderCircleIcon,
   XIcon,
@@ -17,11 +16,7 @@ import {
   type UserStory,
 } from "@/components/backlog/data/backlog-data"
 import { useBacklogSelector } from "@/components/backlog/data/backlog-store"
-import {
-  storyDependencyName,
-  storyWaitText,
-  useStoryWait,
-} from "@/components/backlog/data/story-queue-waits"
+import { storyDependencyName } from "@/components/backlog/data/story-wait-text"
 import { Button } from "@/components/ui/button"
 import {
   Command,
@@ -50,15 +45,12 @@ import { cn } from "@/lib/utils"
 export const StartsAfterField = React.memo(function StartsAfterField({
   editable,
   onChange,
-  queued,
   storyId,
   value,
 }: {
   editable: boolean
   // Saves the choice; rejects with the API's message when it refuses it.
   onChange: (storyIds: string[]) => Promise<unknown> | void
-  // The story waits in Agent Queue: it says why it does not start.
-  queued: boolean
   storyId?: string
   value: readonly string[]
 }) {
@@ -66,8 +58,6 @@ export const StartsAfterField = React.memo(function StartsAfterField({
   const entries = startsAfterEntries(value, stories)
   const [error, setError] = React.useState<string>()
   const [saving, setSaving] = React.useState(false)
-  const wait = useStoryWait(storyId ?? "")
-  const waitText = queued && wait ? storyWaitText(wait) : undefined
 
   const save = async (next: string[]) => {
     setError(undefined)
@@ -85,7 +75,7 @@ export const StartsAfterField = React.memo(function StartsAfterField({
       value.includes(id) ? value.filter((item) => item !== id) : [...value, id]
     )
 
-  if (!editable && !entries.length && !waitText) return null
+  if (!editable && !entries.length) return null
   return (
     <div className="grid gap-1.5" data-slot="starts-after-field">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -112,12 +102,6 @@ export const StartsAfterField = React.memo(function StartsAfterField({
       {error ? (
         <p className="text-xs break-words text-destructive" role="alert">
           {error}
-        </p>
-      ) : null}
-      {waitText ? (
-        <p className="flex items-center gap-1.5 text-xs font-medium break-words text-muted-foreground">
-          <ClockIcon className="size-3 shrink-0" />
-          {waitText}
         </p>
       ) : null}
     </div>
