@@ -205,7 +205,11 @@ export async function storyPlace(
 // runtime VM's agent only gives text: any process may have bytes that are
 // not, in what it was run with.
 export const commandsScript = `if test -d /proc/self; then
-  cat /proc/[0-9]*/cmdline 2>/dev/null | LC_ALL=C tr '\\000\\200-\\377' ' '
+  commands=$(cat /proc/[0-9]*/cmdline 2>/dev/null |
+    LC_ALL=C tr '\\000\\200-\\377' ' ') || exit
+  # This one runs, at least.
+  test -n "$commands" || exit
+  printf '%s\\n' "$commands"
 elif command -v ps > /dev/null; then ps -A -ww -o args=
 fi`;
 
@@ -341,8 +345,11 @@ empty() {
 }
 useless() {
   if gone "$1/HEAD"; then return 0; fi
-  head=$(sed -n -e '/^ref: refs\\//p' -e '/^[0-9a-f]\\{40\\}/p' "$1/HEAD") || exit
-  if test -z "$head"; then return 0; fi
+  # Git may also make it a link to its branch.
+  if test ! -L "$1/HEAD"; then
+    head=$(sed -n -e '/^ref: refs\\//p' -e '/^[0-9a-f]\\{40\\}/p' "$1/HEAD") || exit
+    if test -z "$head"; then return 0; fi
+  fi
   common=.
   if ! gone "$1/commondir"; then common=$(cat "$1/commondir") || exit; fi
   case $common in /*) ;; *) common=$1/$common ;; esac

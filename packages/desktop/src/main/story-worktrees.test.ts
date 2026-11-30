@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
@@ -1496,6 +1496,28 @@ for (const [what, name] of [
     },
   );
 
+test(
+  "a worktree whose HEAD is a link to its branch is used",
+  posixOnly,
+  async (t) => {
+    const { root, worktrees } = await project(t);
+    git(root, "config", "core.preferSymlinkRefs", "true");
+    const tried = story(root, "Add login");
+    const first = await tried.startUnrecorded();
+    const head = join(dataOf(first.worktree), "HEAD");
+    // Some versions of Git no longer make one.
+    await rm(head);
+    await symlink(`refs/heads/${first.branch}`, head);
+    assertComplete(first.worktree, first.branch);
+    for (const title of ["Add login", "Sign in with a passkey"]) {
+      tried.rename(title);
+      assert.deepEqual(await tried.startUnrecorded(), first);
+      assert.deepEqual(await tried.start(), first);
+    }
+    assert.deepEqual(worktrees(), [first.worktree]);
+  },
+);
+
 test("a worktree with relative links is found again once its folder is gone", async (t) => {
   const { root, worktrees } = await project(t);
   git(root, "config", "worktree.useRelativePaths", "true");
@@ -1904,6 +1926,25 @@ test(
     const listed = () => execFileSync("sh", ["-c", commandsScript]);
     await until(() => listed().includes(lock));
     new TextDecoder("utf-8", { fatal: true }).decode(listed());
+  },
+);
+
+test(
+  "a list of what runs that is empty is no answer",
+  { skip: !existsSync("/proc/self") },
+  async () => {
+    const tools = await mkdtemp(join(scratch, "tools-"));
+    const listed = () =>
+      spawnSync("/bin/sh", ["-c", commandsScript], {
+        encoding: "utf8",
+        env: { PATH: `${tools}:${process.env.PATH}` },
+      });
+    assert.equal(listed().status, 0);
+    assert.ok(listed().stdout.includes("/proc/"));
+    await writeFile(join(tools, "cat"), "#!/bin/sh\nexit 126\n", {
+      mode: 0o755,
+    });
+    assert.notEqual(listed().status, 0);
   },
 );
 
