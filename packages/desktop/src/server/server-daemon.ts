@@ -7,6 +7,7 @@ import { execFile } from "node:child_process";
 import { appendFileSync, chmodSync, mkdirSync, rmSync } from "node:fs";
 import { connect, createServer, type Server } from "node:net";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { format, promisify } from "node:util";
 import {
@@ -112,7 +113,7 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   // the account's), the host runs the stories that name this server;
   // working for its own API (the whole app on this server), those that
   // name no machine.
-  let runner: string | undefined;
+  let runner = cloud?.runner;
   const learnRunner = (connect: unknown) => {
     if (cloud) return void (runner = cloud.runner);
     const url = (connect as { api?: { url?: string } | null } | undefined)?.api
@@ -389,12 +390,19 @@ export async function serve(paths: ServerPaths = serverPaths()) {
             log.warn("could not sync a window again", error),
           );
     // A cloud sandbox woken with no app open: it knows its story itself.
-    if (cloud && !told.syncs.length && !appSpoke)
-      await cloudStorySync(cloud)
-        .then((sync) => host.call("storySync", sync as never))
-        .catch((error: unknown) =>
-          log.warn("could not sync the cloud story", error),
-        );
+    // An API that does not answer yet is asked again: nobody else would.
+    for (
+      let wait = 2_000;
+      cloud && !told.syncs.length && !appSpoke;
+      wait = Math.min(60_000, wait * 2)
+    )
+      try {
+        await host.call("storySync", (await cloudStorySync(cloud)) as never);
+        break;
+      } catch (error) {
+        log.warn("could not sync the cloud story", error);
+        await delay(wait, undefined, { ref: false });
+      }
   })();
   log.info(
     `Blame server ${serverVersion} listens on ${paths.socket} (pid ${process.pid})`,

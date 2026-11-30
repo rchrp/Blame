@@ -32,11 +32,11 @@ async function project() {
 
 function harness(
   path: string,
-  options: { session?: "none" | "suspended" } = {},
+  options: { session?: "none" | "suspended" | "failed" } = {},
 ) {
   const calls: Array<{ action?: string; body?: unknown; url: string }> = [];
   let imported = false;
-  const sessions = { created: 0, resumed: 0 };
+  const sessions = { created: 0, resumed: 0, destroyed: 0 };
   const deps: CloudSandboxDeps = {
     api: () => ({ url: "https://api.blame.test/api/v1", token: "app-token" }),
     previews: {
@@ -46,15 +46,16 @@ function harness(
           : {
               id: "session-1",
               state: {
-                host: options.session === "suspended" ? "suspended" : "running",
+                host: options.session ?? "running",
               },
             },
       create: async () => {
         sessions.created += 1;
         return { id: "session-1", state: { host: "running" } };
       },
-      command: async () => {
-        sessions.resumed += 1;
+      command: async (_id, { type }) => {
+        if (type === "destroy-host") sessions.destroyed += 1;
+        else sessions.resumed += 1;
         return { id: "session-1", state: { host: "resuming" } };
       },
       get: async () => ({ id: "session-1", state: { host: "running" } }),
@@ -146,6 +147,14 @@ test("a story with no session gets one, and a sleeping sandbox is woken first", 
     const sleeping = harness(path, { session: "suspended" });
     await wakeCloudStory(story, sleeping.deps);
     assert.equal(sleeping.sessions.resumed, 1);
+    // One that cannot wake is made again before its agent ever started, and
+    // only woken again, never replaced, once it has its work.
+    const unused = harness(path, { session: "failed" });
+    await wakeCloudStory(story, unused.deps);
+    assert.deepEqual(unused.sessions, { created: 1, resumed: 0, destroyed: 1 });
+    const worked = harness(path, { session: "failed" });
+    await wakeCloudStory({ ...story, session: "s" }, worked.deps);
+    assert.deepEqual(worked.sessions, { created: 0, resumed: 1, destroyed: 0 });
   } finally {
     await rm(path, { recursive: true, force: true });
   }
@@ -167,6 +176,65 @@ test("a cloud story needs an account, and a branch is named from its title until
       cloudStoryBranch({ ...story, title: "!!!" }),
       "blame/story-story-1-story",
     );
+  } finally {
+    await rm(path, { recursive: true, force: true });
+  }
+});
+
+test("with no branch chosen, the project comes from the branch it is on", async () => {
+  const path = await project();
+  try {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: path });
+    git("checkout", "--quiet", "-b", "trunk");
+    git("branch", "--quiet", "-D", "main");
+    const { calls, deps } = harness(path);
+    await wakeCloudStory({ ...story, targetBranch: null }, deps);
+    assert.equal(
+      (calls[3]!.body as { targetBranch: string }).targetBranch,
+      "trunk",
+    );
+    await assert.rejects(
+      wakeCloudStory(story, harness(path).deps),
+      /The story's branch main could not be read/,
+    );
+    git("checkout", "--quiet", "--detach");
+    await assert.rejects(
+      wakeCloudStory({ ...story, targetBranch: null }, harness(path).deps),
+      /on no branch/,
+    );
+  } finally {
+    await rm(path, { recursive: true, force: true });
+  }
+});
+
+test("a refusal is said in its own words, and a story that left the queue gets no agent", async () => {
+  const path = await project();
+  try {
+    const { deps } = harness(path);
+    const refusing = {
+      ...deps,
+      fetch: (async () =>
+        new Response(
+          JSON.stringify({
+            failure: {
+              code: "ENGINE_START_FAILED",
+              message: "Preview engine is not prepared.",
+            },
+          }),
+          { status: 422 },
+        )) as unknown as typeof fetch,
+    };
+    await assert.rejects(wakeCloudStory(story, refusing), {
+      message:
+        "The cloud sandbox refused project-status (422): Preview engine is not prepared.",
+    });
+    const left = harness(path, { session: "none" });
+    await assert.rejects(
+      wakeCloudStory(story, { ...left.deps, needed: () => false }),
+      /no longer needs/,
+    );
+    assert.equal(left.sessions.created, 0);
+    assert.deepEqual(left.calls, []);
   } finally {
     await rm(path, { recursive: true, force: true });
   }

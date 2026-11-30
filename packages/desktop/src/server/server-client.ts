@@ -27,6 +27,8 @@ export type ServerClientOptions = {
   onRequest?: RequestHandler;
   /** Each time the connection comes up (again) or drops. */
   onState?(state: ServerClientState, server?: WelcomeServer): void;
+  /** A try to connect that failed, before the next one. */
+  onFailed?(error: Error): void;
   /** How long a call waits for a connection before it fails. */
   callWaitMs?: number;
 };
@@ -107,19 +109,17 @@ export class BlameServerClient {
       const link = dial();
       this.link = link;
       let failed = false;
+      let timer: NodeJS.Timeout | undefined;
       const fail = (error: Error) => {
         if (failed) return;
         failed = true;
         clearTimeout(timer);
         link.stream.destroy();
         this.ready = undefined;
-        this.scheduleRetry();
         reject(error);
+        this.options.onFailed?.(error);
+        this.scheduleRetry();
       };
-      const timer = setTimeout(
-        () => fail(new Error("The Blame server did not answer.")),
-        helloTimeoutMs,
-      );
       const peer = new ServerPeer(link.stream, {
         onEvent: this.options.onEvent,
         onRequest: this.options.onRequest,
@@ -149,12 +149,20 @@ export class BlameServerClient {
         if (this.peer !== peer) fail(new Error(link.why()));
       });
       link.opened.then(
-        () =>
+        () => {
+          if (failed) return;
+          // Counted from now: a link to a cloud sandbox opens once the
+          // sandbox is made or woken, which takes much longer.
+          timer = setTimeout(
+            () => fail(new Error("The Blame server did not answer.")),
+            helloTimeoutMs,
+          );
           peer.send({
             kind: "hello",
             protocol: serverProtocolVersion,
             client: { id: this.id, ...this.options.client },
-          }),
+          });
+        },
         (error: Error) => fail(error),
       );
     });

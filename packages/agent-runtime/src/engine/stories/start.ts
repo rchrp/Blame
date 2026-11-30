@@ -178,10 +178,12 @@ export async function startStory(
         baseCommit: baseCommit ?? null,
         branch: worktree.branch,
         // Kept from the first run on: the story merges back where it started.
-        // Direct works on the project folder's branch, whatever was chosen;
-        // a Cloud Sandbox's folder is on the story's own branch.
-        targetBranch:
-          direct && !inSandbox
+        // Direct works on the project folder's branch, whatever was chosen.
+        // A Cloud Sandbox's folder is on the story's own branch, never its
+        // target, which the API recorded when the project came there.
+        targetBranch: inSandbox
+          ? (story.targetBranch ?? null)
+          : direct
             ? worktree.targetBranch
             : (story.targetBranch ?? worktree.targetBranch),
         status: "in-progress",

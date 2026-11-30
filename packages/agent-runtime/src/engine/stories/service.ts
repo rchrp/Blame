@@ -108,11 +108,12 @@ export class StoryService {
       runtimeReady: () => this.windows.preferences()?.runtimePhase === "ready",
     });
     // In a Cloud Sandbox, each turn ends in a commit on the story's branch.
-    if (inCloudSandbox(host.runner))
-      this.onTurnEnded((event) => {
-        const worktree = this.stories.record(event.storyId)?.story.worktree;
-        if (worktree) void commitTurn(worktree, event);
-      });
+    // Asked at each end: a server may know its runner only once it started.
+    this.onTurnEnded((event) => {
+      const worktree = this.stories.record(event.storyId)?.story.worktree;
+      if (worktree && inCloudSandbox(host.runner))
+        void commitTurn(worktree, event, report);
+    });
     this.reconciler = new ReconcileScheduler(
       (storyId) => this.exclusive(storyId, () => this.reconcile(storyId)),
       options.retryMs,

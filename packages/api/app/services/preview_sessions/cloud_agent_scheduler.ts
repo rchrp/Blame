@@ -117,7 +117,7 @@ export default class CloudAgentScheduler {
       if (!project.githubAgentAccess || !project.githubRepositoryName) return 'waiting-for-app'
       await deps.agentServers.importProjectFromGithub(owner, session.id, {
         projectId: project.id,
-        targetBranch: story.targetBranch ?? 'main',
+        ...(story.targetBranch ? { targetBranch: story.targetBranch } : {}),
         branch: story.branch ?? storyBranchName(story),
       })
     }

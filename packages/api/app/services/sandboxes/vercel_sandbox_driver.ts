@@ -5,7 +5,6 @@ import PreviewEdgeRouteService from '#services/preview_gateway/preview_edge_rout
 import { vercelNetworkPolicy } from '#services/sandboxes/vercel_network_policy'
 import WorkspaceArtifactService from '#services/workspace_artifacts/workspace_artifact_service'
 import { Sandbox, Snapshot, type NetworkPolicy } from '@vercel/sandbox'
-import { currentWorkspaceSnapshotPolicy } from '@blame/preview-runtime/workspace-ignore'
 import { monitoring } from '#lib/monitoring/metrics'
 import { randomUUID } from 'node:crypto'
 import {
@@ -44,6 +43,8 @@ import {
   delay,
   desiredPorts,
   effectiveSandboxTimeoutMinutes,
+  handshakeFailure,
+  hasAgentServer,
   inactiveObservation,
   ownedSnapshotIdForDeletion,
   providerFailure,
@@ -246,7 +247,7 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
       networkPolicy: this.networkPolicy(payload.gatewayPorts),
     })
     await this.bootstrap(sandbox)
-    const handshake = await this.assertHandshake(sandbox, handle)
+    const handshake = await this.assertHandshake(sandbox, handle, hasAgentServer(payload))
     await this.runnerCallWithSandbox(sandbox, handle, {
       operation: 'resume-host',
       sessionId: payload.sessionId,
@@ -613,7 +614,11 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
       return { snapshotId: sandbox?.currentSnapshotId, suspendedAt: new Date().toISOString() }
     }
     const snapshot = await this.providerCall('snapshot', () =>
-      sandbox.snapshot({ expiration: this.config.sandbox.snapshotRetentionDays * 86_400_000 })
+      sandbox.snapshot({
+        expiration: hasAgentServer(payload)
+          ? 0
+          : this.config.sandbox.snapshotRetentionDays * 86_400_000,
+      })
     )
     return { snapshotId: snapshot.snapshotId, suspendedAt: new Date().toISOString() }
   }
@@ -623,7 +628,9 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     await this.routes.revokeSession(payload.sessionId)
     const sandbox = await this.findSandbox(payload, false)
     if (!sandbox) return { destroyedAt: new Date().toISOString(), pendingCleanupIds: [] }
-    await this.deleteSandbox(sandbox, 'delete')
+    // An agent's snapshots never expire, and outlive their sandbox.
+    const owned = hasAgentServer(payload) ? await this.ownSnapshots(payload.sandboxName) : []
+    await this.deleteSandbox(sandbox, 'delete', owned)
     return { destroyedAt: new Date().toISOString(), pendingCleanupIds: [] }
   }
 
@@ -688,9 +695,18 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
     return { deleted }
   }
 
-  private async deleteSandbox(sandbox: Sandbox, operation: string) {
-    const snapshotId = ownedSnapshotIdForDeletion(sandbox.status, sandbox.currentSnapshotId)
-    if (snapshotId) {
+  // Its own only: `currentSnapshotId` may be a baseline other sandboxes use.
+  private ownSnapshots(name: string) {
+    return this.providerCall('list-snapshots', async () => {
+      const pages = await Snapshot.list({ ...this.credentials(), name })
+      const snapshots = await pages.toArray()
+      return snapshots.map(({ id }) => id)
+    })
+  }
+
+  private async deleteSandbox(sandbox: Sandbox, operation: string, owned: string[] = []) {
+    const current = ownedSnapshotIdForDeletion(sandbox.status, sandbox.currentSnapshotId)
+    for (const snapshotId of new Set(current ? [...owned, current] : owned)) {
       await this.providerCall(`${operation}-snapshot`, async () => {
         try {
           const snapshot = await Snapshot.get({
@@ -808,39 +824,12 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
       throw runnerFailure('RUNNER_BOOTSTRAP_FAILED', 'Sandbox runner bootstrap failed.')
   }
 
-  private async assertHandshake(sandbox: Sandbox, handle: RuntimeHandle) {
+  private async assertHandshake(sandbox: Sandbox, handle: RuntimeHandle, keepsWork = false) {
     const response = await this.runnerCallWithSandbox<RuntimeProtocolHandshake>(sandbox, handle, {
       operation: 'handshake',
     })
-    if (response.protocolVersion !== this.config.sandbox.protocolVersion) {
-      throw runnerFailure(
-        'RUNNER_PROTOCOL_INCOMPATIBLE',
-        `Runner protocol ${response.protocolVersion} is incompatible with control plane protocol ${this.config.sandbox.protocolVersion}.`
-      )
-    }
-    if (response.runnerVersion !== this.config.sandbox.runnerVersion) {
-      throw runnerFailure(
-        'RUNNER_VERSION_INCOMPATIBLE',
-        `Runner version ${response.runnerVersion} is incompatible with control plane version ${this.config.sandbox.runnerVersion}.`
-      )
-    }
-    if (
-      !response.capabilities.workspaceSnapshotPolicies?.includes(currentWorkspaceSnapshotPolicy)
-    ) {
-      throw runnerFailure(
-        'RUNNER_WORKSPACE_POLICY_INCOMPATIBLE',
-        `Runner ${response.runnerVersion} does not support ${currentWorkspaceSnapshotPolicy}. Publish and pin the updated sandbox runner before using cloud previews.`
-      )
-    }
-    if (
-      this.config.sandbox.image &&
-      sandbox.image?.split('@').at(-1) !== this.config.sandbox.image.split('@')[1]
-    ) {
-      throw runnerFailure(
-        'RUNNER_IMAGE_MISMATCH',
-        'Runner image digest does not match the pinned image.'
-      )
-    }
+    const failure = handshakeFailure(response, sandbox.image, this.config.sandbox, keepsWork)
+    if (failure) throw runnerFailure(failure.code, failure.message)
     return response
   }
 
@@ -904,6 +893,11 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
   }
 
   // A sandbox with its agent also reaches the model providers and the API.
+  /** @internal also the agent server's (vercel_agent_server_driver.ts). */
+  capabilityPublicKey() {
+    return this.config.capabilityPublicKey
+  }
+
   /** @internal also the agent server's (vercel_agent_server_driver.ts). */
   networkPolicy(ports: readonly number[]): NetworkPolicy {
     return vercelNetworkPolicy([

@@ -1,9 +1,12 @@
 import { createHash, createPrivateKey, createPublicKey } from 'node:crypto'
+import { currentWorkspaceSnapshotPolicy } from '@blame/preview-runtime/workspace-ignore'
 import {
+  agentServerSandbox,
   PreviewRuntimeError,
   type PreviewExecutionPlan,
   type RuntimeHandle,
   type RuntimeObservation,
+  type RuntimeProtocolHandshake,
 } from '@blame/preview-runtime'
 
 export type VercelRuntimeHandle = {
@@ -60,6 +63,51 @@ export function vercelHandle(handle: RuntimeHandle): VercelRuntimeHandle {
     throw new Error('Invalid Vercel runtime handle.')
   }
   return value as VercelRuntimeHandle
+}
+
+/** A Cloud Sandbox story's sandbox: its agent's server was started in it. */
+export function hasAgentServer(handle: Pick<VercelRuntimeHandle, 'gatewayPorts'>) {
+  return handle.gatewayPorts.includes(agentServerSandbox.gatewayPort)
+}
+
+/**
+ * Why a sandbox's runner cannot be used, if it cannot. A sandbox that keeps
+ * its story's work is woken with the runner it was made with, whatever the
+ * one pinned since, as long as they speak the same protocol: another sandbox
+ * would not have that work.
+ */
+export function handshakeFailure(
+  runner: RuntimeProtocolHandshake,
+  sandboxImage: string | undefined,
+  pinned: { protocolVersion: number; runnerVersion: string; image?: string },
+  keepsWork: boolean
+) {
+  if (runner.protocolVersion !== pinned.protocolVersion) {
+    return {
+      code: 'RUNNER_PROTOCOL_INCOMPATIBLE',
+      message: `Runner protocol ${runner.protocolVersion} is incompatible with control plane protocol ${pinned.protocolVersion}.`,
+    }
+  }
+  if (keepsWork) return undefined
+  if (runner.runnerVersion !== pinned.runnerVersion) {
+    return {
+      code: 'RUNNER_VERSION_INCOMPATIBLE',
+      message: `Runner version ${runner.runnerVersion} is incompatible with control plane version ${pinned.runnerVersion}.`,
+    }
+  }
+  if (!runner.capabilities.workspaceSnapshotPolicies?.includes(currentWorkspaceSnapshotPolicy)) {
+    return {
+      code: 'RUNNER_WORKSPACE_POLICY_INCOMPATIBLE',
+      message: `Runner ${runner.runnerVersion} does not support ${currentWorkspaceSnapshotPolicy}. Publish and pin the updated sandbox runner before using cloud previews.`,
+    }
+  }
+  if (pinned.image && sandboxImage?.split('@').at(-1) !== pinned.image.split('@')[1]) {
+    return {
+      code: 'RUNNER_IMAGE_MISMATCH',
+      message: 'Runner image digest does not match the pinned image.',
+    }
+  }
+  return undefined
 }
 
 export function desiredPorts(plan: PreviewExecutionPlan) {

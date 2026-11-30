@@ -236,13 +236,12 @@ async function completeWorktreeCreation(context: WorktreeCreationContext) {
 async function directWorkspace(input: CreateWorktreeInput) {
   const repositoryRoot = resolveRuntimePath(input.repositoryRoot);
   await ensureWorkspaceGitRepository(repositoryRoot, "direct");
-  const branch = String(
-    await runRuntimeGit(
-      repositoryRoot,
-      ["rev-parse", "--abbrev-ref", "HEAD"],
-      "native",
-    ),
-  ).trim();
+  const { stdout } = await runRuntimeGit(
+    repositoryRoot,
+    ["rev-parse", "--abbrev-ref", "HEAD"],
+    "native",
+  );
+  const branch = String(stdout).trim();
   return {
     branch: branch && branch !== "HEAD" ? branch : "",
     targetBranch: branch && branch !== "HEAD" ? branch : null,

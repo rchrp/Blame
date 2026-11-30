@@ -130,6 +130,11 @@ test("a bundle that does not match, or a bad branch, leaves the workspace as it 
   try {
     await mkdir(paths.workspace);
     await writeFile(join(paths.workspace, "kept"), "x");
+    // A bundle says its branch; only GitHub has a default one to take.
+    await assert.rejects(
+      importAgentProject({ ...request, targetBranch: undefined }, dependencies),
+      { runnerCode: "INVALID_AGENT_PROJECT" },
+    );
     await assert.rejects(
       importAgentProject({ ...request, sha256: "0".repeat(64) }, dependencies),
       { runnerCode: "AGENT_PROJECT_HASH_MISMATCH" },
@@ -168,7 +173,7 @@ test("the story's branch since the import goes back as a small bundle the person
     git(paths.workspace, "commit", "--quiet", "-am", "greet people");
     const exported = await exportAgentProject(
       { branch: "blame/story-US-001-greeting" },
-      exportPaths,
+      { ...dependencies, paths: exportPaths },
     );
     assert.equal(exported.head, git(paths.workspace, "rev-parse", "HEAD"));
     assert.match(exported.sha256, /^[a-f0-9]{64}$/);

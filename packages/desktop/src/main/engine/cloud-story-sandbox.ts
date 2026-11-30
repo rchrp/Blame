@@ -15,12 +15,19 @@ export type CloudStory = {
   storyId: string;
   projectId: string;
   title: string;
-  targetBranch: string;
+  /** Where it starts from and merges back; else the project's current branch. */
+  targetBranch?: string | null;
   /** The story's branch, once known; one is named from its title before. */
   branch?: string | null;
+  /** Its agent's conversation, once it started: its sandbox has its work. */
+  session?: string | null;
   /** When the person agreed to send projects to Blame's cloud. */
   consentAt?: string;
 };
+
+// The API waits for the sandbox's runner, and an upload for the network.
+const callTimeoutMs = 3 * 60_000;
+const uploadTimeoutMs = 10 * 60_000;
 
 type SessionView = {
   id: string;
@@ -44,6 +51,8 @@ export type CloudSandboxDeps = {
   git(cwd: string, args: string[]): Promise<string>;
   fetch?: typeof fetch;
   log(line: string): void;
+  /** Whether the sandbox is still needed (a story may leave the queue). */
+  needed?(): boolean;
   /** How long a sleeping sandbox may take to wake. */
   wakeTimeoutMs?: number;
 };
@@ -73,14 +82,25 @@ export async function wakeCloudStory(
 ): Promise<CloudDialTarget> {
   const api = deps.api();
   if (!api) throw new Error("Sign in to Blame to run a Cloud Sandbox story.");
+  const assertNeeded = () => {
+    if (deps.needed && !deps.needed())
+      throw new Error("The story no longer needs its cloud sandbox.");
+  };
   const projectPath = deps.projectPath(story.projectId);
   let session = await deps.previews.find(story.storyId);
+  assertNeeded();
+  // One that cannot wake (its runner was replaced since) before its agent
+  // ever started has nothing to lose: it is made again.
+  if (session?.state.host === "failed" && !story.session && projectPath) {
+    await deps.previews.command(session.id, { type: "destroy-host" });
+    session = null;
+  }
   if (!session) {
     if (!projectPath)
       throw new Error("Open the story's project to start its cloud sandbox.");
     session = await deps.previews.create(story, projectPath);
   }
-  session = await running(session, deps);
+  session = await running(session, deps, assertNeeded);
   const call = agentServerCall(api, session.id, deps.fetch ?? fetch);
   const { project } = await call<{ project: unknown }>({
     action: "project-status",
@@ -92,6 +112,7 @@ export async function wakeCloudStory(
       );
     await sendProject(story, projectPath, call, deps);
   }
+  assertNeeded();
   const grant = await call<{ url: string; capability: string }>({
     action: "start",
     githubAccess: await deps.githubAccess(story.projectId).catch(() => "off"),
@@ -104,7 +125,11 @@ export async function wakeCloudStory(
 }
 
 // The sandbox is awake: a suspended one is resumed, then waited for.
-async function running(session: SessionView, deps: CloudSandboxDeps) {
+async function running(
+  session: SessionView,
+  deps: CloudSandboxDeps,
+  assertNeeded: () => void,
+) {
   if (session.state.host === "running") return session;
   if (!["provisioning", "resuming"].includes(session.state.host))
     session = await deps.previews.command(session.id, { type: "resume-host" });
@@ -115,6 +140,7 @@ async function running(session: SessionView, deps: CloudSandboxDeps) {
     if (Date.now() > deadline)
       throw new Error("The story's cloud sandbox did not wake in time.");
     await new Promise((resolve) => setTimeout(resolve, 2_000));
+    assertNeeded();
     session = await deps.previews.get(session.id);
   }
   return session;
@@ -128,15 +154,23 @@ async function sendProject(
   call: ReturnType<typeof agentServerCall>,
   deps: CloudSandboxDeps,
 ) {
+  const targetBranch =
+    story.targetBranch ?? (await currentBranch(projectPath, deps));
   const directory = await mkdtemp(join(tmpdir(), "blame-cloud-project-"));
   try {
     const bundle = join(directory, "project.bundle");
-    await deps.git(projectPath, [
-      "bundle",
-      "create",
-      bundle,
-      story.targetBranch,
-    ]);
+    await deps
+      .git(projectPath, [
+        "bundle",
+        "create",
+        bundle,
+        `refs/heads/${targetBranch}`,
+      ])
+      .catch((error: unknown) => {
+        throw new Error(
+          `The story's branch ${targetBranch} could not be read: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      });
     const content = await readFile(bundle);
     const sha256 = createHash("sha256").update(content).digest("hex");
     const upload = await call<{
@@ -149,6 +183,7 @@ async function sendProject(
       headers: upload.headers,
       body: content,
       redirect: "error",
+      signal: AbortSignal.timeout(uploadTimeoutMs),
     });
     if (!put.ok)
       throw new Error(`The project could not be uploaded (${put.status}).`);
@@ -156,7 +191,7 @@ async function sendProject(
     await call({
       action: "project-import",
       artifactId: upload.artifactId,
-      targetBranch: story.targetBranch,
+      targetBranch,
       branch: cloudStoryBranch(story),
       ...identity,
     });
@@ -166,6 +201,18 @@ async function sendProject(
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
+}
+
+async function currentBranch(projectPath: string, deps: CloudSandboxDeps) {
+  const branch = await deps
+    .git(projectPath, ["symbolic-ref", "--quiet", "--short", "HEAD"])
+    .then((output) => output.trim())
+    .catch(() => "");
+  if (!branch)
+    throw new Error(
+      "The project is on no branch: choose the branch this story starts from.",
+    );
+  return branch;
 }
 
 async function gitIdentity(projectPath: string, deps: CloudSandboxDeps) {
@@ -179,6 +226,21 @@ async function gitIdentity(projectPath: string, deps: CloudSandboxDeps) {
     value("user.email"),
   ]);
   return gitName && gitEmail ? { gitName, gitEmail } : {};
+}
+
+/** Stops the story's agent in its sandbox, if it has one awake. */
+export async function stopCloudAgent(
+  story: CloudStory,
+  api: { url: string; token: string } | undefined,
+  deps: Pick<CloudSandboxDeps, "previews" | "fetch"> | undefined,
+) {
+  const session = api && (await deps?.previews.find(story.storyId));
+  if (api && session?.state.host === "running")
+    await agentServerCall(
+      api,
+      session.id,
+      deps?.fetch ?? fetch,
+    )({ action: "stop" });
 }
 
 function agentServerCall(
@@ -197,16 +259,38 @@ function agentServerCall(
           Authorization: `Bearer ${api.token}`,
         },
         body: JSON.stringify(body),
+        signal: AbortSignal.timeout(callTimeoutMs),
       },
     );
     const text = await response.text();
-    if (!response.ok)
-      throw new Error(
-        `The cloud sandbox refused ${String(body.action)} (${response.status}): ${text.slice(0, 300)}`,
-      );
+    if (!response.ok) throw new Error(refusal(body, response.status, text));
     const parsed = (text ? JSON.parse(text) : null) as { data?: unknown };
     return (parsed?.data ?? parsed) as Result;
   };
+}
+
+// What the API says of a refusal, in a person's words when it has some.
+function refusal(
+  body: Record<string, unknown>,
+  status: number,
+  text: string,
+): string {
+  let reason: string | undefined;
+  try {
+    const parsed = JSON.parse(text) as {
+      failure?: { message?: unknown };
+      message?: unknown;
+      errors?: Array<{ message?: unknown }>;
+    };
+    reason = [
+      parsed.failure?.message,
+      parsed.message,
+      parsed.errors?.[0]?.message,
+    ].find((value): value is string => typeof value === "string" && !!value);
+  } catch {
+    reason = text.trim().slice(0, 300);
+  }
+  return `The cloud sandbox refused ${String(body.action)} (${status})${reason ? `: ${reason}` : "."}`;
 }
 
 /** The story's branch since its import, bundled by its sandbox for a merge here. */

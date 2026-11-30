@@ -46,7 +46,6 @@ export type StoryRequestedModel = {
   reasoningEffort?: string;
 };
 
-/** Why a queued story does not start now. */
 /** A story another one starts after, as the board names it. */
 export type StoryDependency = {
   id: string;
@@ -56,6 +55,7 @@ export type StoryDependency = {
   status?: string;
 };
 
+/** Why a queued story does not start now. */
 export type StoryWaitReason =
   /** Stories it starts after are not done yet. */
   | { kind: "dependencies"; storyIds: string[]; stories: StoryDependency[] }
@@ -76,6 +76,8 @@ export type StoryWaitReason =
   /** The Blame Runtime must be installed or repaired. */
   | { kind: "needs-runtime"; phase: string }
   | { kind: "cloud-without-premium" }
+  /** Its cloud sandbox is being made or woken (said by the app, not a host). */
+  | { kind: "cloud-sandbox" }
   | {
       kind: "host-dependencies";
       /** The desktop's `HostDependencyReport`. */

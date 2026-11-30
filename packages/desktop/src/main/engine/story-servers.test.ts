@@ -206,3 +206,130 @@ test("a Cloud Sandbox story's calls go to its own sandbox, woken while it runs o
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+// The sandbox refuses to start the story's agent, as one did: its card says
+// why, the story still leaves the queue, and nothing wakes its sandbox again.
+test("a Cloud Sandbox story whose agent cannot start says why, and leaves the queue without its sandbox", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "blame-story-servers-"));
+  const woken: string[] = [];
+  const stopped: string[] = [];
+  const waits: unknown[][] = [];
+  const servers = new StoryServers({
+    file: join(directory, "servers.json"),
+    clientVersion: "test",
+    desktop: {},
+    windowsConnection: () =>
+      ({ api: { url: "https://api.blame.test/api/v1", token: "t" } }) as never,
+    localWorkspace: async () => undefined,
+    localCall: async () => undefined,
+    windowSyncs: () => [],
+    route: (event) => {
+      if (event.type === "story-queue")
+        waits.push(
+          event.queue.waiting.map(({ storyId, reason }) => [storyId, reason]),
+        );
+    },
+    changed: () => undefined,
+    log: () => undefined,
+    cloud: {
+      previews: {
+        find: async (storyId) => {
+          woken.push(storyId);
+          if (stopped.length) return null;
+          throw new Error("Preview engine is not prepared.");
+        },
+        create: async () => {
+          throw new Error("unused");
+        },
+        command: async () => {
+          throw new Error("unused");
+        },
+        get: async () => {
+          throw new Error("unused");
+        },
+      },
+      git: async () => "",
+      githubAccess: async () => "off",
+    },
+  }).start();
+  const placement = (state: Record<string, unknown>) =>
+    servers.place(
+      [
+        {
+          storyId: "story",
+          projectId: "p",
+          runnerId: "cloud:story",
+          title: "Greeting",
+          worktree: "/var/lib/blame-agent/stories/story",
+          session: "s",
+          ...state,
+        } as never,
+      ],
+      "p",
+    );
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
+  const at = (method: string, input: unknown) => {
+    const target = servers.engineTarget(method as never, input);
+    return typeof target === "object" ? target.runnerId : target;
+  };
+  try {
+    // It starts after another story: no sandbox yet.
+    const other = { id: "other", status: "in-progress", title: "Other" };
+    placement({ status: "ready", waitsFor: [other] });
+    await settle();
+    assert.deepEqual(woken, []);
+    assert.equal(
+      (waits.at(-1) as [string, { kind: string }][])[0]![1].kind,
+      "dependencies",
+    );
+    // Now it may start: its card says its sandbox starts, then why it did not.
+    placement({ status: "ready", waitsFor: [] });
+    assert.deepEqual(waits.at(-1), [["story", { kind: "cloud-sandbox" }]]);
+    await settle();
+    assert.deepEqual(waits.at(-1), [
+      ["story", { kind: "error", message: "Preview engine is not prepared." }],
+    ]);
+    // Dequeue, Discard and Delete are this computer's, with the account.
+    for (const move of ["storyToBacklog", "storyDiscard", "storyDelete"])
+      assert.equal(at(move, { storyId: "story" }), undefined);
+    assert.equal(at("storySend", { storyId: "story" }), "cloud:story");
+    stopped.push("story");
+    placement({ status: "backlog" });
+    assert.deepEqual(waits.at(-1), []);
+    await settle();
+    const tries = woken.length;
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    assert.equal(woken.length, tries, "nothing wakes it any more");
+
+    // Reviewed or paused, it sleeps: what a card reads does not wake it.
+    for (const state of [
+      { status: "in-review" },
+      { status: "in-progress", agentStatus: "Paused" },
+    ]) {
+      placement(state);
+      const server = servers.forSession("s")!;
+      assert.deepEqual(
+        await servers.callServer(server, { id: 1 } as never, "status", {
+          sessions: ["s"],
+        }),
+        [],
+      );
+      const background = { root: "/var/lib/blame-agent/stories/story" };
+      await assert.rejects(
+        servers.workspaceCall(
+          servers.workspaceTarget(background)!,
+          "workspace:git-diff",
+          { ...background, background: true },
+        ),
+        /asleep/,
+      );
+      servers.windowClosed(1);
+      assert.equal(at("storyDiscard", { storyId: "story" }), undefined);
+    }
+    await settle();
+    assert.equal(woken.length, tries, "a card's reads wake nothing");
+  } finally {
+    servers.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

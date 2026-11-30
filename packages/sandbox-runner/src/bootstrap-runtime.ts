@@ -7,6 +7,7 @@ import {
   readFile,
   writeFile,
 } from "node:fs/promises";
+import { isRunning } from "./running-process.js";
 import { runtimePaths } from "./runtime-paths.js";
 import { kickstartDockerEngine } from "./supervisor/docker-engine.js";
 
@@ -46,10 +47,7 @@ export async function bootstrapRuntime() {
 async function ensureJournalWatcher() {
   try {
     const pid = Number(await readFile(watcherPidPath, "utf8"));
-    if (Number.isSafeInteger(pid)) {
-      process.kill(pid, 0);
-      return;
-    }
+    if (await isRunning(pid, (args) => args.includes("watch-journal"))) return;
   } catch {}
   const log = await open("/var/log/blame/journal-watcher.log", "a", 0o600);
   const executable = process.argv[1];

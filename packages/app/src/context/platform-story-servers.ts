@@ -1,3 +1,5 @@
+import type { StoryDependency } from "@blame/agent-runtime/engine-protocol"
+
 // Desktop: the Blame servers a story can run on, as the person added them,
 // and what the app is told of the stories placed there (`runnerId`), so
 // that each call about one goes to its server.
@@ -24,6 +26,9 @@ export type StoryServerPlacement = {
   title?: string
   branch?: string | null
   status?: string
+  agentStatus?: string | null
+  // The stories it starts after that are not done; a deleted one by its id.
+  waitsFor?: StoryDependency[]
   consentAt?: string
 }
 
