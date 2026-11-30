@@ -27,7 +27,10 @@ import type { DockerHost } from "./docker-host.js";
 // succeeded writes it, so a failed or partial install leaves none.
 //
 // Every step is one script run on the Docker host, as root: reading the
-// volumes needs it, and the stamp stays out of reach of the worktree.
+// volumes needs it, and the stamp stays out of reach of the worktree. With
+// rootless Docker, the host's user owns the shared volumes and runs the
+// script; a volume it may not read, such as a database's, is one whose
+// changes are not known, and the task then runs in every story.
 
 export type SharedSetupOptions = {
   /** Directory on the Docker host for the stamps every story reads. */
@@ -42,6 +45,8 @@ export type SharedSetupProject = {
   volumeCreatedAt: Record<string, string>;
   sharedVolumes?: string[];
   setupDigests?: Record<string, string>;
+  /** The user of the host's commands owns the shared volumes' files. */
+  userOwnsVolumes?: boolean;
 };
 
 export type SharedSetupInput = {
@@ -68,6 +73,8 @@ type Identity = {
   tracked: string[];
   /** Volumes only this story has, which the task must not write to. */
   exclusive: string[];
+  /** Whether the scripts need root to read the volumes. */
+  needsRoot: boolean;
 };
 
 type Step = "probe" | "claim" | "finish";
@@ -129,6 +136,7 @@ export function sharedSetupFor(input: SharedSetupInput) {
     marker: input.marker,
     tracked,
     exclusive: volumes.filter((name) => !shared.has(name)),
+    needsRoot: !project.userOwnsVolumes,
   });
 }
 
@@ -194,7 +202,7 @@ function script(identity: Identity, step: Step) {
   const head = [
     `# shared-setup ${step}`,
     "set -u",
-    '[ "$(id -u)" = 0 ] || exit 3',
+    ...(identity.needsRoot ? ['[ "$(id -u)" = 0 ] || exit 3'] : []),
     `stamp=${quote(identity.stamp)}`,
     `fp=${quote(identity.fingerprint)}`,
     `marker=${quote(identity.marker)}`,

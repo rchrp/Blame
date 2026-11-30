@@ -46,6 +46,8 @@ export type RenderedCompose = {
   volumes: EngineVolume[];
   /** The engine volumes each service mounts. */
   serviceVolumes: Record<string, string[]>;
+  /** Container users are not the Docker host's own (see compose-target). */
+  remapsUsers?: boolean;
 };
 
 export class ComposeRenderError extends ComposeEngineError {
@@ -121,6 +123,7 @@ export function renderCompose(
       ...(shared && remapsUsers(target) ? { reclaimed: true } : {}),
     })),
     serviceVolumes,
+    ...(remapsUsers(target) ? { remapsUsers: true } : {}),
   };
 }
 

@@ -86,6 +86,8 @@ type PreparedProject = {
   sharedVolumes?: string[];
   /** Digest of each setup container's environment, for shared setup. */
   setupDigests?: Record<string, string>;
+  /** With rootless Docker, the host's user owns the shared volumes. */
+  userOwnsVolumes?: boolean;
 };
 
 const ownershipImage = "busybox:1.37.0";
@@ -131,6 +133,10 @@ export class ComposeEngine {
           .map(({ name }) => name),
         ...(this.options.sharedSetup
           ? { setupDigests: setupServiceDigests(rendered.yaml) }
+          : {}),
+        // The containers' root, who owns them, is the host's user.
+        ...(rendered.remapsUsers && owner.uid === 0
+          ? { userOwnsVolumes: true }
           : {}),
       };
       await this.writeJson("project.json", project);
