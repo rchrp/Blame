@@ -155,6 +155,119 @@ test("a server's story leaves with its work, and joins the project here", async 
   }
 });
 
+test("a project is pushed to its copy only when the copy lacks something", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "blame-story-push-"));
+  try {
+    const sshLog = join(directory, "ssh.log");
+    const ssh = join(directory, "ssh");
+    await writeFile(sshLog, "");
+    await writeFile(
+      ssh,
+      `#!/bin/bash\necho run >>'${sshLog}'\nexec sh -c "\${@: -1}"\n`,
+    );
+    await chmod(ssh, 0o755);
+    const project = join(directory, "project");
+    await mkdir(project);
+    git(project, "init", "-q", "-b", "main");
+    git(project, "config", "user.name", "Me");
+    git(project, "config", "user.email", "me@example.com");
+    const commit = async (value: string) => {
+      await writeFile(join(project, "shop.js"), `${value}\n`);
+      git(project, "add", "-A");
+      git(project, "commit", "-qm", value);
+    };
+    await commit("one");
+
+    const mirrors = projectMirrors(join(directory, "server"));
+    let silent = false;
+    let variables = 0;
+    const checkouts: string[] = [];
+    const server: GitServer = {
+      host: "vps",
+      target: { host: "vps", controlPath: join(directory, "control"), ssh },
+      projectsDirectory: mirrors.directory,
+      async request<Result>(method: string, input: unknown) {
+        if (method === "server.projectMirror") {
+          const copy = await mirrors.prepare(input as never);
+          // A server of before only says where the copy is.
+          return (silent ? { path: copy.path } : copy) as Result;
+        }
+        if (method === "server.projectMirrorCheckout") {
+          checkouts.push((input as { branch: string }).branch);
+          return (await mirrors.checkout(input as never)) as Result;
+        }
+        variables += 1;
+        return null as Result;
+      },
+      call: async () => undefined,
+    };
+    const here: GitHere = {
+      projectPath: () => project,
+      api: () => undefined,
+      log: () => undefined,
+      localCall: async () => undefined,
+    };
+    const copy = mirrors.pathOf("p1");
+    // How many pushes and checkouts a start made; the copy then has it all.
+    const start = async (targetBranches: string[] = ["main"]) => {
+      await writeFile(sshLog, "");
+      checkouts.length = 0;
+      await pushProject(server, here, { projectId: "p1", targetBranches });
+      assert.equal(
+        git(copy, "rev-parse", "HEAD"),
+        git(project, "rev-parse", "HEAD"),
+      );
+      assert.equal(
+        await readFile(join(copy, "shop.js"), "utf8"),
+        await readFile(join(project, "shop.js"), "utf8"),
+      );
+      for (const branch of targetBranches)
+        assert.equal(
+          git(copy, "rev-parse", `refs/heads/${branch}`),
+          git(project, "rev-parse", `refs/heads/${branch}`),
+        );
+      const pushes = (await readFile(sshLog, "utf8")).split("run").length - 1;
+      return { pushes, checkouts: checkouts.length };
+    };
+    const pushed = { pushes: 1, checkouts: 1 };
+    const nothing = { pushes: 0, checkouts: 0 };
+
+    assert.deepEqual(await start(), pushed, "a first start");
+    assert.deepEqual(await start(), nothing, "the same commit");
+    assert.equal(variables, 2, "the variables go each time");
+    assert.deepEqual(await start([]), nothing);
+
+    await commit("two");
+    assert.deepEqual(await start(), pushed, "a new commit");
+    assert.deepEqual(await start(), nothing);
+
+    // A branch a story starts from, which the copy has not, then has.
+    git(project, "branch", "release");
+    assert.deepEqual(await start(["release"]), pushed, "another branch");
+    assert.deepEqual(await start(["release"]), nothing);
+
+    // The project folder on another branch: so is the copy.
+    git(project, "switch", "-q", "release");
+    assert.deepEqual(await start(), pushed, "the folder's own branch");
+    assert.equal(git(copy, "branch", "--show-current"), "release");
+    assert.deepEqual(await start(), nothing);
+
+    // Files of the copy that are not its branch's, then commits only it has.
+    await writeFile(join(copy, "shop.js"), "changed\n");
+    assert.deepEqual(await start(), pushed, "changed files");
+    git(copy, "config", "user.name", "x");
+    git(copy, "config", "user.email", "x@example.com");
+    git(copy, "commit", "-q", "--allow-empty", "-m", "ahead");
+    assert.deepEqual(await start(), pushed, "ahead of the project");
+    assert.deepEqual(await start(), nothing);
+
+    silent = true;
+    assert.deepEqual(await start(), pushed, "a server that does not say");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("a Cloud Sandbox story's branch comes from its bundle, checked, into the project here", async () => {
   const { execFileSync } = await import("node:child_process");
   const { createHash } = await import("node:crypto");

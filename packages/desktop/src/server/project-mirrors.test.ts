@@ -56,9 +56,23 @@ test("a project's copy takes the app's pushes, its branch and the identity its s
       await readFile(join(path, "index.js"), "utf8"),
       "export const shop = 2\n",
     );
-    // Prepared again, it is the same copy.
-    await mirrors.prepare({ projectId: "project-1" });
+    // Prepared again, it is the same copy, and says what it has.
+    const head = git(project, "rev-parse", "main");
+    assert.deepEqual(await mirrors.prepare({ projectId: "project-1" }), {
+      path,
+      heads: { main: head },
+      branch: "main",
+    });
     assert.equal(git(path, "log", "--format=%s", "-1"), "two");
+    // Files that are not its branch's are not said to be.
+    git(path, "branch", "release/1");
+    await writeFile(join(path, "index.js"), "changed\n");
+    const changed = await mirrors.prepare({ projectId: "project-1" });
+    assert.deepEqual(changed.heads, { main: head, "release/1": head });
+    assert.equal(changed.branch, null);
+    await mirrors.checkout({ projectId: "project-1", branch: "main" });
+    const restored = await mirrors.prepare({ projectId: "project-1" });
+    assert.equal(restored.branch, "main");
 
     assert.throws(() => mirrors.pathOf("../escape"), /not valid/);
     await assert.rejects(

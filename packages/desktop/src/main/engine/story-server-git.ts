@@ -22,6 +22,7 @@ import {
   sshCommand,
   type SshTarget,
 } from "../../server/server-dial.ts";
+import type { MirrorContent } from "../../server/project-mirrors.ts";
 import { readGitIdentity } from "../git-identity.ts";
 import { hostGitCommand } from "../host-git.ts";
 import { previewVariablesStore } from "../preview-environment/variables-store.ts";
@@ -67,28 +68,19 @@ export async function pushProject(
 ) {
   const path = here.projectPath(input.projectId);
   if (!path) throw new Error("The project is not open on this computer.");
-  const current = await localGit(path, ["branch", "--show-current"]);
+  const [current, heads, identity] = await Promise.all([
+    localGit(path, ["branch", "--show-current"]),
+    localHeads(path),
+    readGitIdentity({ root: path }),
+  ]);
   if (!current)
     throw new Error(
       "The project folder is on no branch: Blame pushes a branch to the server.",
     );
-  const branches: string[] = [];
-  for (const branch of new Set([current, ...input.targetBranches]))
-    if (
-      validBranch(branch) &&
-      (await localGit(path, [
-        "rev-parse",
-        "--verify",
-        "--quiet",
-        `refs/heads/${branch}`,
-      ]).then(
-        () => true,
-        () => false,
-      ))
-    )
-      branches.push(branch);
-  const identity = await readGitIdentity({ root: path });
-  const { path: copy } = await server.request<{ path: string }>(
+  const branches = [...new Set([current, ...input.targetBranches])].filter(
+    (branch) => validBranch(branch) && heads.has(branch),
+  );
+  const copy = await server.request<{ path: string } & Partial<MirrorContent>>(
     "server.projectMirror",
     {
       projectId: input.projectId,
@@ -97,6 +89,37 @@ export async function pushProject(
         : null,
     },
   );
+  // A story often starts from what the copy has already: nothing to push,
+  // and its folder is on this branch. A server of before does not say.
+  const upToDate =
+    copy.branch === current &&
+    branches.length > 0 &&
+    branches.every((branch) => copy.heads?.[branch] === heads.get(branch));
+  await Promise.all([
+    upToDate
+      ? undefined
+      : pushBranches(server, path, copy.path, {
+          projectId: input.projectId,
+          branches,
+          current,
+        }),
+    sendVariables(server, path, input.projectId),
+  ]);
+  here.log(
+    upToDate
+      ? `${server.host}: already has ${branches.join(", ")} of ${input.projectId}`
+      : `${server.host}: pushed ${branches.join(", ")} of ${input.projectId}`,
+  );
+  return { branches };
+}
+
+/** The branches pushed to the server's copy, which is then on `current`. */
+async function pushBranches(
+  server: GitServer,
+  path: string,
+  copy: string,
+  input: { projectId: string; branches: string[]; current: string },
+) {
   await localGit(
     path,
     [
@@ -104,14 +127,24 @@ export async function pushProject(
       "--quiet",
       "--force",
       `${server.host}:${copy}`,
-      ...branches.map((branch) => `refs/heads/${branch}:refs/heads/${branch}`),
+      ...input.branches.map(
+        (branch) => `refs/heads/${branch}:refs/heads/${branch}`,
+      ),
     ],
     { GIT_SSH_COMMAND: sshCommand(server.target) },
   );
   await server.request("server.projectMirrorCheckout", {
     projectId: input.projectId,
-    branch: current,
+    branch: input.current,
   });
+}
+
+/** The project's preview variables, which the server seals with its key. */
+async function sendVariables(
+  server: GitServer,
+  path: string,
+  projectId: string,
+) {
   // Kept under the project folder's real path, which a link may hide.
   const store = previewVariablesStore();
   const owners = new Set([path, await realpath(path).catch(() => path)]);
@@ -122,13 +155,27 @@ export async function pushProject(
       .catch(() => undefined)) ?? [])
       variables.set(`${variable.key}\0${variable.serviceId ?? ""}`, variable);
   await server.request("server.projectVariables", {
-    projectId: input.projectId,
+    projectId,
     variables: [...variables.values()],
   });
-  here.log(
-    `${server.host}: pushed ${branches.join(", ")} of ${input.projectId}`,
+}
+
+/** The commit of each local branch of the project. */
+async function localHeads(path: string) {
+  const refs = await localGit(path, [
+    "for-each-ref",
+    "--format=%(objectname) %(refname:lstrip=2)",
+    "refs/heads",
+  ]);
+  return new Map(
+    refs
+      .split("\n")
+      .filter(Boolean)
+      .map((line): [string, string] => {
+        const at = line.indexOf(" ");
+        return [line.slice(at + 1), line.slice(0, at)];
+      }),
   );
-  return { branches };
 }
 
 /**
