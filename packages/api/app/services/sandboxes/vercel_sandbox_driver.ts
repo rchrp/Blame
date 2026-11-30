@@ -52,6 +52,7 @@ import {
   retryableProviderError,
   runnerFailure,
   sandboxNameFor,
+  sandboxRunMs,
   shortTag,
   vercelPlanLimits,
   vercelHandle,
@@ -644,8 +645,10 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
           }).then((snapshot) => snapshot.sizeBytes)
         )
       : 0
+    // To the second, as samples keep it: the time since is counted from it.
+    const observedAt = Math.floor(Date.now() / 1000) * 1000
     const activeCpuSeconds = (sandbox.totalActiveCpuDurationMs ?? 0) / 1000
-    const durationSeconds = Math.max(0, (sandbox.totalDurationMs ?? 0) / 1000)
+    const durationSeconds = sandboxRunMs(sandbox, observedAt) / 1000
     const memoryGb = sandbox.memory ? sandbox.memory / 1024 : (sandbox.vcpus ?? 2) * 2
     const memoryGbSeconds = durationSeconds * memoryGb
     return {
@@ -659,7 +662,7 @@ export default class VercelSandboxDriver implements PreviewRuntimeDriver {
         (memoryGbSeconds / 3600) * 0.0212 +
         (((sandbox.totalIngressBytes ?? 0) + (sandbox.totalEgressBytes ?? 0)) / 1024 ** 3) * 0.15 +
         0.0000006,
-      observedAt: new Date().toISOString(),
+      observedAt: new Date(observedAt).toISOString(),
     }
   }
 

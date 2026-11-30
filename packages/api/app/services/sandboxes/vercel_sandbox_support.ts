@@ -132,6 +132,32 @@ export function inactiveObservation(
   return { host, engine, generation, services: [] }
 }
 
+/**
+ * How long a sandbox has run in all, up to `now`. The provider's total has
+ * its runs that ended, sleeps left out; the one it is in is added while the
+ * provider says it runs (its total has it once it ends). What CPU and
+ * traffic the run uses is only known then.
+ */
+export function sandboxRunMs(
+  sandbox: {
+    status: string
+    totalDurationMs?: number
+    currentSession(): { startedAt?: Date; requestedAt?: Date; stoppedAt?: Date }
+  },
+  now: number
+) {
+  const ended = Math.max(0, sandbox.totalDurationMs ?? 0)
+  if (sandbox.status !== 'running') return ended
+  try {
+    const run = sandbox.currentSession()
+    const startedAt = (run.startedAt ?? run.requestedAt)?.getTime()
+    if (run.stoppedAt || !startedAt || !Number.isFinite(startedAt)) return ended
+    return ended + Math.max(0, now - startedAt)
+  } catch {
+    return ended
+  }
+}
+
 export function sandboxNameFor(sessionId: string) {
   return `blame-${createHash('sha256').update(sessionId).digest('hex').slice(0, 24)}`
 }
