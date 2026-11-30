@@ -88,7 +88,7 @@ async function syncProject(server: GitServer, here: GitHere, input: PushInput) {
   const path = here.projectPath(input.projectId);
   if (!path) throw new Error("The project is not open on this computer.");
   const targetBranches = [...input.targetBranches];
-  const [, identity] = await Promise.all([
+  const [before, identity] = await Promise.all([
     currentBranch(path),
     readGitIdentity({ root: path }),
   ]);
@@ -103,8 +103,14 @@ async function syncProject(server: GitServer, here: GitHere, input: PushInput) {
   );
   // Read once the server has answered: what a push would send by now, such
   // as a commit made in the meantime.
-  const current = await currentBranch(path);
-  const commits = await localCommits(path, [current, ...targetBranches]);
+  const [current, read] = await Promise.all([
+    currentBranch(path),
+    localCommits(path, [before, ...targetBranches]),
+  ]);
+  const commits =
+    current === before
+      ? read
+      : await localCommits(path, [current, ...targetBranches]);
   const branches = [...commits.keys()];
   // A story often starts from what the copy has already: nothing to push,
   // and its folder is on this branch. A server of before does not say.

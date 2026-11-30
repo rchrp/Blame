@@ -307,14 +307,23 @@ test("a project is pushed to its copy only when the copy lacks something", async
   assert.deepEqual(await start(), pushed, "a server that does not say");
 });
 
-test("a commit made while the server answers is pushed", async (t) => {
-  const { start, commit, hooks } = await pushFixture(t);
+test("what changes while the server answers is pushed", async (t) => {
+  const { project, copy, start, commit, hooks } = await pushFixture(t);
   await start();
   hooks.mirror = async () => {
     hooks.mirror = undefined;
     await commit("meanwhile");
   };
   assert.deepEqual(await start(), pushed);
+
+  // So is the branch the project folder is switched to.
+  git(project, "branch", "release");
+  hooks.mirror = async () => {
+    hooks.mirror = undefined;
+    git(project, "switch", "-q", "release");
+  };
+  assert.deepEqual(await start(), pushed);
+  assert.equal(git(copy, "branch", "--show-current"), "release");
 });
 
 test("a start ends after its push, even when the variables fail", async (t) => {
