@@ -20,18 +20,14 @@ import {
   markStoryPreviewPending,
   prepareStartingStoryPreview,
 } from "./story-preview-preparation"
-import { publishStoryWaits } from "@/components/backlog/data/story-queue-waits"
+import { publishStoryQueue } from "@/components/backlog/data/story-queue-store"
 import { stopManagedCloudPreview } from "@/components/backlog/drawer/use-user-story-preview-runner"
 
 type HostDependenciesWait = StoryWaiting & {
   reason: Extract<StoryWaiting["reason"], { kind: "host-dependencies" }>
 }
 
-const emptyQueue: StoryQueueState = {
-  waiting: [],
-  starting: [],
-  localRunning: 0,
-}
+const noWaits: StoryWaiting[] = []
 
 /**
  * The Agent Queue as the story service in the engine host runs it: why its
@@ -47,7 +43,7 @@ export function useStoryQueue(backlog: ReturnType<typeof useBacklogStore>) {
   const gitIdentity = useGitIdentity()
   const runtime = useBlameRuntime()
   const { promptInstall, setLocalRunsActive, start: startRuntime } = runtime
-  const [queue, setQueue] = React.useState(emptyQueue)
+  const [queue, setQueue] = React.useState<StoryQueueState>()
   // The host-dependencies dialogs the person closed, and the last recheck.
   const [dismissed, setDismissed] = React.useState<ReadonlySet<string>>(
     () => new Set()
@@ -105,15 +101,16 @@ export function useStoryQueue(backlog: ReturnType<typeof useBacklogStore>) {
     }
   }, [engine, platform, projectId])
 
-  // Each queued card says why its story waits.
+  // Each story's card and drawer say what the queue does for it.
   React.useEffect(() => {
-    publishStoryWaits(queue.waiting)
-  }, [queue.waiting])
+    if (queue) publishStoryQueue(queue)
+  }, [queue])
 
   // The runtime waits to update while local stories work, whatever the project.
+  const localRunning = queue?.localRunning ?? 0
   React.useEffect(() => {
-    setLocalRunsActive(queue.localRunning)
-  }, [queue.localRunning, setLocalRunsActive])
+    setLocalRunsActive(localRunning)
+  }, [localRunning, setLocalRunsActive])
 
   const retry = React.useCallback(
     (storyId?: string) =>
@@ -121,15 +118,16 @@ export function useStoryQueue(backlog: ReturnType<typeof useBacklogStore>) {
     [engine]
   )
 
+  const waiting = queue?.waiting ?? noWaits
   const shown = React.useMemo(
-    () => queue.waiting.filter((wait) => wait.projectId === projectId),
-    [projectId, queue.waiting]
+    () => waiting.filter((wait) => wait.projectId === projectId),
+    [projectId, waiting]
   )
 
   React.useEffect(() => {
     // A stopped runtime starts for the stories that wait for it.
     if (
-      queue.waiting.some(
+      waiting.some(
         ({ reason }) => reason.kind === "runtime" && reason.phase === "stopped"
       )
     )
@@ -187,10 +185,10 @@ export function useStoryQueue(backlog: ReturnType<typeof useBacklogStore>) {
     gitIdentity,
     projectPath,
     promptInstall,
-    queue.waiting,
     retry,
     shown,
     startRuntime,
+    waiting,
   ])
 
   // The first story of the board stopped by a missing tool says what to install.

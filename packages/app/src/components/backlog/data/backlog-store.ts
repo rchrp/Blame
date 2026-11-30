@@ -20,7 +20,6 @@ import { useCloudAuth } from "@/context/cloud-auth"
 import { usePlatform } from "@/context/platform"
 import { storyPreviewDevtoolsScope } from "@/components/backlog/shared/preview-devtools-scope"
 import { useProjects } from "@/context/projects"
-import { recordPerformanceCount } from "@/lib/performance-diagnostics"
 import { refreshStoryService } from "@/lib/story-service"
 
 type BacklogState = {
@@ -29,7 +28,6 @@ type BacklogState = {
   error?: string
   loading: boolean
   projectId?: string
-  setupInitializingStoryIds: Set<string>
   stories: UserStory[]
 }
 
@@ -114,7 +112,6 @@ function createBacklogStateStore(): BacklogStateStore {
     cleanupStoryIds: new Set(),
     detailedStoryIds: new Set(),
     loading: false,
-    setupInitializingStoryIds: new Set(),
     stories: [],
   }
   const listeners = new Set<() => void>()
@@ -154,9 +151,6 @@ function backlogReaders(state: BacklogState) {
     storyDetailsLoaded: reader(state.detailedStoryIds, () =>
       storyIn(state.detailedStoryIds)
     ),
-    storySetupInitializing: reader(state.setupInitializingStoryIds, () =>
-      storyIn(state.setupInitializingStoryIds)
-    ),
   }
 }
 
@@ -195,7 +189,6 @@ function useBacklogActions(
         detailedStoryIds: new Set(),
         loading: false,
         projectId: undefined,
-        setupInitializingStoryIds: new Set(),
         stories: [],
       })
       return
@@ -222,7 +215,6 @@ function useBacklogActions(
         loading: false,
         projectId,
         detailedStoryIds: new Set(),
-        setupInitializingStoryIds: new Set(),
         stories: [],
       })
     }
@@ -382,21 +374,6 @@ function useBacklogActions(
     },
     [api, setState]
   )
-  const updateLocal = React.useCallback(
-    (story: UserStory, input: UserStoryUpdate) => {
-      recordPerformanceCount("backlog.store.update_local")
-      setState((current) => ({
-        ...current,
-        stories: current.stories.map((currentStory) =>
-          currentStory.id === story.id
-            ? { ...currentStory, ...definedUpdate(input) }
-            : currentStory
-        ),
-      }))
-    },
-    [setState]
-  )
-
   const remove = React.useCallback(
     async (story: UserStory) => {
       // The story service stops its agent and runtime, then deletes it.
@@ -429,32 +406,6 @@ function useBacklogActions(
     [platform.agentScreenshots, platform.engine, setState]
   )
 
-  const setStorySetupInitializing = React.useCallback(
-    (story: UserStory, initializing: boolean) => {
-      setState((current) => ({
-        ...current,
-        setupInitializingStoryIds: setupInitializingStoryIds(
-          current.setupInitializingStoryIds,
-          story.id,
-          initializing
-        ),
-      }))
-    },
-    [setState]
-  )
-  const setStoryCleanup = React.useCallback(
-    (story: UserStory, cleanup: boolean) => {
-      setState((current) => ({
-        ...current,
-        cleanupStoryIds: storyStateIds(
-          current.cleanupStoryIds,
-          story.id,
-          cleanup
-        ),
-      }))
-    },
-    [setState]
-  )
   return React.useMemo(
     () => ({
       create,
@@ -463,23 +414,9 @@ function useBacklogActions(
       projectId,
       projectPath,
       remove,
-      setStoryCleanup,
-      setStorySetupInitializing,
       update,
-      updateLocal,
     }),
-    [
-      create,
-      load,
-      loadDetail,
-      projectId,
-      projectPath,
-      remove,
-      setStoryCleanup,
-      setStorySetupInitializing,
-      update,
-      updateLocal,
-    ]
+    [create, load, loadDetail, projectId, projectPath, remove, update]
   )
 }
 
@@ -496,20 +433,6 @@ async function enqueueStoryRequest<T>(
   } finally {
     if (queues.current.get(storyId) === next) queues.current.delete(storyId)
   }
-}
-
-function definedUpdate(input: UserStoryUpdate) {
-  return Object.fromEntries(
-    Object.entries(input).filter(([, value]) => value !== undefined)
-  )
-}
-
-function setupInitializingStoryIds(
-  current: Set<string>,
-  storyId: string,
-  initializing: boolean
-) {
-  return storyStateIds(current, storyId, initializing)
 }
 
 function storyStateIds(
@@ -634,7 +557,6 @@ function loadingState(current: BacklogState, projectId: string): BacklogState {
     detailedStoryIds: new Set(),
     loading: true,
     projectId,
-    setupInitializingStoryIds: new Set(),
     stories: [],
   }
 }

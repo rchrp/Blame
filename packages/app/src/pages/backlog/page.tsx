@@ -815,7 +815,6 @@ export function BacklogPage({
             queueInitializing={column.id === "ready" && queueInitializing}
             queueNotice={column.id === "ready" ? queue.queueNotice : undefined}
             storyCleanup={backlog.storyCleanup}
-            storySetupInitializing={backlog.storySetupInitializing}
             storyTitleGenerating={storyTitleGenerating}
             stories={backlog.storiesForColumn(column.id)}
             loading={backlog.loading}
@@ -854,7 +853,6 @@ export function BacklogPage({
         }
         onStopAgent={drawerStopAgent}
         onUndoUserStoryComment={drawerUndoComment}
-        setupInitializing={backlog.storySetupInitializing(drawerUserStory)}
         titleGenerating={
           drawerUserStory ? storyTitleGenerating(drawerUserStory) : false
         }

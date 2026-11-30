@@ -66,7 +66,6 @@ type BacklogColumnProps = {
   // A short reason queued stories are waiting (the runtime is updating…).
   queueNotice?: string
   storyCleanup?: (story: UserStory) => boolean
-  storySetupInitializing?: (story: UserStory) => boolean
   storyTitleGenerating?: (story: UserStory) => boolean
   stories: UserStory[]
   loading?: boolean
@@ -88,7 +87,6 @@ export const BacklogColumn = React.memo(function BacklogColumn({
   queueInitializing,
   queueNotice,
   storyCleanup,
-  storySetupInitializing,
   storyTitleGenerating,
   stories,
   loading,
@@ -150,7 +148,7 @@ export const BacklogColumn = React.memo(function BacklogColumn({
       {visibleStories.map((story) => (
         <DraggableStory
           key={story.id}
-          disabled={storyCleanup?.(story) || storySetupInitializing?.(story)}
+          disabled={storyCleanup?.(story)}
           story={story}
         >
           <UserStoryCard
@@ -165,9 +163,6 @@ export const BacklogColumn = React.memo(function BacklogColumn({
             reviewDiffEmpty={reviewDiffEmpty?.(story)}
             onStopAgent={onStopAgent}
             onUnpauseAgent={onUnpauseAgent}
-            setupInitializing={
-              storySetupInitializing?.(story) || queueInitializing
-            }
             story={story}
             titleGenerating={storyTitleGenerating?.(story)}
           />

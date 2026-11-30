@@ -19,7 +19,7 @@ export function StoryStatusBadge({
     )
   }
 
-  if (status.startsWith("Queue #")) {
+  if (status === "Queued" || status === "Starting") {
     return (
       <Badge
         variant="outline"

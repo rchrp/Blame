@@ -142,7 +142,6 @@ export function UserStoryDrawerPanel({
   onUndoUserStoryComment,
   onUpdateUserStory,
   reviewDiffEmpty,
-  setupInitializing,
   status,
   titleGenerating,
   userStory,
@@ -182,7 +181,6 @@ export function UserStoryDrawerPanel({
     input: UserStoryUpdate
   ) => Promise<UserStory>
   reviewDiffEmpty?: boolean
-  setupInitializing?: boolean
   status: BacklogColumnId
   titleGenerating?: boolean
   userStory?: UserStory
@@ -756,7 +754,6 @@ export function UserStoryDrawerPanel({
                 />
               ) : (
                 <UserStoryPreview
-                  setupInitializing={setupInitializing}
                   userStory={userStory}
                   visible={previewVisible}
                   onRunConfigurationChange={handlePreviewRunConfigurationChange}

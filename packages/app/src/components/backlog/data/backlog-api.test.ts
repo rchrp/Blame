@@ -12,7 +12,7 @@ import {
   type UserStoryDraft,
   userStoryReadyForAgent,
 } from "./backlog-data.ts"
-import { storyDependencyName, storyWaitText } from "./story-queue-waits.ts"
+import { storyDependencyName, storyWaitText } from "./story-wait-text.ts"
 
 test("bounds the agent's last error before sending a story update", async () => {
   const originalFetch = globalThis.fetch

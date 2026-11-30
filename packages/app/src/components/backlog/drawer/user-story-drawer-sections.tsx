@@ -17,6 +17,7 @@ import {
 } from "@/components/backlog/drawer/markdown-editor"
 import { RuntimeProfileSelector } from "@/components/backlog/drawer/runtime-profile-selector"
 import { BranchSelector } from "@/components/backlog/drawer/branch-selector"
+import { StoryDrawerProgress } from "@/components/backlog/lifecycle/story-drawer-progress"
 import { StartsAfterField } from "@/components/backlog/drawer/starts-after-field"
 import { composerDraftStorageKey } from "@/components/backlog/drawer/composer-draft-storage"
 import type { SpeechTarget } from "@/components/backlog/drawer/speech-session-store"
@@ -238,7 +239,6 @@ export const UserStoryContent = React.memo(function UserStoryContent({
                   status === "ready"
                 }
                 onChange={onStartsAfterChange}
-                queued={status === "ready"}
                 storyId={userStory?.id}
                 value={startsAfter ?? []}
               />
@@ -255,6 +255,9 @@ export const UserStoryContent = React.memo(function UserStoryContent({
           </div>
         )}
       </div>
+      {userStory && mode !== "create" ? (
+        <StoryDrawerProgress story={userStory} />
+      ) : null}
       <div className="mx-auto w-full max-w-4xl">
         <AgentRunTimeline
           loadChangedFileDiffs={
