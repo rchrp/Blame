@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { createPublicKey } from "node:crypto";
 import { chown, mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
@@ -61,7 +62,6 @@ export type AgentServerSupervisorDependencies = {
   gateway?: Pick<GatewaySupervisor, "start" | "stop">;
   // The server's user, created once.
   identity: () => Promise<Identity>;
-  publicKey?: () => Promise<string>;
   spawnServer?: (identity: Identity) => Promise<number>;
   alive?: (pid: number) => boolean;
   waitForServer?: () => Promise<void>;
@@ -81,7 +81,6 @@ export type AgentServerStartResult = AgentServerSandboxStatus & {
 export class AgentServerSupervisor {
   private readonly gateway: Pick<GatewaySupervisor, "start" | "stop">;
   private readonly identity: () => Promise<Identity>;
-  private readonly publicKey: () => Promise<string>;
   private readonly spawnServer: (identity: Identity) => Promise<number>;
   private readonly alive: (pid: number) => boolean;
   private readonly waitForServer: () => Promise<void>;
@@ -97,9 +96,6 @@ export class AgentServerSupervisor {
     this.gateway =
       dependencies.gateway ?? new GatewaySupervisor(agentServerGatewayInstance);
     this.identity = dependencies.identity;
-    this.publicKey =
-      dependencies.publicKey ??
-      (() => readFile(runtimePaths.capabilityPublicKey, "utf8"));
     this.spawnServer = dependencies.spawnServer ?? spawnAgentServer;
     this.alive = dependencies.alive ?? processAlive;
     this.waitForServer =
@@ -107,22 +103,27 @@ export class AgentServerSupervisor {
       (() => waitForListener(agentServerSandbox.websocketPort));
   }
 
+  /** `state` is the sandbox's, with the request's session (agentServerState). */
   async start(
     state: Pick<RunnerRuntimeState, "generation" | "sessionId">,
     request: unknown,
   ): Promise<AgentServerStartResult> {
     const parsed = parseAgentServerSandboxStart(request);
     if (!parsed.ok) throw runnerError("INVALID_AGENT_SERVER", parsed.message);
-    const routeId = (request as { routeId?: unknown } | null)?.routeId;
+    const { routeId, capabilityPublicKey } = (request ?? {}) as {
+      routeId?: unknown;
+      capabilityPublicKey?: unknown;
+    };
     if (typeof routeId !== "string" || !/^[a-f0-9]{40}$/.test(routeId))
       throw runnerError(
         "INVALID_AGENT_SERVER",
         "The agent server's route is invalid.",
       );
-    if (!state.sessionId)
+    // Refused before the server starts: it would run behind no gateway.
+    if (!isPublicKey(capabilityPublicKey))
       throw runnerError(
-        "ENGINE_NOT_PREPARED",
-        "Prepare the sandbox before starting its agent.",
+        "GATEWAY_KEY_MISSING",
+        "The agent server's gateway verification key is missing.",
       );
     const identity = await this.identity();
     await this.mountStory(parsed.value.storyId, identity);
@@ -147,7 +148,7 @@ export class AgentServerSupervisor {
     try {
       await this.waitForServer();
       await this.gateway.start({
-        publicKeyPem: await this.publicKey(),
+        publicKeyPem: capabilityPublicKey,
         routes: [agentServerGatewayRoute(state, routeId)],
       });
     } catch (error) {
@@ -197,6 +198,40 @@ export class AgentServerSupervisor {
     return Number.isSafeInteger(pid) && pid > 0 && this.alive(pid)
       ? pid
       : undefined;
+  }
+}
+
+/**
+ * The sandbox's state with the session its agent's start names. A story's
+ * agent starts before any preview of it: nothing gave the sandbox its
+ * session yet (`prepare-engine` does, with the preview's plan).
+ */
+export function agentServerState<
+  State extends Pick<RunnerRuntimeState, "generation" | "sessionId">,
+>(state: State, request: { sessionId?: unknown; generation?: unknown }): State {
+  const { sessionId, generation } = request;
+  if (
+    typeof sessionId !== "string" ||
+    !sessionId ||
+    !Number.isSafeInteger(generation) ||
+    (generation as number) < state.generation ||
+    (state.sessionId && state.sessionId !== sessionId)
+  )
+    throw runnerError(
+      "INVALID_SESSION_CONTEXT",
+      "Runner session context is invalid.",
+    );
+  return { ...state, sessionId, generation: generation as number };
+}
+
+function isPublicKey(value: unknown): value is string {
+  if (typeof value !== "string" || !value.includes("BEGIN PUBLIC KEY"))
+    return false;
+  try {
+    createPublicKey(value);
+    return true;
+  } catch {
+    return false;
   }
 }
 

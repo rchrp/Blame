@@ -19,7 +19,10 @@ import {
   agentServerSandbox,
   parsePreviewEnvironmentSecrets,
 } from "@blame/preview-runtime";
-import { AgentServerSupervisor } from "./agent-server/agent-server-supervisor.js";
+import {
+  AgentServerSupervisor,
+  agentServerState,
+} from "./agent-server/agent-server-supervisor.js";
 import { shareEndpointsWithAgent } from "./agent-server/agent-preview-endpoints.js";
 import {
   agentProjectState,
@@ -142,7 +145,7 @@ export class RunnerApplication {
       case "component-preview-stop":
         return componentPreviews.stop();
       case "agent-server-start":
-        return agentServers.start(await requiredPreparedState(), request);
+        return this.startAgentServer(request);
       case "agent-server-status":
         return agentServers.status();
       case "agent-server-stop":
@@ -183,6 +186,14 @@ export class RunnerApplication {
     resumeRuntimeState(state, sessionId, generation);
     await writeRuntimeState(state);
     return { generation };
+  }
+
+  private async startAgentServer(
+    request: Extract<RunnerRequest, { operation: "agent-server-start" }>,
+  ) {
+    const state = agentServerState(await readRuntimeState(), request);
+    await writeRuntimeState(state);
+    return agentServers.start(state, request);
   }
 
   private async prepare(

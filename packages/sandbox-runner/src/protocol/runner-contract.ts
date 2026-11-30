@@ -120,9 +120,15 @@ export type RunnerRequest = (
   | { operation: "component-preview-stop" }
   | {
       operation: "agent-server-start";
-      api: { url: string; token: string };
+      // Given when no server runs yet: a running one keeps its own.
+      api?: { url: string; token: string };
       storyId: string;
       routeId: string;
+      // A story's agent starts before any preview: the sandbox's session
+      // and its gateway's key come with it.
+      sessionId: string;
+      generation: number;
+      capabilityPublicKey: string;
     }
   | { operation: "agent-server-status" }
   | { operation: "agent-server-stop" }
