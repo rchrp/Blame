@@ -1,5 +1,6 @@
 import PreviewOperation from '#models/preview_operation'
 import PreviewSession from '#models/preview_session'
+import UserStory from '#models/user_story'
 import encryption from '@adonisjs/core/services/encryption'
 import { DateTime } from 'luxon'
 import {
@@ -79,6 +80,15 @@ export default class PreviewSessionRepository implements SessionRepository {
       PreviewSession.query()
         .whereNotNull('providerHandleEncrypted')
         .whereRaw("JSON_UNQUOTE(JSON_EXTRACT(state, '$.host')) = 'suspended'")
+        // The only copy of an open Cloud Sandbox story's work.
+        .where((query) => {
+          query
+            .whereRaw("JSON_UNQUOTE(JSON_EXTRACT(state, '$.sync')) <> 'agent'")
+            .orWhereNotIn(
+              'userStoryId',
+              UserStory.query().select('id').whereIn('status', ['ready', 'in-progress', 'in-review'])
+            )
+        })
     const expired = await suspended()
       .where('lastActivityAt', '<=', DateTime.fromISO(cutoff).toJSDate())
       .orderBy('lastActivityAt', 'asc')

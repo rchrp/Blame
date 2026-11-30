@@ -25,11 +25,18 @@ import PreviewProjectBaselineService, {
 } from '#services/preview_baselines/preview_project_baseline_service'
 import { previewRuntimeConfig, type PreviewRuntimeConfig } from '#config/preview_runtime'
 import {
+  keepsAgentWork,
+  samePublishedPorts,
   sourceImportUnchanged,
   usesCurrentRunner,
 } from '#services/preview_sessions/preview_session_reuse'
+import {
+  idempotentSessionId,
+  stableHash,
+  validateOperationId,
+  validRecentConsent,
+} from '#services/preview_sessions/preview_session_identity'
 import { DateTime } from 'luxon'
-import { createHash } from 'node:crypto'
 import {
   fenceRuntimeHandle,
   PreviewOrchestrator,
@@ -165,7 +172,13 @@ export default class PreviewSessionService {
         input.userStoryId,
         input.profile
       )
-      if (reusable?.planHash === planHash && usesCurrentRunner(reusable, this.config.sandbox)) {
+      // A sandbox that holds its story's work is never replaced.
+      if (
+        reusable &&
+        (keepsAgentWork(reusable) ||
+          (reusable.planHash === planHash && usesCurrentRunner(reusable, this.config.sandbox)))
+      ) {
+        await this.adoptPlan(reusable, plan, planHash)
         // The variables may have changed: the next start uses these.
         await storePreviewEnvironment(reusable.id, input.environment)
         if (
@@ -217,6 +230,21 @@ export default class PreviewSessionService {
       }
       await this.lease.renew(session.id, ownerUserId)
       return this.get(ownerUserId, session.id)
+    })
+  }
+
+  // The preview setup changed since a sandbox with its story's work was
+  // made: its next preview uses the new one, on the ports it publishes.
+  private async adoptPlan(
+    session: PreviewSessionRecord,
+    plan: PreviewSessionRecord['plan'],
+    planHash: string
+  ) {
+    if (session.planHash === planHash || !samePublishedPorts(session.plan, plan)) return
+    await this.lock.withLock(session.id, async () => {
+      const record = (await this.repository.get(session.id))!
+      Object.assign(record, { plan, planHash })
+      await this.saveSessionState(record, 'Preview setup updated.')
     })
   }
 
@@ -792,6 +820,8 @@ export default class PreviewSessionService {
           const handle = await this.fencedHandle(candidate.id, fencingToken)
           const driver = record && this.drivers.get(record.profile)
           if (!record || !handle || !driver || record.state.host !== 'running') return 'unchanged'
+          // Its agent commits its own work: nothing goes back to a computer.
+          if (keepsAgentWork(record)) return 'unchanged'
           const observation = await driver.inspect(handle, {
             background: true,
             probeServices: false,
@@ -941,45 +971,6 @@ export default class PreviewSessionService {
 
 function remoteWritersActive(state: { engine: string; agent: string }) {
   return !['idle', 'stopped', 'failed'].includes(state.engine) || state.agent !== 'idle'
-}
-
-function stableHash(value: unknown) {
-  return createHash('sha256').update(stableJson(value)).digest('hex')
-}
-
-function idempotentSessionId(ownerUserId: string, operationId: string) {
-  const suffix = createHash('sha256')
-    .update(`${ownerUserId}\0${operationId}`)
-    .digest('hex')
-    .slice(0, 32)
-  return `preview_${suffix}`
-}
-
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
-  if (value && typeof value === 'object') {
-    return `{${Object.entries(value)
-      .sort(([left], [right]) => left.localeCompare(right))
-      .map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`)
-      .join(',')}}`
-  }
-  return JSON.stringify(value)
-}
-
-function validRecentConsent(value: string) {
-  const consent = DateTime.fromISO(value)
-  if (!consent.isValid || consent > DateTime.utc().plus({ minutes: 1 })) {
-    throw new PreviewRuntimeError({
-      code: 'PREVIEW_ACCESS_DENIED',
-      message: 'Cloud upload consent is invalid.',
-      retryable: false,
-    })
-  }
-  return consent.toUTC().toISO()!
-}
-
-function validateOperationId(value: string) {
-  if (!/^[A-Za-z0-9:_-]{8,80}$/.test(value)) throw new Error('Invalid operation ID.')
 }
 
 function assertOwner(actual: string, expected: string) {

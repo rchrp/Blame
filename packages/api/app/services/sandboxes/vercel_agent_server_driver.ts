@@ -30,6 +30,13 @@ export type AgentProjectRunnerState = {
 export type AgentServerProviderRoute = ComponentPreviewProviderRoute &
   AgentServerSandboxStatus & { started: boolean }
 
+// Its server asks every five minutes of a turn (keepSandboxAwake).
+const agentTimeoutExtensionMs = 30 * 60_000
+
+export function needsMoreTime(expiresAt: Date | undefined, now = Date.now()) {
+  return Boolean(expiresAt) && expiresAt!.getTime() - now < 15 * 60_000
+}
+
 export default class VercelAgentServerDriver {
   private readonly driver: VercelSandboxDriver
 
@@ -54,6 +61,10 @@ export default class VercelAgentServerDriver {
       api: input.api,
       storyId: input.storyId,
       routeId: input.routeId,
+      // No preview may have given the sandbox its session and key yet.
+      sessionId: payload.sessionId,
+      generation: payload.generation,
+      capabilityPublicKey: this.driver.capabilityPublicKey(),
     })
     return {
       ...started,
@@ -75,7 +86,7 @@ export default class VercelAgentServerDriver {
       size?: number
       github?: { repository: string; token: string }
       storyId: string
-      targetBranch: string
+      targetBranch?: string
       branch: string
     }
   ) {
@@ -134,6 +145,19 @@ export default class VercelAgentServerDriver {
     })
   }
 
+  /**
+   * While its agent works: the provider's time limit, moved further before
+   * it ends the sandbox and the turn with it. A plan's own maximum stays.
+   */
+  async keepAgentSandbox(handle: RuntimeHandle) {
+    const sandbox = await this.driver.findSandbox(vercelHandle(handle), false)
+    if (sandbox?.status !== 'running' || !needsMoreTime(sandbox.expiresAt)) return false
+    return sandbox.extendTimeout(agentTimeoutExtensionMs).then(
+      () => true,
+      () => false
+    )
+  }
+
   // The running sandbox, with the agent server's port declared.
   private async portedSandbox(payload: VercelRuntimeHandle) {
     const sandbox = await this.driver.findSandbox(payload, false)
@@ -154,7 +178,13 @@ export default class VercelAgentServerDriver {
       })
     }
     await this.driver.providerCall('update', () =>
-      sandbox.update({ ports, networkPolicy: this.driver.networkPolicy(ports) })
+      sandbox.update({
+        ports,
+        networkPolicy: this.driver.networkPolicy(ports),
+        // Its story's work is only here: it goes with the story, never with
+        // time (PreviewSessionRepository.listSuspendedSnapshotCandidates).
+        snapshotExpiration: 0,
+      })
     )
     payload.gatewayPorts = ports
     return this.driver.sandbox(payload, false)

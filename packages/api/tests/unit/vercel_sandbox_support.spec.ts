@@ -2,6 +2,7 @@ import {
   backgroundRunnerBusyProviderCode,
   backgroundRunnerCallOptions,
   effectiveSandboxTimeoutMinutes,
+  handshakeFailure,
   ownedSnapshotIdForDeletion,
   providerFailure,
   providerResourceMissing,
@@ -10,7 +11,45 @@ import {
   vercelPlanLimits,
 } from '#services/sandboxes/vercel_sandbox_support'
 import { PreviewRuntimeError } from '@blame/preview-runtime'
+import { currentWorkspaceSnapshotPolicy } from '@blame/preview-runtime/workspace-ignore'
 import { test } from '@japa/runner'
+
+test.group('The runner a sandbox has', () => {
+  const pinned = {
+    protocolVersion: 3,
+    runnerVersion: '0.3.13',
+    image: 'vcr.vercel.com/blame/runner@sha256:new',
+  }
+  const runner = (runnerVersion: string, protocolVersion = 3) =>
+    ({
+      protocolVersion,
+      runnerVersion,
+      imageDigest: 'unconfigured',
+      capabilities: { workspaceSnapshotPolicies: [currentWorkspaceSnapshotPolicy] },
+    }) as never
+
+  test('is the pinned one, for a sandbox that can be made again', ({ assert }) => {
+    const image = 'vcr.vercel.com/blame/runner@sha256:new'
+    assert.isUndefined(handshakeFailure(runner('0.3.13'), image, pinned, false))
+    assert.equal(
+      handshakeFailure(runner('0.3.12'), image, pinned, false)?.code,
+      'RUNNER_VERSION_INCOMPATIBLE'
+    )
+    assert.equal(
+      handshakeFailure(runner('0.3.13'), 'blame/runner@sha256:old', pinned, false)?.code,
+      'RUNNER_IMAGE_MISMATCH'
+    )
+  })
+
+  test("may be older in a sandbox with its story's work, on the same protocol", ({ assert }) => {
+    const image = 'vcr.vercel.com/blame/runner@sha256:old'
+    assert.isUndefined(handshakeFailure(runner('0.3.12'), image, pinned, true))
+    assert.equal(
+      handshakeFailure(runner('0.3.12', 2), image, pinned, true)?.code,
+      'RUNNER_PROTOCOL_INCOMPATIBLE'
+    )
+  })
+})
 
 test.group('Vercel sandbox provider errors', () => {
   test('reads SDK APIError response and JSON fields', ({ assert }) => {
