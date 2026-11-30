@@ -565,6 +565,7 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
           lifecycle: runtimeLifecycle,
           lifecycleCode: previewRunner.failureCode,
           link: previewRunner.link,
+          off: previewRunner.off,
           page: source ? { answers: true } : undefined,
           pending: previewRunner.pendingOperation?.action,
           place: storyPlace,

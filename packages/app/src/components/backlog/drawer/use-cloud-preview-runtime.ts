@@ -52,6 +52,10 @@ import {
   readStoryManifest,
 } from "@/components/backlog/drawer/story-preview-manifest"
 import { previewFailureReport } from "@/components/backlog/lifecycle/preview-failure"
+import {
+  previewErrorPlace,
+  previewRuns,
+} from "@/components/backlog/lifecycle/preview-state"
 import type { PreviewSetup } from "@/components/backlog/lifecycle/preview-setup"
 import { useCloudAuth } from "@/context/cloud-auth"
 import { usePlatform } from "@/context/platform"
@@ -461,17 +465,22 @@ export function useCloudPreviewRuntime(input: {
           { message: readableError(error) },
           { place: "cloud" }
         )
-        setError({
-          code: report.code,
-          message: report.detail,
-          ...(error instanceof CloudPreviewUnavailable
-            ? { until: error.until }
-            : report.kind === "connection"
-              ? { until: "answered" }
-              : {}),
+        const place = previewErrorPlace({
+          action,
+          background: input.autoStart,
+          runs: previewRuns(active && managedPreviewRuntimeState(active)),
         })
-        // Its tab says it, but over a page, or for a start in the background.
-        if (input.autoStart || action === "stop" || active?.endpointMap)
+        if (place === "tab")
+          setError({
+            code: report.code,
+            message: report.detail,
+            ...(error instanceof CloudPreviewUnavailable
+              ? { until: error.until }
+              : report.kind === "connection"
+                ? { until: "answered" }
+                : {}),
+          })
+        else
           toast.error(report.title, {
             description: report.explanation ?? report.detail,
             position: "bottom-right",
@@ -505,16 +514,12 @@ export function useCloudPreviewRuntime(input: {
     ]
   )
 
-  return {
-    control,
-    error,
-    pendingOperation,
-    reach,
-    runtime: session
-      ? managedPreviewRuntimeState(session, input.localRuntime)
-      : idleManagedPreviewRuntime(input.localRuntime),
-    session,
-  }
+  const runtime = session
+    ? managedPreviewRuntimeState(session, input.localRuntime)
+    : idleManagedPreviewRuntime(input.localRuntime)
+  // It runs: what failed is over.
+  if (error && previewRuns(runtime)) setError(undefined)
+  return { control, error, pendingOperation, reach, runtime, session }
 }
 
 function storySetupFiles(

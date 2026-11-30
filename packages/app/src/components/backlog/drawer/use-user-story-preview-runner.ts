@@ -11,6 +11,7 @@ import type { ProjectRunnerPendingOperation } from "@/components/backlog/board/p
 import { managedPublicPreviewUrl } from "@/components/backlog/drawer/managed-preview-url"
 import {
   managedPreviewActive,
+  managedPreviewOff,
   managedPreviewReady,
 } from "@/components/backlog/drawer/managed-preview-runtime-state"
 import {
@@ -22,7 +23,9 @@ import { useCloudPreviewRuntime } from "@/components/backlog/drawer/use-cloud-pr
 import { useStoryPreviewRuntime } from "@/components/backlog/drawer/use-story-preview-runtime"
 import { previewFailureReport } from "@/components/backlog/lifecycle/preview-failure"
 import {
+  previewErrorPlace,
   previewLink,
+  previewRuns,
   previewUnknown,
 } from "@/components/backlog/lifecycle/preview-state"
 import {
@@ -158,9 +161,9 @@ export function useUserStoryPreviewRunner(
   })
   const local = useLocalPreviewControl({
     initialization,
-    pageShown: Boolean(own.runtime?.previewUrl),
     place: options.place ?? "local",
     read: own.read,
+    runs: previewRuns(own.runtime),
     select,
     server: options.server,
     setRuntime: own.setRuntime,
@@ -214,6 +217,8 @@ export function useUserStoryPreviewRunner(
       ? cloud.reach !== "unknown" || Boolean(cloud.session)
       : Boolean(own.runtime) || own.read.status === "missing",
     link,
+    /** Nothing of it runs: only its sandbox may move, for its agent. */
+    off: managed && managedPreviewOff(cloud.session),
     /** Whether it runs is still to be told, by its machine or the API. */
     unknown: previewUnknown({
       link,
@@ -383,9 +388,9 @@ function useResumeSuspendedLocalPreview(
 // A preview in the story's own containers, on this computer or its server.
 function useLocalPreviewControl({
   initialization,
-  pageShown,
   place,
   read,
+  runs,
   select,
   server,
   setRuntime,
@@ -394,9 +399,10 @@ function useLocalPreviewControl({
   worktree,
 }: {
   initialization: CloudProjectInitialization | undefined
-  pageShown: boolean
   place: StoryPlace
   read: StorySetupRead
+  /** It runs, as its machine last said. */
+  runs: boolean
   select: (configurationId: string) => void
   server: StoryServer | undefined
   setRuntime: (runtime: ProjectPreviewRuntimeState) => void
@@ -411,8 +417,9 @@ function useLocalPreviewControl({
     message: string
     worktree: string
   }>()
-  // Its machine answers again: what it could not be asked is over.
-  if (failure?.connection && read.status === "read") setFailure(undefined)
+  // It runs, or its machine answers again: what failed is over.
+  if (failure && (runs || (failure.connection && read.status === "read")))
+    setFailure(undefined)
   const control = React.useCallback(
     async (action: PreviewRunnerAction, configurationId?: string) => {
       if (!worktree || !workspace?.controlProjectPreview || pendingOperation)
@@ -443,13 +450,13 @@ function useLocalPreviewControl({
           { message: readableError(error) },
           { place, server }
         )
-        setFailure({
-          connection: report.kind === "connection",
-          message: report.detail,
-          worktree,
-        })
-        // Its tab says it, and offers what can be done: not over a page.
-        if (action === "stop" || pageShown)
+        if (previewErrorPlace({ action, background: false, runs }) === "tab")
+          setFailure({
+            connection: report.kind === "connection",
+            message: report.detail,
+            worktree,
+          })
+        else
           toast.error(
             action === "stop"
               ? "The preview couldn't be stopped"
@@ -467,9 +474,9 @@ function useLocalPreviewControl({
     },
     [
       initialization,
-      pageShown,
       pendingOperation,
       place,
+      runs,
       select,
       server,
       setRuntime,
