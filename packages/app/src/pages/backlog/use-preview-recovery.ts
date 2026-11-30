@@ -3,8 +3,6 @@ import * as React from "react"
 import type { UserStory } from "@/components/backlog/data/backlog-data"
 import type { useBacklogStore } from "@/components/backlog/data/backlog-store"
 import { usePlatform } from "@/context/platform"
-import { useStoryRunMode } from "@/lib/runtime-preference"
-import { useCloudAuth } from "@/context/cloud-auth"
 import {
   previewRecoveryStateKey,
   previewRecoveryStories,
@@ -13,14 +11,13 @@ import { useStoryPreviewPreparation } from "./story-preview-preparation"
 
 const previewRecoveryIntervalMs = 30_000
 
-// Keeps the previews of the board's active stories up: a preview that went
-// down comes back, and a story's preview gets ready once it started.
+// Keeps the previews of the board's active stories up, on this computer and
+// the person's servers: a preview that went down comes back, and a story's
+// preview gets ready once it started.
 export function usePreviewRecovery(
   backlog: ReturnType<typeof useBacklogStore>
 ) {
   const platform = usePlatform()
-  const premium = useCloudAuth().license?.licensed === true
-  const runMode = useStoryRunMode(premium)
   const ensureProjectPreviewUrl = platform.workspace?.ensureProjectPreviewUrl
   const recovering = React.useRef(new Set<string>())
   const storiesRef = React.useRef(backlog.stories)
@@ -44,14 +41,10 @@ export function usePreviewRecovery(
       if (!ensureProjectPreviewUrl) return
       const hidden = document.visibilityState === "hidden"
       previewRecoveryStories(stories, hidden).forEach((story) => {
-        if (!story.worktree || recovering.current.has(story.id)) return
+        if (recovering.current.has(story.id)) return
         recovering.current.add(story.id)
         void ensureProjectPreviewUrl({
-          workspaceMode:
-            story.workspaceMode ??
-            ((story.runMode ?? runMode) === "vercel-compose"
-              ? "cloud-mirror"
-              : "local-container"),
+          workspaceMode: story.workspaceMode ?? "local-container",
           worktree: story.worktree,
         })
           .then((previewUrl) => persistRecoveredPreviewUrl(story, previewUrl))
@@ -59,7 +52,7 @@ export function usePreviewRecovery(
           .finally(() => recovering.current.delete(story.id))
       })
     },
-    [ensureProjectPreviewUrl, persistRecoveredPreviewUrl, runMode]
+    [ensureProjectPreviewUrl, persistRecoveredPreviewUrl]
   )
 
   React.useEffect(() => {
