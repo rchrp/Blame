@@ -25,6 +25,7 @@ import { workspaceExecution, type WorkspaceMode } from "../workspace-mode.ts";
 import {
   dirnameWorkspacePath,
   run,
+  runtimeManagedPath,
   storyBranch,
   storyBranchStart,
   worktreePath,
@@ -108,8 +109,16 @@ export async function storyPlace(
     if (!registered || ofAnotherStory(registered, lock)) return undefined;
     const { path } = registered;
     // The project's folder may have another case since: that of its
-    // worktrees has not, and a disk may tell them apart.
-    const renamed = samePath(path, place.worktree) && !onWindowsItself(mode);
+    // worktrees has not, and a disk may tell them apart. macOS never does
+    // for how their accents are written.
+    const renamed =
+      samePath(path, place.worktree) &&
+      !onWindowsItself(mode) &&
+      !(
+        process.platform === "darwin" &&
+        !runtimeManagedPath(path) &&
+        path.normalize() === place.worktree.normalize()
+      );
     const worktree = renamed ? path : place.worktree;
     const found = await findWorktree({ mode, path, repositoryRoot, worktree });
     return (
@@ -420,7 +429,7 @@ common=$(git rev-parse --git-common-dir)
 common=$(cd "$common" && pwd -P)
 for file in "$common"/worktrees/*/gitdir; do
   if test -e "$file"; then
-    printf '%s\\t%s\\n' "\${file%/gitdir}" "$(cat "$file")"
+    printf '%s\\n%s\\n' "\${file%/gitdir}" "$(cat "$file")"
   fi
 done`;
 
@@ -436,8 +445,9 @@ async function worktreeData(
     failure,
     mode,
   });
-  for (const line of listed.split("\n")) {
-    const [data, link] = line.split("\t");
+  const lines = listed.split("\n");
+  for (let index = 0; index < lines.length; index += 2) {
+    const [data, link] = lines.slice(index, index + 2);
     if (data && link && samePath(posix.resolve(data, link), `${path}/.git`))
       return data;
   }

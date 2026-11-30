@@ -1457,6 +1457,45 @@ test(
   },
 );
 
+for (const [what, name] of [
+  // On macOS, Git may write the accent otherwise than its folder does.
+  ["an accent", "cafe\u0301"],
+  ["Hangul", "\u1112\u1161\u11ab"],
+  ["a tab", "a\tb"],
+] as const)
+  test(
+    `a project with ${what} in its name finds its worktrees again`,
+    posixOnly,
+    async (t) => {
+      const parent = await mkdtemp(join(scratch, "named-"));
+      const { root, worktrees } = await project(t, join(parent, name));
+      const recorded = story(root, "Add login");
+      const first = await recorded.start();
+      git(first.worktree, "commit", "-q", "--allow-empty", "-m", "work");
+      await writeFile(join(first.worktree, "app.txt"), "work\n");
+      const unrecorded = story(root, "Sign out", otherStoryId);
+      const second = await unrecorded.startUnrecorded();
+      for (const title of ["Add login", "Sign in with a passkey"]) {
+        recorded.rename(title);
+        unrecorded.rename(`${title}, then out`);
+        assert.deepEqual(await recorded.start(), first);
+        assert.equal(
+          (await unrecorded.startUnrecorded()).worktree.normalize(),
+          second.worktree.normalize(),
+        );
+      }
+      assert.equal(
+        await readFile(join(first.worktree, "app.txt"), "utf8"),
+        "work\n",
+      );
+      await rm(first.worktree, { recursive: true });
+      assert.deepEqual(await recorded.start(), first);
+      assertComplete(first.worktree, first.branch);
+      assert.equal(git(first.worktree, "log", "-1", "--format=%s"), "work");
+      assert.equal(worktrees().length, 2);
+    },
+  );
+
 test("a worktree with relative links is found again once its folder is gone", async (t) => {
   const { root, worktrees } = await project(t);
   git(root, "config", "worktree.useRelativePaths", "true");
