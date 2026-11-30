@@ -9,6 +9,7 @@
 import { readFileSync } from "node:fs";
 import type { Duplex } from "node:stream";
 import { createWebSocketStream, WebSocketServer } from "ws";
+import type { PrepareProjectPreviewInput } from "../main/project-setup.ts";
 
 export type CloudConfig = {
   api: { url: string; token: string };
@@ -352,6 +353,64 @@ export function cloudAgentPreview(
   } satisfies import("./server-agent-preview.ts").CloudAgentPreview;
 }
 
+/** Reads the account's API with the server's own token. */
+function cloudApiReader(
+  config: CloudConfig,
+  fetchImplementation: typeof fetch,
+) {
+  return async <Result>(path: string) => {
+    const response = await fetchImplementation(`${config.api.url}${path}`, {
+      headers: {
+        Accept: "application/json",
+        Authorization: `Bearer ${config.api.token}`,
+      },
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!response.ok) throw new Error(`${path}: ${response.status}`);
+    const body = (await response.json()) as { data?: unknown };
+    return (body.data ?? body) as Result;
+  };
+}
+
+/**
+ * Writes the project's preview setup, as its account keeps it, in the
+ * story's folder, where its preview, its windows and its agent read it: a
+ * story gets it so on a computer too. Written once: what its agent repaired
+ * since stays.
+ */
+export async function writeCloudPreviewSetup(
+  config: CloudConfig,
+  deps: {
+    written(worktree: string): Promise<boolean>;
+    write(input: PrepareProjectPreviewInput): Promise<unknown>;
+    fetch?: typeof fetch;
+  },
+) {
+  const worktree = cloudStoryPath(config.runner);
+  if (await deps.written(worktree)) return false;
+  const read = cloudApiReader(config, deps.fetch ?? fetch);
+  const story = await read<{
+    projectId: string;
+    runConfigurationId?: string | null;
+  }>(
+    `/projects/user-stories/${encodeURIComponent(config.runner.slice("cloud:".length))}`,
+  );
+  const { initialization } = await read<{
+    initialization: Partial<PrepareProjectPreviewInput> | null;
+  }>(`/projects/${encodeURIComponent(story.projectId)}/initialization`);
+  if (!initialization?.previewManifest) return false;
+  await deps.write({
+    worktree,
+    previewManifest: initialization.previewManifest,
+    runConfigurations: initialization.runConfigurations ?? [],
+    runConfigurationId: story.runConfigurationId,
+    hostDependenciesChecked: true,
+    runtimeProfile: "vercel-compose",
+    databaseMode: initialization.databaseMode,
+  });
+  return true;
+}
+
 /**
  * What a window tells a host, made by a cloud sandbox's server itself when
  * no app has (its story started while no app was open): its story's
@@ -361,19 +420,7 @@ export async function cloudStorySync(
   config: CloudConfig,
   fetchImplementation: typeof fetch = fetch,
 ) {
-  const headers = {
-    Accept: "application/json",
-    Authorization: `Bearer ${config.api.token}`,
-  };
-  const read = async <Result>(path: string) => {
-    const response = await fetchImplementation(`${config.api.url}${path}`, {
-      headers,
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (!response.ok) throw new Error(`${path}: ${response.status}`);
-    const body = (await response.json()) as { data?: unknown };
-    return (body.data ?? body) as Result;
-  };
+  const read = cloudApiReader(config, fetchImplementation);
   const storyId = config.runner.slice("cloud:".length);
   const story = await read<{ projectId: string }>(
     `/projects/user-stories/${encodeURIComponent(storyId)}`,

@@ -344,3 +344,62 @@ test("a cloud sandbox woken with no app open syncs its own story, with the accou
     },
   });
 });
+
+test("a cloud sandbox's server writes its story's preview setup from the account, once", async () => {
+  const { writeCloudPreviewSetup } = await import("./server-cloud.ts");
+  const config = {
+    api: { url: "https://api.blame.so/api/v1", token: "server-token" },
+    runner: "cloud:story-1",
+    websocketPort: 1,
+  };
+  const written: unknown[] = [];
+  const asked: string[] = [];
+  const write = (options: { exists?: boolean; initialization?: unknown }) =>
+    writeCloudPreviewSetup(config, {
+      written: async (worktree) => {
+        assert.equal(worktree, "/var/lib/blame-agent/stories/story-1");
+        return options.exists ?? false;
+      },
+      write: async (input) => void written.push(input),
+      fetch: (async (url: string, init: RequestInit) => {
+        assert.equal(
+          new Headers(init.headers).get("Authorization"),
+          "Bearer server-token",
+        );
+        asked.push(new URL(url).pathname);
+        return new Response(
+          JSON.stringify({
+            data: url.endsWith("/initialization")
+              ? { initialization: options.initialization ?? null }
+              : { projectId: "project-1", runConfigurationId: "web" },
+          }),
+        );
+      }) as typeof fetch,
+    });
+  const initialization = {
+    status: "done",
+    previewManifest: { services: [] },
+    runConfigurations: [{ id: "web" }],
+    databaseMode: "compose",
+  };
+  assert.equal(await write({ initialization }), true);
+  assert.deepEqual(asked, [
+    "/api/v1/projects/user-stories/story-1",
+    "/api/v1/projects/project-1/initialization",
+  ]);
+  assert.deepEqual(written, [
+    {
+      worktree: "/var/lib/blame-agent/stories/story-1",
+      previewManifest: { services: [] },
+      runConfigurations: [{ id: "web" }],
+      runConfigurationId: "web",
+      hostDependenciesChecked: true,
+      runtimeProfile: "vercel-compose",
+      databaseMode: "compose",
+    },
+  ]);
+  // What its agent repaired since stays; a project with no setup has none.
+  assert.equal(await write({ exists: true, initialization }), false);
+  assert.equal(await write({}), false);
+  assert.equal(written.length, 1);
+});

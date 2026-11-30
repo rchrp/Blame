@@ -5,6 +5,7 @@
 
 import { execFile } from "node:child_process";
 import { appendFileSync, chmodSync, mkdirSync, rmSync } from "node:fs";
+import { access } from "node:fs/promises";
 import { connect, createServer, type Server } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -54,6 +55,7 @@ import {
   keepSandboxAwake,
   listenForApps,
   readCloudConfig,
+  writeCloudPreviewSetup,
 } from "./server-cloud.ts";
 import { ClientApiRelay } from "./client-api-relay.ts";
 import { projectMirrors } from "./project-mirrors.ts";
@@ -368,6 +370,21 @@ export async function serve(paths: ServerPaths = serverPaths()) {
     : undefined;
   if (cloud) {
     learnRunner(undefined);
+    void keepTrying(
+      () =>
+        writeCloudPreviewSetup(cloud, {
+          written: (worktree) =>
+            access(
+              join(worktree, ".blame/initialization/preview-manifest.json"),
+            ).then(
+              () => true,
+              () => false,
+            ),
+          write: (input) =>
+            callWorkspaceMethod("workspace:prepare-project-preview", input),
+        }),
+      (error) => log.warn("could not write the story's preview setup", error),
+    );
     void host
       .call("connect", { api: cloud.api })
       .catch((error: unknown) => log.warn("could not reach the API", error));
@@ -390,19 +407,13 @@ export async function serve(paths: ServerPaths = serverPaths()) {
             log.warn("could not sync a window again", error),
           );
     // A cloud sandbox woken with no app open: it knows its story itself.
-    // An API that does not answer yet is asked again: nobody else would.
-    for (
-      let wait = 2_000;
-      cloud && !told.syncs.length && !appSpoke;
-      wait = Math.min(60_000, wait * 2)
-    )
-      try {
-        await host.call("storySync", (await cloudStorySync(cloud)) as never);
-        break;
-      } catch (error) {
-        log.warn("could not sync the cloud story", error);
-        await delay(wait, undefined, { ref: false });
-      }
+    if (cloud)
+      await keepTrying(
+        async () =>
+          host.call("storySync", (await cloudStorySync(cloud)) as never),
+        (error) => log.warn("could not sync the cloud story", error),
+        () => !told.syncs.length && !appSpoke,
+      );
   })();
   log.info(
     `Blame server ${serverVersion} listens on ${paths.socket} (pid ${process.pid})`,
@@ -420,6 +431,26 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   process.once("SIGINT", stop);
   process.once("SIGHUP", stop);
   return { gateway, server, engine: host, stop };
+}
+
+/**
+ * Tried again, later each time, while it is needed: a cloud sandbox's API
+ * may not answer at first, and nobody else would ask it again.
+ */
+async function keepTrying(
+  task: () => Promise<unknown>,
+  failed: (error: unknown) => void,
+  needed: () => boolean = () => true,
+) {
+  let wait = 2_000;
+  for (let tries = 0; tries < 20 && needed(); tries += 1)
+    try {
+      return await task();
+    } catch (error) {
+      failed(error);
+      await delay(wait, undefined, { ref: false });
+      wait = Math.min(60_000, wait * 2);
+    }
 }
 
 async function shutdown(
