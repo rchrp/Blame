@@ -9,8 +9,11 @@ const offline = "server:driveoffline";
 /** With the app's own servers: before any scenario scripts them. */
 export async function offlineServer({ until }, page) {
   const { both, card, change, check, drawer, evaluate, expectText, make } = page;
-  const { never, open, run, shot, text, watch, watched } = page;
+  const { never, open, run, shot, stateCall, text, watch, watched, worktree } = page;
   await run("offline-server", async () => {
+    // What is asked of it waits for its link, then fails.
+    const lost = { delay: 3_000, error: "The Blame server is not reachable.", errorName: "ServerCallError" };
+    worktree("/drive/offline", Object.fromEntries([stateCall, "list-project-services", "read-file", "git-diff-from"].map((name) => [name, lost])));
     let servers = [];
     const server = () => servers.find(({ runnerId }) => runnerId === offline);
     await until(
@@ -30,7 +33,7 @@ export async function offlineServer({ until }, page) {
     await expectText(`${away}: the story starts once it answers`, 5_000, card(queued));
     const review = await make(
       { title: "Reviewed on its server", status: "backlog" },
-      { status: "in-review", worktree: "/home/me/shop", workspaceMode: "local-container", runMode: "local-container", runnerId: offline, previewUrl: "http://127.0.0.1:9/" },
+      { status: "in-review", worktree: "/drive/offline", workspaceMode: "local-container", runMode: "local-container", runnerId: offline, previewUrl: "http://127.0.0.1:9/" },
     );
     await expectText(away, 5_000, card(review));
     // Tried again meanwhile: nothing comes and goes.
