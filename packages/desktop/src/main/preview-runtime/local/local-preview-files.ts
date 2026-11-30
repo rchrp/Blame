@@ -34,6 +34,7 @@ export type LocalPreviewErrorCode =
   | "preview_configuration_host_only"
   | "preview_container_stopped"
   | "preview_dependency_timeout"
+  | "preview_docker_userns_remap"
   | "preview_environment_missing"
   | "preview_manifest_invalid"
   | "preview_probe_failed"

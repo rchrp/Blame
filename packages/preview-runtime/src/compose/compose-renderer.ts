@@ -17,6 +17,7 @@ import {
   safeId,
   type ComposeTarget,
   type EngineVolume,
+  type LocalComposeTarget,
   type MountedVolume,
 } from "./compose-target.js";
 import {
@@ -46,6 +47,8 @@ export type RenderedCompose = {
   volumes: EngineVolume[];
   /** The engine volumes each service mounts. */
   serviceVolumes: Record<string, string[]>;
+  /** Container users are not the Docker host's own (see compose-target). */
+  remapsUsers?: boolean;
 };
 
 export class ComposeRenderError extends ComposeEngineError {
@@ -118,8 +121,16 @@ export function renderCompose(
       owner,
       shared,
       tracksSetup,
+      // Project code, the containers' root with rootless Docker, uses any
+      // volume. The story's own ones may be a dependency's data.
+      ...(!remapsUsers(target)
+        ? {}
+        : shared
+          ? { reclaimed: true }
+          : { user: target.dependencyUser }),
     })),
     serviceVolumes,
+    ...(remapsUsers(target) ? { remapsUsers: true } : {}),
   };
 }
 
@@ -242,12 +253,23 @@ function runtimeService(service: ServiceLaunchPlan, context: RenderContext) {
 // and runs other containers as the project user, but a database entrypoint
 // must give its data directory to its own user and switch to it: known
 // database images keep their user there with just the capabilities that
-// takes, and no-new-privileges still applies.
+// takes, and no-new-privileges still applies. A user the manifest names is
+// kept, except for project code where Docker maps container users to other
+// ids: only the project user could write to the workspace there.
 function serviceUser(service: ServiceLaunchPlan, target: ComposeTarget) {
-  if (service.user) return service.user;
+  const remapped = remapsUsers(target) && service.kind !== "dependency";
+  if (service.user && !remapped) return service.user;
   if (target.kind === "local" && !needsWorkspace(service)) return undefined;
   if (ownsItsDataDirectory(service)) return undefined;
-  return target.projectUser;
+  return remapsUsers(target) && !remapped
+    ? target.dependencyUser
+    : target.projectUser;
+}
+
+function remapsUsers(
+  target: ComposeTarget,
+): target is LocalComposeTarget & { dependencyUser: string } {
+  return target.kind === "local" && target.dependencyUser !== undefined;
 }
 
 const databaseCapabilities = [

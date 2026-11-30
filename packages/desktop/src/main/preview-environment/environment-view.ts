@@ -87,6 +87,7 @@ export async function resolveForView(input: {
     kind: "local",
     projectName: previewComposeProjectName(input.worktree),
     workspacePath: input.worktree,
+    // Read for its variables only, never run: any user does.
     projectUser: "0:0",
     hostPorts,
     dependencyKey: "view",
