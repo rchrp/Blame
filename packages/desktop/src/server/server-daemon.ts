@@ -68,9 +68,9 @@ const applicationPath = fileURLToPath(new URL("../../", import.meta.url));
 export async function serve(paths: ServerPaths = serverPaths()) {
   // The server's own folders (its socket, keys, sessions, project copies
   // and log) are the user's alone, whatever is written in them. Worktrees
-  // are not: a preview's containers run some steps as root without any
-  // capability, which reads only what others may read, as in the app's
-  // runtime VM. In a story's cloud sandbox, its agent and the project's
+  // are not: with regular Docker, a preview's service whose manifest names
+  // its own user is neither their owner nor root, and reads only what
+  // others may read. In a story's cloud sandbox, its agent and the project's
   // code share the workspace through their group: what one writes, the
   // other may change.
   // In a story's cloud sandbox: its API and token come from the runner.
