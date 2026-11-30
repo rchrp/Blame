@@ -651,12 +651,31 @@ test("a branch that Git moved without saying why is its agent's, however long ag
     /An agent made commits/,
   );
   assert.equal((await push([], "other")).problem, undefined);
-  git(copy, "reflog", "expire", "--all");
-  git(copy, "gc", "-q");
-  assert.match(
-    (await push([], "develop")).problem ?? "",
-    /An agent made commits/,
+  // Git's own cleaning forgets what is older than 90 days.
+  git(worktree, "switch", "-q", "other");
+  execFileSync(
+    "git",
+    [
+      ...["-c", "user.name=Agent", "-c", "user.email=agent@example.com"],
+      ...["commit", "-q", "--allow-empty", "-m", "agent, long ago"],
+    ],
+    {
+      cwd: worktree,
+      env: {
+        ...process.env,
+        GIT_COMMITTER_DATE: "2020-01-01T00:00:00Z",
+        GIT_AUTHOR_DATE: "2020-01-01T00:00:00Z",
+      },
+    },
   );
+  git(worktree, "switch", "-q", "--detach");
+  git(copy, "gc", "-q");
+  for (const each of ["develop", "other"])
+    assert.match(
+      (await push([], each)).problem ?? "",
+      /An agent made commits/,
+      each,
+    );
 });
 
 // The server answered, then an agent moved what is about to be pushed.
@@ -1034,6 +1053,64 @@ test("with a server of before, no push takes a story's commits, and all else is 
   assert.equal(git(copy, "branch", "--show-current"), "main");
 });
 
+test("a story's branch whose log is gone is its agent's", async (t) => {
+  const fixture = await pushFixture(t);
+  const { project, copy, push } = fixture;
+  const { branch, worktree } = await storyThere(fixture);
+  git(worktree, "checkout", "-q", "--detach", "HEAD~1");
+  await rm(join(copy, ".git", "logs", "refs", "heads", "blame"), {
+    recursive: true,
+  });
+  assert.equal((await push([branch], branch)).problem, undefined);
+  assert.throws(
+    () => git(project, "push", "-q", "--force", copy, branch),
+    /This push would remove commits made on this server/,
+  );
+  assert.equal(lastCommit(copy, branch), "agent: three");
+});
+
+/** A released server: no check of its own, and it updates a clean worktree. */
+async function asReleased(
+  copy: string,
+  hooks: Awaited<ReturnType<typeof pushFixture>>["hooks"],
+  then: () => unknown = () => undefined,
+) {
+  hooks.old = true;
+  hooks.mirror = async () => {
+    await rm(join(copy, ".git", "hooks", "update"));
+    git(copy, "config", "receive.denyCurrentBranch", "updateInstead");
+    await then();
+  };
+}
+
+test("with a server of before, what an agent commits before the push gets there is kept", async (t) => {
+  const fixture = await pushFixture(t);
+  const { project, copy, push, commit, hooks } = fixture;
+  const { branch, worktree } = await storyThere(fixture);
+  // Here, it has all the agent did then, and more.
+  git(
+    project,
+    "fetch",
+    "-q",
+    copy,
+    `refs/heads/${branch}:refs/heads/${branch}`,
+  );
+  git(project, "switch", "-q", branch);
+  await commit("the person's fix");
+  git(project, "switch", "-q", "main");
+  git(worktree, "checkout", "-q", "--detach");
+  await asReleased(copy, hooks, () => {
+    git(worktree, "switch", "-q", branch);
+    commitAs(worktree, "agent: meanwhile");
+    git(worktree, "checkout", "-q", "--detach");
+  });
+  assert.match(
+    (await push([], branch)).problem ?? "",
+    /vps did not take blame\/story-1-x/,
+  );
+  assert.equal(lastCommit(copy, branch), "agent: meanwhile");
+});
+
 test("with a server of before, a branch in the way of another is never removed", async (t) => {
   const { project, copy, push, start, hooks } = await pushFixture(t);
   await start();
@@ -1044,7 +1121,7 @@ test("with a server of before, a branch in the way of another is never removed",
   commitAs(worktree, "agent: on release");
   git(worktree, "switch", "-q", "--detach");
   git(project, "branch", "-m", "release", "release/2");
-  hooks.old = true;
+  await asReleased(copy, hooks);
   assert.match(
     (await push([], "release/2")).problem ?? "",
     /vps did not take release\/2/,

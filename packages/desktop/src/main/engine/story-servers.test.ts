@@ -281,17 +281,17 @@ test("signed out, or with another API, an app with no window sends none of its p
         throw new Error("asked");
       },
     };
-    const sync = () =>
+    const sync = (signal = new AbortController().signal) =>
       (
         servers as unknown as {
           serve(...input: unknown[]): Promise<unknown>;
         }
-      ).serve(
-        server,
-        "app.syncProject",
-        { projectId: "p1" },
-        new AbortController().signal,
-      );
+      ).serve(server, "app.syncProject", { projectId: "p1" }, signal);
+    // One its server gave up on is not made.
+    await assert.rejects(sync(AbortSignal.abort(new Error("gave up"))), {
+      message: "gave up",
+    });
+    assert.deepEqual(asked, []);
     servers.windowClosed(1);
     syncs = [];
     await assert.rejects(sync(), /asked/, what);

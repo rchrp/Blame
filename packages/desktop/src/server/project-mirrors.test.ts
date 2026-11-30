@@ -356,22 +356,54 @@ test("a copy whose branches Git keeps in tables is not taken for a damaged one",
 });
 
 test("the steps on a copy are done one at a time, and one that fails stops no other", async (t) => {
-  const { mirrors, prepare, made } = await fixture(t);
+  const { mirrors, prepare, made, directory } = await fixture(t);
   await made();
-  // Git locks its settings for each one: together, most of them failed.
-  const steps = Array.from({ length: 8 }, (_each, at) =>
-    at % 3 === 2
-      ? mirrors.checkout({ projectId: "p", branch: at === 5 ? "none" : "main" })
-      : mirrors.prepare({
-          projectId: "p",
-          identity: { name: `Me ${at}`, email: "me@example.com" },
-        }),
+  // Git locks its settings for each one. Together, some fail, by chance:
+  // here, a Git that says when it starts and ends, and takes a moment.
+  const real = execFileSync("sh", ["-c", "command -v git"], {
+    encoding: "utf8",
+  }).trim();
+  const bin = join(directory, "bin");
+  const said = join(directory, "said");
+  await mkdir(bin);
+  await writeFile(
+    join(bin, "git"),
+    `#!/bin/sh
+echo start >>'${said}'
+sleep 0.01
+'${real}' "$@"
+status=$?
+echo end >>'${said}'
+exit $status
+`,
+    { mode: 0o755 },
   );
-  const ended = await Promise.allSettled(steps);
-  assert.deepEqual(
-    ended.flatMap(({ status }, at) => (status === "rejected" ? [at] : [])),
-    [5],
-  );
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  try {
+    const steps = Array.from({ length: 6 }, (_each, at) =>
+      at % 3 === 2
+        ? mirrors.checkout({
+            projectId: "p",
+            branch: at === 5 ? "none" : "main",
+          })
+        : mirrors.prepare({
+            projectId: "p",
+            identity: { name: `Me ${at}`, email: "me@example.com" },
+          }),
+    );
+    const ended = await Promise.allSettled(steps);
+    assert.deepEqual(
+      ended.flatMap(({ status }, at) => (status === "rejected" ? [at] : [])),
+      [5],
+    );
+  } finally {
+    process.env.PATH = path;
+  }
+  const lines = (await readFile(said, "utf8")).trim().split("\n");
+  assert.ok(lines.length > 40, `this Git ran (${lines.length})`);
+  for (const [at, line] of lines.entries())
+    assert.equal(line, at % 2 ? "end" : "start", `two at once at ${at}`);
   assert.equal((await prepare()).branch, "main");
 });
 
