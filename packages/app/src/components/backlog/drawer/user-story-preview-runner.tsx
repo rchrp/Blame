@@ -9,11 +9,14 @@ import type {
 } from "@/components/backlog/drawer/use-user-story-preview-runner"
 
 export function UserStoryPreviewRunnerControls({
+  disabled,
   onConfigurationChange,
   onMenuOpenChange,
   runner,
   views,
 }: {
+  /** Its machine is away, or its setup is on its way: they keep their place. */
+  disabled?: boolean
   onConfigurationChange?: (configurationId: string, previewUrl?: string) => void
   onMenuOpenChange?: (open: boolean) => void
   runner: UserStoryPreviewRunner
@@ -25,6 +28,7 @@ export function UserStoryPreviewRunnerControls({
     <div className="pointer-events-auto shrink-0">
       <ProjectRunnerControls
         configurations={runner.runtime.configurations}
+        disabled={disabled}
         pending={runner.pendingOperation}
         selectedId={runner.selectedId}
         statusFor={(id) => previewConfigurationStatus(runner, id)}

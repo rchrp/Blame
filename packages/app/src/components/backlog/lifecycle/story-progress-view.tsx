@@ -78,8 +78,14 @@ export function StoryProgressPanel({
           {progress.error}
         </p>
       ) : null}
-      <div className="flex min-h-7 items-center justify-between gap-3">
-        {/* Said once when it changes: the time beside it is left out. */}
+      {/* Said once when it changes: the time beside a step is left out. */}
+      <div
+        className={cn(
+          "flex min-h-7 items-center justify-between gap-3",
+          // Its steps show the current one.
+          progress.steps && "sr-only"
+        )}
+      >
         <p
           className={cn(
             "flex min-w-0 items-center gap-2 text-sm font-medium",
@@ -90,9 +96,6 @@ export function StoryProgressPanel({
           <ProgressIcon progress={progress} className="size-4" />
           <span className="min-w-0 break-words">{progress.text}</span>
         </p>
-        {progress.since !== undefined ? (
-          <StepTime since={progress.since} />
-        ) : null}
         {progress.retry && engine ? (
           <Button
             size="sm"
@@ -111,7 +114,9 @@ export function StoryProgressPanel({
           </Button>
         ) : null}
       </div>
-      {progress.steps ? <StepList steps={progress.steps} /> : null}
+      {progress.steps ? (
+        <StepList since={progress.since} steps={progress.steps} />
+      ) : null}
     </section>
   )
 }
@@ -135,16 +140,23 @@ function StepBar({ steps }: { steps: readonly StoryProgressStep[] }) {
   )
 }
 
-function StepList({ steps }: { steps: readonly StoryProgressStep[] }) {
+function StepList({
+  since,
+  steps,
+}: {
+  /** When the current step began, when it is known. */
+  since?: number
+  steps: readonly StoryProgressStep[]
+}) {
   return (
-    <ol className="grid gap-1.5 border-t pt-3 text-sm">
+    <ol className="grid gap-2 text-sm">
       {steps.map((step) => (
         <li
           key={step.id}
           aria-current={step.state === "current" ? "step" : undefined}
           className={cn(
             "flex items-center gap-2",
-            step.state !== "current" && "text-muted-foreground"
+            step.state === "current" ? "font-medium" : "text-muted-foreground"
           )}
         >
           {step.state === "done" ? (
@@ -160,7 +172,10 @@ function StepList({ steps }: { steps: readonly StoryProgressStep[] }) {
               className="size-3.5 shrink-0 opacity-60"
             />
           )}
-          <span className="min-w-0 truncate">{step.label}</span>
+          <span className="min-w-0 flex-1 truncate">{step.label}</span>
+          {step.state === "current" && since !== undefined ? (
+            <StepTime since={since} />
+          ) : null}
         </li>
       ))}
     </ol>

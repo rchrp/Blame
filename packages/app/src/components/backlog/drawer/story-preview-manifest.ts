@@ -25,7 +25,10 @@ export async function readStoryManifest(
     path: manifestPath,
     root: input.worktree,
   })
-  const manifest = JSON.parse(text) as PreviewManifest
+  const manifest = JSON.parse(text) as PreviewManifest | null
+  // Written by an agent: one that names no service is not a manifest.
+  if (!manifest || !Array.isArray(manifest.services))
+    throw new Error("The story's preview manifest is not valid.")
   lastManifests.set(input.worktree, manifest)
   return manifest
 }

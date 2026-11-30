@@ -149,6 +149,11 @@ test("reads the code of a refused request, even when it is cut short", () => {
     const shown = report(message, { place: "cloud" })
     assert.equal(shown.kind, "provider")
     assert.match(shown.detail, /^The sandbox quota is reached/)
+    // Told again from what was kept of it, it is the same failure.
+    assert.deepEqual(
+      report(shown.detail, { code: shown.code, place: "cloud" }),
+      shown
+    )
   }
 })
 

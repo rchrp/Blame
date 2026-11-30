@@ -37,7 +37,11 @@ import {
   pendingCreationOperation,
   previewBeingDeleted,
 } from "@/components/backlog/drawer/preview-story-flags"
-import { previewStartManifest } from "@/components/backlog/drawer/preview-start-manifest"
+import { previewStartSetup } from "@/components/backlog/drawer/preview-start-setup"
+import {
+  lastStoryManifest,
+  readStoryManifest,
+} from "@/components/backlog/drawer/story-preview-manifest"
 import { previewFailureReport } from "@/components/backlog/lifecycle/preview-failure"
 import type { PreviewSetup } from "@/components/backlog/lifecycle/preview-setup"
 import { useCloudAuth } from "@/context/cloud-auth"
@@ -83,7 +87,10 @@ export function useCloudPreviewRuntime(input: {
   const [reach, setReach] = React.useState<"unknown" | "known" | "lost">(
     "unknown"
   )
-  const [error, setError] = React.useState<string>()
+  const [error, setError] = React.useState<{
+    message: string
+    code?: string
+  }>()
   const [pendingOperation, setPendingOperation] =
     React.useState<ProjectRunnerPendingOperation>()
   const stoppingSessionIdRef = React.useRef<string | undefined>(undefined)
@@ -126,7 +133,7 @@ export function useCloudPreviewRuntime(input: {
         ({ session: found }) => {
           setReach("known")
           setError((current) =>
-            current && connectionError(current) ? undefined : current
+            current && connectionError(current.message) ? undefined : current
           )
           if (found) return found
           if (!activeCloudPreviewControl(userStoryId))
@@ -268,6 +275,14 @@ export function useCloudPreviewRuntime(input: {
       setError(undefined)
       let active = session
       let servicesRequested = false
+      const worktree = input.worktree
+      // In the background, or asked by a person of a sandbox that is awake:
+      // its link may then be opened for its files.
+      const startSetup = (background: boolean) =>
+        previewStartSetup(
+          storySetupFiles(input.platform.workspace, worktree, background),
+          { accountManifest: input.accountManifest, configuration }
+        )
       try {
         let importedCurrentWorkspace = false
         const cancelAutoStartIfRequested = async () => {
@@ -293,11 +308,7 @@ export function useCloudPreviewRuntime(input: {
             "The story's cloud sandbox is gone. Send its agent a message to make a new one."
           )
         if (!active) {
-          const previewManifest = await previewStartManifest(
-            input.platform.workspace,
-            input.worktree,
-            input.accountManifest
-          )
+          const { manifest: previewManifest } = await startSetup(true)
           const operationId = await pendingCreationOperation(
             input.userStoryId,
             profile,
@@ -392,20 +403,18 @@ export function useCloudPreviewRuntime(input: {
             ).session
           }
           // Awake, its own files can be read: they come first.
-          const manifest = await previewStartManifest(
-            input.platform.workspace,
-            input.worktree,
-            input.accountManifest,
-            { background: input.autoStart }
-          )
+          const own = await startSetup(input.autoStart)
           servicesRequested = true
           active = await client.command({
             sessionId: active.id,
             command: {
               type: "start-services",
               configurationId,
-              serviceIds: configuration.services,
-              primaryRoute: primaryPreviewRoute(manifest, configuration),
+              serviceIds: own.configuration.services,
+              primaryRoute: primaryPreviewRoute(
+                own.manifest,
+                own.configuration
+              ),
             },
             operationId: crypto.randomUUID(),
           })
@@ -435,7 +444,7 @@ export function useCloudPreviewRuntime(input: {
           { message: readableError(error) },
           { place: "cloud" }
         )
-        setError(report.detail)
+        setError({ code: report.code, message: report.detail })
         toast.error(report.title, {
           description: report.detail,
           position: "bottom-right",
@@ -478,6 +487,26 @@ export function useCloudPreviewRuntime(input: {
       ? managedPreviewRuntimeState(session, input.localRuntime)
       : idleManagedPreviewRuntime(input.localRuntime),
     session,
+  }
+}
+
+function storySetupFiles(
+  workspace: Platform["workspace"],
+  worktree: string,
+  background: boolean
+) {
+  return {
+    last: lastStoryManifest(worktree),
+    manifest: () =>
+      workspace
+        ? readStoryManifest(workspace, { background, worktree })
+        : Promise.reject(new Error("The story's files are out of reach.")),
+    runtime: () =>
+      workspace?.projectPreviewRuntimeState?.({
+        background,
+        workspaceMode: "cloud-mirror",
+        worktree,
+      }) ?? Promise.resolve(undefined),
   }
 }
 

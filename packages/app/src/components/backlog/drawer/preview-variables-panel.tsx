@@ -37,6 +37,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
+import type { PreviewState } from "@/components/backlog/lifecycle/preview-state"
 import { usePlatform } from "@/context/platform"
 import { cn } from "@/lib/utils"
 
@@ -85,17 +86,23 @@ type Editing = { serviceId: string; key: string; isNew?: boolean }
 export function PreviewVariablesPanel({
   worktree,
   active,
+  blocked,
   onApply,
 }: {
   worktree?: string | null
   active: boolean
+  /**
+   * Why its machine is not asked (asleep, away): a read would wake it, or
+   * fail. What was read before stays.
+   */
+  blocked?: Pick<PreviewState, "description" | "title">
   /** Starts the preview again; Compose recreates only changed services. */
   onApply?: () => Promise<unknown> | void
 }) {
   const client = usePlatform().previewEnvironment
   const { view, error, refresh, available } = usePreviewEnvironment(
     worktree ?? undefined,
-    active
+    active && !blocked
   )
   const [editing, setEditing] = React.useState<Editing>()
   const [applying, setApplying] = React.useState(false)
@@ -143,11 +150,25 @@ export function PreviewVariablesPanel({
         </p>
       </PanelFrame>
     )
+  if (!view && blocked)
+    return (
+      <PanelFrame>
+        <div className="space-y-1" role="status">
+          <p className="text-sm font-medium">{blocked.title}</p>
+          <p className="text-sm text-muted-foreground">{blocked.description}</p>
+        </div>
+      </PanelFrame>
+    )
   if (!view)
     return (
       <PanelFrame>
-        <p className="text-sm text-muted-foreground">
-          {error ?? "Reading the preview's variables…"}
+        <p
+          className="text-sm text-muted-foreground"
+          role={error ? "alert" : "status"}
+        >
+          {error
+            ? `The variables couldn't be read: ${error}`
+            : "Reading the preview's variables…"}
         </p>
       </PanelFrame>
     )
@@ -175,6 +196,13 @@ export function PreviewVariablesPanel({
         ) : null}
       </section>
 
+      {blocked ? (
+        <Notice tone="info">
+          <span className="min-w-0 flex-1" role="status">
+            {blocked.title}. These were its variables when they were last read.
+          </span>
+        </Notice>
+      ) : null}
       {changed.length ? (
         <Notice tone="info">
           <span className="min-w-0 flex-1">

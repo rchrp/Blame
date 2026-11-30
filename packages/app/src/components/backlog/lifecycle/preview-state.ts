@@ -38,6 +38,8 @@ export type PreviewState = {
   description?: string
   /** What failed, for "failed" and "unreadable". */
   failure?: string
+  /** Its code, when what failed has one. */
+  failureCode?: string
   /** Its page stays, as last known, while its machine is away. */
   away?: string
   /** Its run controls can start it. */
@@ -58,8 +60,10 @@ export type PreviewStateInput = {
   wanted?: boolean
   /** Asked from here, and not answered yet. */
   pending?: "restart" | "start" | "stop"
+  /** The code of the lifecycle's failure, for a managed preview. */
+  lifecycleCode?: string
   /** What the last thing asked from here failed on. */
-  error?: string
+  error?: { message: string; code?: string }
   /** Its page, once its app has an address. */
   page?: { answers: boolean }
   /** The person stopped it: nothing starts it by itself. */
@@ -86,11 +90,12 @@ export function previewState(input: PreviewStateInput): PreviewState {
     return leaving(lifecycle) ? stopping() : starting()
   if (lifecycle?.status === "error")
     return failed(
-      lifecycle.failure?.message ?? "The preview stopped unexpectedly."
+      lifecycle.failure?.message ?? "The preview stopped unexpectedly.",
+      input.lifecycleCode
     )
   if (page)
     return page.answers ? ready() : state("opening", "Opening the preview")
-  if (input.error) return failed(input.error)
+  if (input.error) return failed(input.error.message, input.error.code)
   if (!input.workspace)
     return state("preparing", "Preparing the story's workspace", {
       description: "The preview can start once it is ready.",
@@ -201,9 +206,10 @@ function ready() {
   return state("ready", "The preview is ready")
 }
 
-function failed(failure: string) {
+function failed(failure: string, failureCode?: string) {
   return state("failed", "The preview could not start", {
     failure,
+    ...(failureCode ? { failureCode } : {}),
     startable: true,
   })
 }

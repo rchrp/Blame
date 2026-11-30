@@ -28,9 +28,13 @@ const hotReloadStacks = new Set([
   "webpack",
 ])
 
-export function previewHotReloads(stack: readonly string[] | undefined) {
-  if (!stack?.length) return undefined
-  return stack.some((entry) => hotReloadStacks.has(stackName(entry)))
+export function previewHotReloads(stack: unknown) {
+  // As a manifest has it, which an agent may have written.
+  const names = Array.isArray(stack)
+    ? stack.filter((entry): entry is string => typeof entry === "string")
+    : []
+  if (!names.length) return undefined
+  return names.some((entry) => hotReloadStacks.has(stackName(entry)))
 }
 
 function stackName(entry: string) {

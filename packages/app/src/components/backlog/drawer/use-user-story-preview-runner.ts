@@ -109,7 +109,7 @@ export function useUserStoryPreviewRunner(
     worktree,
   })
   const { initialization, account } = useAccountSetup()
-  const patient = useFirstMoment(`${worktree ?? ""}:${enabled}`)
+  const patient = useOwnSetupPatience(enabled, worktree)
   const ownConfigurations = own.runtime?.configurations
   const setup = React.useMemo(
     () =>
@@ -255,14 +255,18 @@ function useAccountSetup() {
   return { account, initialization }
 }
 
-/** True for a moment after `key` changes. */
-function useFirstMoment(key: string) {
-  const [over, setOver] = React.useState<string>()
+/** Until the story's own setup had a moment to answer, once, while it shows. */
+function useOwnSetupPatience(
+  enabled: boolean,
+  worktree: string | null | undefined
+) {
+  const [over, setOver] = React.useState<string | null>()
   React.useEffect(() => {
-    const timer = window.setTimeout(() => setOver(key), ownSetupPatienceMs)
+    if (!enabled || !worktree) return
+    const timer = window.setTimeout(() => setOver(worktree), ownSetupPatienceMs)
     return () => window.clearTimeout(timer)
-  }, [key])
-  return over !== key
+  }, [enabled, worktree])
+  return !worktree || over !== worktree
 }
 
 function idlePreviewRuntime(
@@ -467,7 +471,7 @@ function useLocalPreviewControl({
   )
   return {
     control,
-    error: failure?.worktree === worktree ? failure?.message : undefined,
+    error: failure?.worktree === worktree ? failure : undefined,
     pendingOperation,
   }
 }

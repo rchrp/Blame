@@ -41,8 +41,9 @@ export type PreviewFailureReport = {
   title: string
   /** What happened and what to do next, when Blame knows. */
   explanation?: string
-  /** What was reported. */
+  /** What was reported, and its code when it has one. */
   detail: string
+  code?: string
   repairable: boolean
 }
 
@@ -51,13 +52,12 @@ export function previewFailureReport(
   at: { place: StoryPlace; server?: Pick<StoryServer, "name"> }
 ): PreviewFailureReport {
   const details = previewFailureDetails(failure.message)
-  const kind = previewFailureKind({
-    code: failure.code ?? details.code,
-    message: details.message,
-  })
+  const code = failure.code ?? details.code
+  const kind = previewFailureKind({ code, message: details.message })
   return {
     kind,
     ...failureText(kind, at),
+    ...(code ? { code } : {}),
     detail: details.message,
     repairable: kind === "setup" || kind === "app",
   }

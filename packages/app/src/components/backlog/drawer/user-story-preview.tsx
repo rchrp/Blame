@@ -23,6 +23,7 @@ import * as React from "react"
 import { toast } from "sonner"
 
 import {
+  RunnerControlsLoading,
   RunnerViewGroup,
   type RunnerView,
 } from "@/components/backlog/board/project-runner-controls"
@@ -109,7 +110,6 @@ import {
 } from "@/lib/story-preview-auto-start-decision"
 import { reportError } from "@/lib/report-error"
 import { useLatestCallback } from "@/lib/use-latest-callback"
-import { useSteadyLoading } from "@/lib/use-steady-loading"
 import { cn } from "@/lib/utils"
 import { openSettings } from "@/pages/settings/settings-section"
 import {
@@ -473,7 +473,7 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
   })
   useReloadAfterChanges({
     enabled:
-      previewHotReloads(surfaceManifest?.project.detectedStack) === false,
+      previewHotReloads(surfaceManifest?.project?.detectedStack) === false,
     syncSequence: syncStatus?.sequence,
     agentRunning: userStory?.agentStatus === "Running",
     setReloadKey,
@@ -562,6 +562,7 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
           checking: environmentChecking,
           error: previewRunner.error,
           lifecycle: runtimeLifecycle,
+          lifecycleCode: previewRunner.failureCode,
           link: previewRunner.link,
           page: source ? { answers: true } : undefined,
           pending: previewRunner.pendingOperation?.action,
@@ -577,14 +578,7 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
   const failure =
     state.stage === "failed" && state.failure
       ? previewFailureReport(
-          {
-            message: state.failure,
-            // A managed preview's code goes with its own failure.
-            code:
-              runtimeLifecycle?.status === "error"
-                ? previewRunner.failureCode
-                : undefined,
-          },
+          { code: state.failureCode, message: state.failure },
           { place: storyPlace, server }
         )
       : undefined
@@ -1166,6 +1160,12 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
             <PreviewVariablesPanel
               worktree={setupLogWorktree}
               active={visible && activeTab === "variables"}
+              blocked={
+                state.stage === "away" ||
+                (managedPreview && state.stage === "asleep")
+                  ? state
+                  : undefined
+              }
               onApply={
                 !managedPreview && previewRunner.selectedId
                   ? () =>
@@ -1280,36 +1280,20 @@ function PreviewRunnerActions({
       ) : null}
       {projectRun ? (
         projectRun.controls?.({ onMenuOpenChange, views })
-      ) : runner?.runtime &&
-        state.stage !== "away" &&
-        state.stage !== "preparing" ? (
+      ) : runner?.runtime ? (
         <UserStoryPreviewRunnerControls
+          disabled={state.stage === "away" || state.stage === "preparing"}
           runner={runner}
           views={views}
           onConfigurationChange={onConfigurationChange}
           onMenuOpenChange={onMenuOpenChange}
         />
+      ) : state.stage === "loading" ? (
+        <RunnerControlsLoading views={views} />
       ) : (
-        <>
-          {state.stage === "loading" ? <RunnerControlsLoading /> : null}
-          <RunnerViewGroup views={views} />
-        </>
+        <RunnerViewGroup views={views} />
       )}
     </>
-  )
-}
-
-// The controls' place while they load: what is beside them does not move.
-function RunnerControlsLoading() {
-  const shown = useSteadyLoading(true)
-  return (
-    <span
-      aria-hidden="true"
-      className={cn(
-        "block h-9 w-32 rounded-full border shadow-sm transition-opacity duration-200",
-        shown ? "bg-popover opacity-100" : "opacity-0"
-      )}
-    />
   )
 }
 

@@ -225,7 +225,8 @@ export const UserStoryContent = React.memo(function UserStoryContent({
             ) : undefined
           }
           placeholder="Describe the user story, expected behavior, and acceptance criteria."
-          minHeight="min-h-80"
+          // Room to write; once sent, what becomes of it shows right under.
+          minHeight={editable ? "min-h-80" : "min-h-40"}
           maxHeight="max-h-180"
         />
         {(onStartsAfterChange || summary.trim()) && (

@@ -73,7 +73,7 @@ test("every place goes through the same stages", () => {
         stage(place, { lifecycle: lifecycle("stopping", "pending") }),
         stage(place, { lifecycle: lifecycle("suspended", "idle") }),
         stage(place, { lifecycle: lifecycle("failed", "error", "Boom") }),
-        stage(place, { error: "Refused" }),
+        stage(place, { error: { message: "Refused" } }),
       ],
       [
         "loading",
@@ -134,7 +134,10 @@ test("what was just asked for comes before what was last known", () => {
         "starting"
       )
       assert.equal(stage(place, { link: "asleep", pending }), "starting")
-      assert.equal(stage(place, { error: "Refused", pending }), "starting")
+      assert.equal(
+        stage(place, { error: { message: "Refused" }, pending }),
+        "starting"
+      )
     }
     assert.equal(
       stage(place, { page: { answers: true }, pending: "stop" }),
@@ -155,14 +158,40 @@ test("a failure is never a wait, nor something that is not there", () => {
     })
     assert.equal(failed.failure, "The preview stopped unexpectedly.")
     assert.equal(
-      stage(place, { error: "Old", page: { answers: true } }),
+      stage(place, { error: { message: "Old" }, page: { answers: true } }),
       "ready",
       "it runs: an older error is over"
     )
     assert.equal(
-      stage(place, { error: "x", setup: { status: "loading" } }),
+      stage(place, {
+        error: { message: "x" },
+        setup: { status: "loading" },
+      }),
       "failed",
       "what the person asked for and failed shows first"
+    )
+  }
+})
+
+test("a failure keeps the code of what failed, and no other", () => {
+  const refused = { code: "PROVIDER_UNAVAILABLE", message: "No sandbox." }
+  for (const place of places) {
+    assert.equal(
+      shown(place, { error: refused }).failureCode,
+      "PROVIDER_UNAVAILABLE"
+    )
+    const failed = shown(place, {
+      error: refused,
+      lifecycle: lifecycle("failed", "error", "Boom"),
+      lifecycleCode: "HEALTHCHECK_FAILED",
+    })
+    assert.deepEqual(
+      [failed.failure, failed.failureCode],
+      ["Boom", "HEALTHCHECK_FAILED"]
+    )
+    assert.equal(
+      shown(place, { lifecycle: lifecycle("failed", "error") }).failureCode,
+      undefined
     )
   }
 })

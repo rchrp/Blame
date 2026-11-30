@@ -26,6 +26,7 @@ import {
 } from "@/components/ui/input-group"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
+import { readableError } from "@/lib/readable-error"
 
 const maxDepth = 128
 
@@ -152,8 +153,7 @@ export function DevelopmentFileTree({
           [path]: {
             loading: false,
             nodes: [],
-            error:
-              error instanceof Error ? error.message : "Unable to list files",
+            error: readableError(error),
           },
         }))
       }
@@ -175,8 +175,7 @@ export function DevelopmentFileTree({
           [path]: {
             loading: false,
             nodes: current[path]?.nodes ?? [],
-            error:
-              error instanceof Error ? error.message : "Unable to list files",
+            error: readableError(error),
           },
         }))
       }
