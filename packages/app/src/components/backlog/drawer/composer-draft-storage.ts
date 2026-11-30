@@ -13,6 +13,12 @@ export type ComposerDraft = {
   markdown: string
 }
 
+export const emptyComposerDraft: ComposerDraft = {
+  codeSelectionAttachments: [],
+  fileAttachments: [],
+  markdown: "",
+}
+
 export function composerDraftStorageKey(
   projectId: string,
   kind: "backlog" | "chat" | "epic",
@@ -68,11 +74,7 @@ export function appendComposerDraftText(
   key: string,
   text: string
 ) {
-  const draft = readComposerDraft(storage, key) ?? {
-    codeSelectionAttachments: [],
-    fileAttachments: [],
-    markdown: "",
-  }
+  const draft = readComposerDraft(storage, key) ?? emptyComposerDraft
   const separator = !draft.markdown || /\s$/.test(draft.markdown) ? "" : " "
   writeComposerDraft(storage, key, {
     ...draft,
@@ -86,11 +88,7 @@ export function appendComposerDraftCodeSelections(
   key: string,
   attachments: UserStoryCodeSelectionAttachment[]
 ) {
-  const draft = readComposerDraft(storage, key) ?? {
-    codeSelectionAttachments: [],
-    fileAttachments: [],
-    markdown: "",
-  }
+  const draft = readComposerDraft(storage, key) ?? emptyComposerDraft
   writeComposerDraft(storage, key, {
     ...draft,
     codeSelectionAttachments: [
