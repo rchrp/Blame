@@ -20,6 +20,7 @@ import {
   dockerUserMapping,
   localContainerUser,
   parseUserMapping,
+  remappedDependencyUser,
   usernsRemapMessage,
 } from "./local-preview-container-user.ts";
 import { LocalPreviewError } from "./local-preview-files.ts";
@@ -56,6 +57,13 @@ test("project code is the worktree's owner with regular Docker and the container
     user: { uid: 0, gid: 0 },
     remapsUsers: true,
   });
+});
+
+test("dependencies keep their ids next to the containers' root, and share any other project user's", () => {
+  const root = { uid: 0, gid: 0 };
+  const mapped = { uid: 24, gid: 25 };
+  assert.deepEqual(remappedDependencyUser(owner, root), owner);
+  assert.deepEqual(remappedDependencyUser(owner, mapped), mapped);
 });
 
 test("asks nothing of the Blame Runtime of macOS and Windows", async () => {
@@ -240,6 +248,20 @@ test(
               },
             ],
           },
+          {
+            id: "search",
+            kind: "dependency",
+            container: { image: "elasticsearch:8.15.0" },
+            command: "elasticsearch -E discovery.type=single-node",
+            endpoints: [
+              {
+                id: "http",
+                protocol: "tcp",
+                port: 9200,
+                healthcheck: { type: "tcp", timeoutMs: 10_000 },
+              },
+            ],
+          },
         ],
         caches: [],
         risks: [],
@@ -260,6 +282,7 @@ test(
         services: Record<string, { user?: string }>;
       };
       assert.deepEqual(local.owner, user, "its volumes are its own too");
+      assert.equal(services.search!.user, `${uid}:${gid}`, "as before");
       for (const id of ["web", "setup-install"])
         assert.equal(services[id]!.user, `${user.uid}:${user.gid}`, id);
     }

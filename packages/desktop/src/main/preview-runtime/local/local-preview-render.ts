@@ -19,7 +19,10 @@ import {
   run,
   runtimeManagedPath,
 } from "../../workspace-runtime.ts";
-import { localContainerUser } from "./local-preview-container-user.ts";
+import {
+  localContainerUser,
+  remappedDependencyUser,
+} from "./local-preview-container-user.ts";
 import { dependencyInputs } from "./local-preview-dependency-files.ts";
 import { allocatePreviewHostPorts } from "./local-preview-ports.ts";
 import {
@@ -76,9 +79,9 @@ export async function renderLocalPreview(input: {
     kind: "local" as const,
     projectName: previewComposeProjectName(worktree),
     workspacePath: worktree,
-    projectUser: `${container.user.uid}:${container.user.gid}`,
+    projectUser: userIds(container.user),
     ...(container.remapsUsers
-      ? { dependencyUser: `${container.owner.uid}:${container.owner.gid}` }
+      ? { dependencyUser: userIds(container.dependencyUser) }
       : {}),
     hostPorts,
     dependencyKey,
@@ -243,12 +246,17 @@ type ComposeDocument = {
 // writes stay editable by Blame and the agents.
 async function containerUser(worktree: string, host: DockerHost | undefined) {
   const owner = await worktreeOwner(worktree);
+  const container = host
+    ? await localContainerUser(host, worktree, owner)
+    : { user: owner, remapsUsers: false };
   return {
-    owner,
-    ...(host
-      ? await localContainerUser(host, worktree, owner)
-      : { user: owner, remapsUsers: false }),
+    ...container,
+    dependencyUser: remappedDependencyUser(owner, container.user),
   };
+}
+
+function userIds({ uid, gid }: { uid: number; gid: number }) {
+  return `${uid}:${gid}`;
 }
 
 const owners = new Map<string, Promise<{ uid: number; gid: number }>>();

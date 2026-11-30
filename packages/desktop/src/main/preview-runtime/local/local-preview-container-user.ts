@@ -168,6 +168,19 @@ const probeScript = `printf 'owner %s ' "$(stat -c '%u %g' /w)"
 file="/w/.blame-write-check.$$"
 if (: >"$file") 2>/dev/null; then rm -f "$file"; echo writable; else echo readonly; fi`;
 
+/**
+ * Who the dependencies of a preview run as where Docker maps users, and who
+ * the story's own volumes go to. With the containers' root as the project
+ * user, who uses any volume, they keep the ids they always had. Any other
+ * project user shares both with them, as it could not use their volumes.
+ */
+export function remappedDependencyUser(
+  owner: ContainerUser,
+  user: ContainerUser,
+): ContainerUser {
+  return user.uid === 0 ? owner : user;
+}
+
 /** Says what is wrong with Docker: the project's setup is not at fault. */
 export const usernsRemapMessage =
   "The Docker that runs this preview uses userns-remap: its containers run as other users of its computer, which cannot write to the story's files. The project's setup is not the cause and needs no change. Use rootless Docker, or a Docker without userns-remap (the `userns-remap` setting of its daemon.json), then start the preview again.";
