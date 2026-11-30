@@ -15,7 +15,8 @@
 // answer gives a story another worktree than the one it recorded. Without a
 // record, one that still cannot be read when Git works is left alone too.
 
-import { posix } from "node:path";
+import { readFile, stat } from "node:fs/promises";
+import { join, posix, resolve } from "node:path";
 import { workspaceExecution, type WorkspaceMode } from "../workspace-mode.ts";
 import {
   run,
@@ -46,9 +47,8 @@ export type StoryPlace = {
 export type FoundWorktree =
   | { state: "ready" }
   /**
-   * Its folder is gone, its link to Git leads nowhere (the project was
-   * moved), or Git did not finish filling it and wrote no index. `data` is
-   * where Git keeps what it has of it.
+   * Its folder is gone, or Git did not finish filling it and wrote no
+   * index. `data` is where Git keeps what it has of it.
    */
   | { state: "broken"; data: string };
 
@@ -230,9 +230,10 @@ function ofAnotherStory({ lock }: RegisteredWorktree, own: string) {
 
 /**
  * What Git has of a registered worktree; none when its folder is not one it
- * can be in: it has no link to Git, or has been another project's since.
- * Two projects whose folders have the same name keep their worktrees in the
- * same one. It throws when it cannot tell.
+ * can be in: it has no link to Git that leads somewhere, or has been another
+ * project's since. Two projects whose folders have the same name keep their
+ * worktrees in the same one: once one of them is moved, nothing says whose
+ * a folder is. It throws when it cannot tell.
  */
 export async function findWorktree(input: {
   mode: WorkspaceMode;
@@ -243,9 +244,11 @@ export async function findWorktree(input: {
   const worktrees = await registeredWorktrees(repositoryRoot, mode);
   const link = await linkOf(worktree, mode);
   if (link === "no-link") return undefined;
-  if (link !== "linked") {
+  // Windows itself has no `sh`, which repairs it.
+  const repairable = !onWindowsItself(mode);
+  if (link === "no-folder") {
     const registered = worktrees.find(({ path }) => samePath(path, worktree));
-    return registered
+    return registered && repairable
       ? { state: "broken", data: await worktreeData(input, registered.path) }
       : undefined;
   }
@@ -261,31 +264,76 @@ export async function findWorktree(input: {
   // Git writes a new worktree's index last, and never an empty file. Stopped
   // before (Blame killed, the runtime VM lost), it leaves some of its files,
   // all deleted as Git sees it.
-  const index = await script('if test -s "$1/index"; then echo yes; fi', data, {
-    failure: `What Git keeps of ${worktree} could not be read.`,
-    mode,
-  });
-  return index ? { state: "ready" } : { state: "broken", data };
+  if (await hasIndex(data, worktree, mode)) return { state: "ready" };
+  return repairable ? { state: "broken", data } : undefined;
 }
 
-const linkScript = `if test ! -e "$1"; then echo no-folder
-elif test ! -e "$1/.git"; then echo no-link
+async function hasIndex(data: string, worktree: string, mode: WorkspaceMode) {
+  if (onWindowsItself(mode))
+    return Boolean((await statOf(join(data, "index")))?.size);
+  const printed = await script(
+    'if test -s "$1/index"; then echo yes; fi',
+    data,
+    { failure: `What Git keeps of ${worktree} could not be read.`, mode },
+  );
+  return Boolean(printed);
+}
+
+// `test -e` also says no where it may not look: then nothing is told.
+export const linkScript = `gone() {
+  test ! -e "$1" || return 1
+  up=$1
+  while test ! -e "$up"; do up=$(dirname "$up"); done
+  test -x "$up" || exit 1
+}
+if gone "$1"; then echo no-folder
+elif gone "$1/.git"; then echo no-link
 elif test -d "$1/.git"; then echo linked
 else
-  link=$(sed -n 's/^gitdir: //p' "$1/.git")
-  case $link in /*) ;; *) link=$1/$link ;; esac
-  if test -e "$link"; then echo linked; else echo lost-link; fi
+  # A power cut leaves it empty, or full of anything.
+  link=$(sed -n 's/^gitdir: //p' "$1/.git") || exit
+  case $link in "" | /*) ;; *) link=$1/$link ;; esac
+  if test -z "$link" || gone "$link"; then echo no-link; else echo linked; fi
 fi`;
 
-/** Whether a worktree's folder is there, and its link to Git leads somewhere. */
+const links = ["no-folder", "no-link", "linked"] as const;
+
+/** Whether a worktree's folder is there, with a link to Git that leads somewhere. */
 async function linkOf(worktree: string, mode: WorkspaceMode) {
-  const link = await script(linkScript, worktree, {
-    failure: `The folder ${worktree} could not be looked at.`,
-    mode,
+  if (onWindowsItself(mode)) return linkFromFiles(worktree);
+  const failure = `The folder ${worktree} could not be looked at.`;
+  const printed = await script(linkScript, worktree, { failure, mode });
+  const link = links.find((link) => link === printed);
+  if (!link) throw new Error(failure);
+  return link;
+}
+
+/** What `linkScript` prints, read from the files themselves. */
+export async function linkFromFiles(
+  worktree: string,
+): Promise<(typeof links)[number]> {
+  if (!(await statOf(worktree))) return "no-folder";
+  const file = join(worktree, ".git");
+  const found = await statOf(file);
+  if (!found) return "no-link";
+  if (found.isDirectory()) return "linked";
+  const link = /^gitdir: (.+)$/mu.exec(await readFile(file, "utf8"))?.[1];
+  return link && (await statOf(resolve(worktree, link.trim())))
+    ? "linked"
+    : "no-link";
+}
+
+/** A file's details; none when it is not there. It throws when it cannot tell. */
+async function statOf(path: string) {
+  return stat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return undefined;
+    throw error;
   });
-  if (!["no-folder", "no-link", "linked", "lost-link"].includes(link))
-    throw new Error(`The folder ${worktree} could not be looked at.`);
-  return link as "no-folder" | "no-link" | "linked" | "lost-link";
+}
+
+// Its runtime VM has the worktrees of every other mode.
+function onWindowsItself(mode: WorkspaceMode) {
+  return process.platform === "win32" && mode !== "local-container";
 }
 
 /**

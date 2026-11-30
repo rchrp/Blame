@@ -45,16 +45,14 @@ trap 'rm -f "$index" "$index.lock"
 for old in "$folder".blame-repair.* "$data"/blame-index.*; do
   pid=\${old##*.blame-repair.}
   pid=\${pid##*/blame-index.}
-  if ! kill -0 "\${pid%.lock}" 2>/dev/null; then rm -rf "$old"; fi
+  pid=\${pid%.lock}
+  case $pid in "" | *[!0-9]*) continue ;; esac
+  if ! kill -0 "$pid" 2>/dev/null; then rm -rf "$old"; fi
 done
 if test -e "$folder/.git"; then
   link=$(sed -n 's/^gitdir: //p' "$folder/.git")
   case $link in /*) ;; *) link=$folder/$link ;; esac
-  if test ! -e "$link"; then
-    printf 'gitdir: %s\\n' "$data" > "$folder/.git"
-    link=$data
-  fi
-  # Another project's since: nothing is added to it.
+  # Another project's since: nothing is added to it, nor its link changed.
   test "$(cd "$link" && pwd -P)" = "$(cd "$data" && pwd -P)"
   if test -s "$data/index"; then exit 0; fi
 else
@@ -68,10 +66,19 @@ if test ! -s "$data/index"; then
 fi
 # It leaves a file that is already there as it is, and says so as a failure.
 there checkout-index --all --quiet || true
+if test "$files" = "$folder"; then
+  # Git makes each file before it writes it: killed in between, it leaves an
+  # empty one, which holds nothing. One that Git does not have stays.
+  (
+    export GIT_DIR="$data" GIT_WORK_TREE="$folder"
+    cd "$folder"
+    find . -type f -size 0 -exec git checkout-index --force --quiet -- {} +
+  ) || true
+fi
 # A conflict's files are not written: their index says what they are.
 missing=$(there ls-files --deleted)
 conflicts=$(there ls-files --unmerged | cut -f 2-)
-missing=$(printf '%s\\n' "$missing" | grep -vxF -e "$conflicts" || true)
+missing=$(printf '%s\\n' "$missing" | grep -vxF -e "$conflicts" || test $? -eq 1)
 test -z "$missing"
 if test "$files" != "$folder"; then
   printf 'gitdir: %s\\n' "$data" > "$files/.git"
@@ -89,7 +96,7 @@ if test ! -s "$data/index"; then
   mv -n "$index" "$data/index"
 fi`;
 
-/** Gives a worktree back its folder, its link, its missing files or its index. */
+/** Gives a worktree back its folder, its missing files or its index. */
 export async function repairStoryWorktree(
   input: StoryWorktree,
   { data }: Extract<FoundWorktree, { state: "broken" }>,
@@ -133,8 +140,6 @@ export async function takeUnrecordedWorktree(
     );
     return stdout.trim();
   };
-  if (await git("rev-list", "--max-count=1", "HEAD", "--not", commit))
-    return false;
   const changes = await git(
     "--no-optional-locks",
     ...["-c", "core.quotePath=true"],
@@ -143,7 +148,8 @@ export async function takeUnrecordedWorktree(
   if (!changes.split(/\r?\n/).filter(Boolean).every(madeWithWorktree))
     return false;
   // Git refuses it rather than change a file that is not as in HEAD, or that
-  // it does not have, an ignored one included.
+  // it does not have, an ignored one included. With a commit of its own, it
+  // is not at that one in the end.
   const moved = await clearAnswer(
     () =>
       git(
