@@ -744,6 +744,9 @@ async function inElectron() {
     handle(channel, async (event, ...args) => {
       const scripted = await scriptedCall(channel, args);
       if (scripted) return scripted.value;
+      // The main process wakes no sandbox and reaches no server here: it is
+      // told that no story has one, or what is asked of a session would wait.
+      if (channel === "story-servers:place") args[0] = [];
       // A host told that the runtime is ready would look in its VM.
       if (channel === "engine:call" && args[0] === "storySync" && script.runtimeReady)
         args[1] = { ...args[1], preferences: { ...args[1].preferences, runtimePhase: "missing" } };
@@ -838,8 +841,6 @@ async function inElectron() {
 async function scriptedCall(channel, [input, second]) {
   if (channel === "story-servers:list" && script.servers)
     return { value: script.servers };
-  // The main process wakes no sandbox and reaches no server here.
-  if (channel === "story-servers:place") return { value: null };
   if (channel === "engine:call") {
     const answer = script.worktrees[`engine:${input}:${second?.storyId}`];
     return answer ? scriptedAnswer(answer) : undefined;
