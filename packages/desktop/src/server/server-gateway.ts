@@ -7,6 +7,7 @@
 import type { Duplex } from "node:stream";
 import { randomUUID } from "node:crypto";
 import {
+  projectNotOpen,
   ServerCallError,
   ServerPeer,
   serverProtocolVersion,
@@ -128,7 +129,7 @@ export class ServerGateway {
       } catch (error) {
         if (
           !(error instanceof ServerCallError) ||
-          error.code !== "unknown_method"
+          (error.code !== "unknown_method" && error.message !== projectNotOpen)
         )
           throw error;
       }

@@ -225,10 +225,11 @@ A story is a `development-story` session (`engine/purposes/development-story.ts`
 - **Start** (`stories/start.ts`): the details, the run mode (a project with
   no working preview environment runs Direct), the runtime and host checks
   (desktop services `checkHostDependencies`, `gitIdentity`; on the person's
-  server, `syncProject` between them has the app send the project and the
-  branch the story starts from, never one a story there works on: a sync
-  that fails is a failed start, and the copy is not used until one works;
-  with no app that has the project open, the copy serves as it is, and
+  server, `syncProject` between them has an app with the project send the
+  branch the story starts from, never over what an agent did there, and
+  says which it is: the story starts from that one. A sync that fails is a
+  failed start, and with no app to send it, no story starts from that
+  branch until a sync of it works. Otherwise the copy serves as it is, and
   with no copy the story waits for its project), the worktree
   (`createStoryWorktree`), the story in progress, then the session (a
   requeued story keeps its conversation), the turn's preparation in main

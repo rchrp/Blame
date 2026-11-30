@@ -55,12 +55,12 @@ import {
   sshTerminalCommand,
   approveHere,
   pullRequestHere,
-  pushProject,
   type ApproveInput,
   type GitHere,
   type GitServer,
   type PullRequestInput,
 } from "./story-server-git.ts";
+import { pushProject } from "./story-server-sync.ts";
 
 /** A story that names a server, as the windows know it from the API. */
 export type StoryPlacement = {
