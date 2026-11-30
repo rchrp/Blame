@@ -2,7 +2,7 @@ import * as React from "react"
 
 import type { UserStory } from "@/components/backlog/data/backlog-data"
 import { useStoryPreviewWaiting } from "@/components/backlog/data/preview-environment-waits"
-import { isPreviewAutoStartDisabled } from "@/components/backlog/drawer/use-user-story-preview-runner"
+import { isPreviewAutoStartDisabled } from "@/components/backlog/drawer/preview-story-flags"
 import { usePlatform } from "@/context/platform"
 
 // Starts a local container story preview in the background once the story

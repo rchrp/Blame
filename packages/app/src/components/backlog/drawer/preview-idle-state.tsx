@@ -1,4 +1,4 @@
-import { AppWindowIcon, LoaderCircleIcon } from "lucide-react"
+import { LoaderCircleIcon } from "lucide-react"
 import type * as React from "react"
 
 import { cn } from "@/lib/utils"
@@ -95,37 +95,19 @@ export function PreviewLaunchClouds({ filling }: { filling: boolean }) {
   )
 }
 
-export function PreviewNotStarted({
-  onOpenAutoStartSettings,
-}: {
-  // Set while automatic story previews are off: tells so, and where to turn
-  // them on.
-  onOpenAutoStartSettings?: () => void
-}) {
+/** While automatic story previews are off: says so, and where to turn them on. */
+export function PreviewAutoStartOff({ onOpen }: { onOpen: () => void }) {
   return (
-    <PreviewIdleMessage>
-      <AppWindowIcon className="size-8 text-muted-foreground" />
-      <div className="space-y-1">
-        <h3 className="font-heading text-lg font-semibold">
-          The preview is not started
-        </h3>
-        <p className="max-w-sm text-sm text-pretty text-muted-foreground">
-          Start the app with the run controls above: its page opens here.
-        </p>
-        {onOpenAutoStartSettings && (
-          <p className="max-w-sm text-sm text-pretty text-muted-foreground">
-            Previews no longer start on their own.{" "}
-            <button
-              type="button"
-              className="rounded-sm underline underline-offset-4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              onClick={onOpenAutoStartSettings}
-            >
-              Change this in Settings
-            </button>
-          </p>
-        )}
-      </div>
-    </PreviewIdleMessage>
+    <p className="max-w-sm text-sm text-pretty text-muted-foreground">
+      Previews no longer start on their own.{" "}
+      <button
+        type="button"
+        className="rounded-sm underline underline-offset-4 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        onClick={onOpen}
+      >
+        Change this in Settings
+      </button>
+    </p>
   )
 }
 
@@ -133,7 +115,10 @@ export function PreviewNotStarted({
 export function StartedAppWaiting({ source }: { source: string }) {
   return (
     <PreviewIdleMessage>
-      <LoaderCircleIcon className="size-8 animate-spin text-muted-foreground" />
+      <LoaderCircleIcon
+        aria-hidden="true"
+        className="size-8 animate-spin text-muted-foreground motion-reduce:animate-none"
+      />
       <div className="space-y-1">
         <h3 className="font-heading text-lg font-semibold">Starting the app</h3>
         <p className="text-sm text-muted-foreground">
@@ -141,29 +126,6 @@ export function StartedAppWaiting({ source }: { source: string }) {
         </p>
       </div>
     </PreviewIdleMessage>
-  )
-}
-
-// The story's preview waits for the project's preview environment to be
-// checked against the latest commits; its agent does not.
-export function PreviewEnvironmentCheck() {
-  return (
-    <div className="h-full min-h-0 p-6">
-      <div className="h-full min-h-96 rounded-lg bg-muted/20">
-        <PreviewIdleMessage>
-          <LoaderCircleIcon className="size-8 animate-spin text-muted-foreground" />
-          <div className="space-y-1">
-            <h3 className="font-heading text-lg font-semibold">
-              Checking the preview environment
-            </h3>
-            <p className="max-w-sm text-sm text-pretty text-muted-foreground">
-              The preview starts once the environment matches the commits made
-              since its last check. The agent is already working.
-            </p>
-          </div>
-        </PreviewIdleMessage>
-      </div>
-    </div>
   )
 }
 

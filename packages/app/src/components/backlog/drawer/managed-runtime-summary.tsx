@@ -1,39 +1,48 @@
 import * as React from "react"
-import type { UserStoryPreviewRunner } from "@/components/backlog/drawer/use-user-story-preview-runner"
 
+import {
+  noteSandboxClockShown,
+  sandboxClock,
+  subscribeSandboxClocks,
+} from "@/components/backlog/drawer/cloud-preview-session-store"
+import {
+  formatSandboxCost,
+  formatSandboxTime,
+  sandboxClockSeconds,
+} from "@/components/backlog/lifecycle/sandbox-clock"
+import { useNow } from "@/hooks/use-now"
+
+/** How long the story's sandbox has run, and what it cost. */
 export function ManagedRuntimeSummary({
-  runner,
+  asleep,
+  sessionId,
 }: {
-  runner: UserStoryPreviewRunner
+  asleep: boolean
+  sessionId: string
 }) {
-  const [now, setNow] = React.useState(() => Date.now())
+  const clock = React.useSyncExternalStore(
+    subscribeSandboxClocks,
+    () => sandboxClock(sessionId),
+    () => undefined
+  )
+  const now = useNow()
+  const seconds = clock ? sandboxClockSeconds(clock, now) : 0
   React.useEffect(() => {
-    if (!runner.usageActive) return
-    const interval = window.setInterval(() => setNow(Date.now()), 1000)
-    return () => window.clearInterval(interval)
-  }, [runner.usageActive])
-  if (runner.profile === "local-container") return null
-  const sampledSeconds = runner.usage?.activeSeconds ?? 0
-  const observedAt = runner.usage?.observedAt
-    ? Date.parse(runner.usage.observedAt)
-    : Number.NaN
-  const liveSeconds =
-    runner.usageActive && Number.isFinite(observedAt)
-      ? Math.max(0, Math.floor((now - observedAt) / 1000))
-      : 0
-  const seconds = sampledSeconds + liveSeconds
-  const duration =
-    seconds >= 60
-      ? `${Math.floor(seconds / 60)}m ${seconds % 60}s`
-      : `${seconds}s`
-  const cost = runner.usage?.estimatedCostUsd ?? 0
+    noteSandboxClockShown(sessionId, seconds)
+  }, [seconds, sessionId])
+  if (!clock) return null
+  const cost = formatSandboxCost(clock.costUsd)
   return (
     <div
-      className="pointer-events-auto shrink-0 rounded-full border bg-popover px-2.5 py-1.5 text-xs whitespace-nowrap text-muted-foreground shadow-sm"
-      title="Managed preview profile, provisioned time, and estimated infrastructure cost"
+      className="pointer-events-auto shrink-0 rounded-full border bg-popover px-2.5 py-1.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums shadow-sm"
+      // A timer is not read out each second.
+      role="timer"
+      title="How long the sandbox has run, and its estimated cost"
     >
-      <span className="preview-runtime-summary-label">Cloud Sandbox · </span>
-      {`${duration} · $${cost.toFixed(6)}`}
+      <span className="preview-runtime-summary-label">
+        {asleep ? "Sandbox asleep · " : "Cloud Sandbox · "}
+      </span>
+      {[formatSandboxTime(seconds), cost].filter(Boolean).join(" · ")}
     </div>
   )
 }

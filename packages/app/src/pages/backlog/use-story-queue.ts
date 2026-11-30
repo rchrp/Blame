@@ -21,7 +21,7 @@ import {
   prepareStartingStoryPreview,
 } from "./story-preview-preparation"
 import { publishStoryQueue } from "@/components/backlog/data/story-queue-store"
-import { stopManagedCloudPreview } from "@/components/backlog/drawer/use-user-story-preview-runner"
+import { stopManagedCloudPreview } from "@/components/backlog/drawer/use-cloud-preview-runtime"
 
 type HostDependenciesWait = StoryWaiting & {
   reason: Extract<StoryWaiting["reason"], { kind: "host-dependencies" }>

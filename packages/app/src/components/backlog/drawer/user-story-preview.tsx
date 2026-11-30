@@ -3,25 +3,19 @@ import { useProjectServices } from "./preview-service-logs"
 import { ProjectRunLogPanel, ServiceLogPanel } from "./preview-run-logs"
 import { previewAmbilightShadow } from "./preview-ambilight"
 import {
-  PreviewEnvironmentCheck,
+  PreviewAutoStartOff,
   PreviewIdleFrame,
   PreviewLaunchClouds,
-  PreviewNotStarted,
   PreviewStartArrow,
   StartedAppWaiting,
 } from "./preview-idle-state"
-import {
-  PreviewSurface,
-  previewSurfaceType,
-  usePreviewSurfaceManifest,
-} from "./preview-surface"
-import type { PreviewLifecycleState } from "@blame/agent-runtime"
+import { PreviewSurface, previewSurfaceType } from "./preview-surface"
+import { useStoryManifest } from "./story-preview-manifest"
 import {
   CopyIcon,
   ExternalLinkIcon,
   FocusIcon,
   LockIcon,
-  MonitorIcon,
   NetworkIcon,
   RefreshCwIcon,
 } from "lucide-react"
@@ -46,6 +40,19 @@ import { useStoryPreviewWaiting } from "@/components/backlog/data/preview-enviro
 import { managedPresentedPreviewUrl } from "@/components/backlog/drawer/managed-preview-url"
 import { ManagedRuntimeSummary } from "@/components/backlog/drawer/managed-runtime-summary"
 import { PreviewInitializationState } from "@/components/backlog/drawer/preview-initialization-state"
+import { previewFailureReport } from "@/components/backlog/lifecycle/preview-failure"
+import { previewServices } from "@/components/backlog/lifecycle/preview-setup"
+import {
+  previewState as storyPreviewState,
+  type PreviewStage,
+  type PreviewState as StoryPreviewState,
+} from "@/components/backlog/lifecycle/preview-state"
+import {
+  PreviewAwayNotice,
+  PreviewStateMessage,
+} from "@/components/backlog/lifecycle/preview-state-view"
+import { useStoryPlace } from "@/components/backlog/lifecycle/use-story-progress"
+import { notifyProjectInitializationUpdated } from "@/components/project-initialization/project-initialization-events"
 import {
   activePreviewProxy,
   type PreviewProxyInfo,
@@ -57,19 +64,20 @@ import {
   useLiveSyncStatus,
 } from "@/components/backlog/drawer/cloud-sync-status"
 import { usePreviewUpdateNotice } from "@/components/backlog/drawer/preview-update-notice"
-import {
-  usePreviewHotReloads,
-  useReloadAfterChanges,
-} from "@/components/backlog/drawer/preview-auto-reload"
+import { useReloadAfterChanges } from "@/components/backlog/drawer/preview-auto-reload"
+import { previewHotReloads } from "@/components/backlog/drawer/preview-hot-reload"
 import { PreviewFailurePanel } from "@/components/backlog/drawer/preview-failure-panel"
 import { LocalPreviewAutoStart } from "@/components/backlog/drawer/local-preview-auto-start"
 import { localPreviewAutoStartStories } from "@/components/backlog/drawer/local-preview-auto-start-stories"
 import { usePreviewSetupRepair } from "@/components/backlog/drawer/preview-setup-repair"
 import {
   usePreviewWarmupReady,
-  useSetupPreviewReady,
   useStartedAppAnswered,
 } from "@/components/backlog/drawer/preview-readiness"
+import {
+  clearPreviewStopped,
+  usePreviewStopped,
+} from "@/components/backlog/drawer/preview-story-flags"
 import {
   blameCloudPreviewOrigin,
   normalizePreviewPath,
@@ -78,7 +86,6 @@ import {
   previewPathUrl,
 } from "@/components/backlog/drawer/preview-url"
 import {
-  clearCloudPreviewAutoStartDisabled,
   useUserStoryPreviewRunner,
   type UserStoryPreviewRunner,
 } from "@/components/backlog/drawer/use-user-story-preview-runner"
@@ -100,7 +107,9 @@ import {
   autoStartTipVisible,
   storyPreviewStartsAutomatically,
 } from "@/lib/story-preview-auto-start-decision"
+import { reportError } from "@/lib/report-error"
 import { useLatestCallback } from "@/lib/use-latest-callback"
+import { useSteadyLoading } from "@/lib/use-steady-loading"
 import { cn } from "@/lib/utils"
 import { openSettings } from "@/pages/settings/settings-section"
 import {
@@ -116,7 +125,18 @@ import {
   type PreviewState,
 } from "./native-preview"
 
-const noServices: string[] = []
+// No page to show: what the preview is at instead, and what to do next.
+const messageStages = new Set<PreviewStage>([
+  "asleep",
+  "away",
+  "loading",
+  "not-set-up",
+  "not-started",
+  "preparing",
+  "stopped",
+  "stopping",
+  "unreadable",
+])
 
 type PreviewLoad = {
   key: string
@@ -198,6 +218,7 @@ type PreviewRunnerActionsProps = {
   onConfigurationChange?: (configurationId: string, previewUrl?: string) => void
   onMenuOpenChange: (open: boolean) => void
   runner?: UserStoryPreviewRunner
+  state: StoryPreviewState
   views: RunnerView[]
 }
 
@@ -293,7 +314,7 @@ export const UserStoryPreviewWarmup = React.memo(
           previous.has(story.id) &&
           !isActivePreviewStatus(previous.get(story.id))
         ) {
-          clearCloudPreviewAutoStartDisabled(story.id)
+          clearPreviewStopped(story.id)
         }
       })
       previousStatusesRef.current = next
@@ -339,6 +360,9 @@ function CloudPreviewAutoStart({ story }: { story: UserStory }) {
   useUserStoryPreviewRunner(story.worktree, true, story.id, {
     autoStart: true,
     autoStartConfigurationId: story.runConfigurationId,
+    place: "cloud",
+    runConfigurationId: story.runConfigurationId,
+    sandboxed: story.runMode === "vercel-compose",
     workspaceMode: story.workspaceMode,
   })
   return null
@@ -356,7 +380,6 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
   previewTitle,
   previewUrl: previewUrlInput,
   projectRun,
-  setupInitializing,
   userStory,
   view,
   visible = true,
@@ -376,7 +399,6 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
   previewTitle?: string
   previewUrl?: string
   projectRun?: ProjectRunPreview
-  setupInitializing?: boolean
   userStory?: UserStory
   // Set by a parent that shows the view elsewhere too (the header).
   view?: PreviewView
@@ -414,11 +436,18 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
   const configuredPreviewUrl = projectRunMode
     ? previewUrlInput
     : (userStory?.previewUrl ?? previewUrlInput)
+  const { place: storyPlace, server } = useStoryPlace(userStory)
   const previewRunner = useUserStoryPreviewRunner(
     setupLogWorktree,
     visible && !projectRunMode,
     projectRunMode ? undefined : userStory?.id,
-    { workspaceMode: userStory?.workspaceMode }
+    {
+      place: storyPlace,
+      runConfigurationId: userStory?.runConfigurationId,
+      sandboxed: userStory?.runMode === "vercel-compose",
+      server,
+      workspaceMode: userStory?.workspaceMode,
+    }
   )
   const previewWorktree =
     previewRunner.profile === "local-container" ? setupLogWorktree : undefined
@@ -433,24 +462,27 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
     changedFiles: syncStatus?.changedFiles,
     agentRunning: userStory?.agentStatus === "Running",
   })
+  const managedPreview =
+    !projectRunMode && previewRunner.profile !== "local-container"
+  const surfaceManifest = useStoryManifest({
+    account: projectRunMode ? undefined : previewRunner.manifest,
+    background: managedPreview,
+    provided: projectRun?.surface?.manifest,
+    refreshKey: `${runtimeLifecycle?.phase}:${previewRunner.setup.source}`,
+    worktree: setupLogWorktree ?? undefined,
+  })
   useReloadAfterChanges({
-    enabled: usePreviewHotReloads(setupLogWorktree) === false,
+    enabled:
+      previewHotReloads(surfaceManifest?.project.detectedStack) === false,
     syncSequence: syncStatus?.sequence,
     agentRunning: userStory?.agentStatus === "Running",
     setReloadKey,
   })
   useReloadAfterRecovery(runtimeLifecycle?.status, setReloadKey)
-  const runtimeStarting = Boolean(
-    !projectRunMode &&
-    runtimeLifecycle?.status === "pending" &&
-    !["stopping", "suspending", "destroying"].includes(runtimeLifecycle.phase)
-  )
-  const managedPreview =
-    !projectRunMode && previewRunner.profile !== "local-container"
-  const previewUrl = previewRunner.runtime
-    ? previewRunner.runtime.previewUrl
-    : managedPreview
-      ? undefined
+  // Until its machine says what runs, the page the story last had.
+  const previewUrl =
+    previewRunner.answered || managedPreview
+      ? previewRunner.runtime?.previewUrl
       : (recoveredPreviewUrl ?? configuredPreviewUrl)
   const baseSource = previewUrl ? previewSource(previewUrl) : undefined
   const nativePreviewSessionKey = nativePreviewKeyFor(
@@ -475,14 +507,6 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
       : baseSource
   const previewKey = source ? `${source}-${reloadKey}` : ""
   const nativePreviewKey = source ?? ""
-  const setupPreviewReady = useSetupPreviewReady(
-    source,
-    reloadKey,
-    Boolean(setupInitializing && source)
-  )
-  const setupPreviewWaiting = Boolean(
-    setupInitializing && source && !setupPreviewReady
-  )
   const startedAppAnswered = useStartedAppAnswered(
     source,
     projectRun?.runKey,
@@ -491,15 +515,13 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
   const projectRunWaiting = Boolean(
     projectRunMode && source && !startedAppAnswered
   )
-  const previewWaiting = setupPreviewWaiting || projectRunWaiting
-  const previewState =
+  const pageState =
     previewLoad.key === previewKey ? previewLoad.state : "loading"
   const previewLocation =
     previewLoad.key === previewKey ? previewLoad.location : undefined
   const locationBlocked =
     previewLoad.key === previewKey && previewLoad.locationBlocked
-  const hasSetupLog =
-    projectRunMode || Boolean(setupLogWorktree && !setupInitializing)
+  const hasSetupLog = projectRunMode || Boolean(setupLogWorktree)
   const [selectedLogServiceChoice, setSelectedLogService] = React.useState("")
   const [runnerMenuOpen, setRunnerMenuOpen] = React.useState(false)
   // The page first, even before its app runs.
@@ -509,16 +531,11 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
     setTabChoice(next)
     onViewChange?.(next)
   })
-  const runtimeStartingRef = React.useRef(false)
+  const startingRef = React.useRef(false)
   // Opened on its logs, the page does not take over until it reloads.
   const autoSelectedPreviewSourceRef = React.useRef<string | undefined>(
     view === "setup-log" ? source : undefined
   )
-  const previewFailure =
-    !projectRunMode && !runtimeStarting && runtimeLifecycle?.status === "error"
-      ? (runtimeLifecycle.failure?.message ??
-        "The preview stopped unexpectedly.")
-      : undefined
   const repairPreviewSetup = usePreviewSetupRepair(
     setupLogWorktree,
     userStory?.id
@@ -528,45 +545,62 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
     previewRunner.runtime?.configurations.find(
       ({ id }) => id === previewRunner.selectedId
     )
-  const surfaceManifest = usePreviewSurfaceManifest(
-    projectRun?.surface?.manifest,
-    setupLogWorktree ?? undefined,
-    runtimeLifecycle?.phase
-  )
   const browserSurface =
     previewSurfaceType(surfaceConfiguration, surfaceManifest) === "web"
-  // Asked to start, before the runtime says it is starting.
-  const startPending = Boolean(
-    !projectRunMode &&
-    previewRunner.pendingOperation &&
-    previewRunner.pendingOperation.action !== "stop"
+  const stoppedByPerson = usePreviewStopped(userStory?.id)
+  // Where the preview is, whatever runs it: the one thing its tab shows.
+  const state = storyPreviewState(
+    projectRunMode
+      ? {
+          link: "connected",
+          page: source ? { answers: !projectRunWaiting } : undefined,
+          place: "direct",
+          setup: { status: "ready" },
+          workspace: true,
+        }
+      : {
+          checking: environmentChecking,
+          error: previewRunner.error,
+          lifecycle: runtimeLifecycle,
+          link: previewRunner.link,
+          page: source ? { answers: true } : undefined,
+          pending: previewRunner.pendingOperation?.action,
+          place: storyPlace,
+          server,
+          setup: previewRunner.setup,
+          stopped: stoppedByPerson,
+          wanted: previewRunner.runtime?.desiredStatus === "running",
+          workspace: Boolean(setupLogWorktree),
+        }
   )
-  // Nothing runs that could show a page: the page says how to start one.
-  const previewNotStarted = Boolean(
-    !source &&
-    !setupInitializing &&
-    !runtimeStarting &&
-    !startPending &&
-    !previewFailure &&
-    (surfaceConfiguration?.previewService ||
-      surfaceConfiguration?.previewTarget ||
-      surfaceConfiguration?.previewUrl ||
-      isHostWindowConfiguration(surfaceConfiguration)) &&
-    (projectRunMode ||
-      (previewRunner.runtime &&
-        previewRunner.runtime.desiredStatus !== "running"))
+  const starting = state.stage === "starting"
+  const failure =
+    state.stage === "failed" && state.failure
+      ? previewFailureReport(
+          {
+            message: state.failure,
+            // A managed preview's code goes with its own failure.
+            code:
+              runtimeLifecycle?.status === "error"
+                ? previewRunner.failureCode
+                : undefined,
+          },
+          { place: storyPlace, server }
+        )
+      : undefined
+  const surfaced = Boolean(
+    surfaceConfiguration?.previewService ||
+    surfaceConfiguration?.previewTarget ||
+    isHostWindowConfiguration(surfaceConfiguration)
   )
-  const hasPreviewSurface =
-    Boolean(
-      source ||
-      surfaceConfiguration?.previewService ||
-      surfaceConfiguration?.previewTarget ||
-      isHostWindowConfiguration(surfaceConfiguration)
-    ) ||
-    previewNotStarted ||
-    startPending ||
-    runtimeStarting ||
-    Boolean(previewFailure)
+  // A configuration that only runs services has no page to say more about.
+  const configured = projectRunMode
+    ? surfaced || Boolean(surfaceConfiguration?.previewUrl)
+    : !surfaceConfiguration ||
+      surfaced ||
+      Boolean(surfaceConfiguration.previewUrl)
+  const message = configured && messageStages.has(state.stage)
+  const hasPreviewSurface = Boolean(source || configured || starting || failure)
   const hasVariables = Boolean(setupLogWorktree)
   const activeTab = activePreviewTab(
     tab,
@@ -574,17 +608,30 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
     hasSetupLog,
     hasVariables
   )
-  const localServices = useProjectServices(
+  const listedServices = useProjectServices(
     visible && activeTab === "setup-log" && !managedPreview
       ? setupLogWorktree
-      : undefined
+      : undefined,
+    server?.state
   )
-  const managedServices = previewRunner.runtime?.configurations.find(
-    ({ id }) => id === previewRunner.selectedId
-  )?.services
-  const services = managedPreview
-    ? (managedServices ?? noServices)
-    : localServices
+  const setup = previewRunner.setup
+  const services = React.useMemo(
+    () =>
+      previewServices({
+        listed: managedPreview
+          ? surfaceConfiguration?.services
+          : listedServices,
+        manifest: surfaceManifest,
+        setup,
+      }),
+    [
+      listedServices,
+      managedPreview,
+      setup,
+      surfaceConfiguration?.services,
+      surfaceManifest,
+    ]
+  )
   const [nativePreviewState, setNativePreviewState] =
     React.useState<NativePreviewState>()
   const [previewCapture, setPreviewCapture] =
@@ -595,6 +642,7 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
       : undefined
 
   const serviceItems = React.useMemo(() => {
+    if (!services) return undefined
     const statuses = previewServiceStatuses(
       previewRunner.runtime,
       services,
@@ -604,22 +652,24 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
       services.map((id) => ({ id, label: id, status: statuses?.[id] }))
     )
   }, [previewRunner.runtime, services, surfaceManifest])
-  const selectedLogService = services.includes(selectedLogServiceChoice)
+  const selectedLogService = services?.includes(selectedLogServiceChoice)
     ? selectedLogServiceChoice
     : defaultLogService(serviceItems, surfaceConfiguration?.previewService)
-  const hasNativePreview = Boolean(previewBrowser && source && !previewWaiting)
+  const hasNativePreview = Boolean(
+    previewBrowser && source && !projectRunWaiting
+  )
   const displayedPreviewState = hasNativePreview
     ? nativePreviewStatus(activeNativePreviewState)
-    : previewWaiting
+    : projectRunWaiting
       ? "loading"
-      : previewState
+      : pageState
   // A start seen from here: the clouds stay up until the page has loaded,
   // fill the frame and melt into a neutral, and the page appears out of it.
-  const launching = startPending || runtimeStarting || projectRunWaiting
+  const launching = starting || state.stage === "opening"
   const [launch, setLaunch] = React.useState<PreviewLaunch>()
   if (launching && launch !== "loading") setLaunch("loading")
   else if (!launching && launch === "loading") {
-    if (!source || previewFailure) setLaunch(undefined)
+    if (!source || failure || message) setLaunch(undefined)
     else if (displayedPreviewState !== "loading") setLaunch("filling")
   }
   React.useEffect(() => {
@@ -769,9 +819,11 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
 
   const openPreview = () => {
     if (previewRunner.previewSessionId && platform.previewRuntime) {
-      void platform.previewRuntime.openExternal({
-        sessionId: previewRunner.previewSessionId,
-      })
+      void platform.previewRuntime
+        .openExternal({ sessionId: previewRunner.previewSessionId })
+        .catch((error: unknown) =>
+          reportError("The preview couldn't be opened", error)
+        )
       return
     }
     const target = displayedPreviewLocation ?? source
@@ -796,9 +848,13 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
   )
   const capturePreview = React.useCallback(() => {
     if (!previewCapture) return
-    void previewCapture().then((file) => {
-      if (file) onCapture?.(file)
-    })
+    void previewCapture()
+      .then((file) => {
+        if (file) onCapture?.(file)
+      })
+      .catch((error: unknown) =>
+        reportError("The page couldn't be captured", error)
+      )
   }, [onCapture, previewCapture])
   const setPreviewCaptureHandler = React.useCallback(
     (capture?: PreviewCaptureHandler) => setPreviewCapture(() => capture),
@@ -806,11 +862,11 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
   )
 
   React.useEffect(() => {
-    if (!source || previewWaiting) return
+    if (!source || projectRunWaiting) return
     if (autoSelectedPreviewSourceRef.current === source) return
     autoSelectedPreviewSourceRef.current = source
     setTab("preview")
-  }, [previewWaiting, setTab, source])
+  }, [projectRunWaiting, setTab, source])
 
   // Started from this preview: the view showing stays, and the page takes
   // over once the app answers.
@@ -823,15 +879,13 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
   }, [startRequest])
 
   React.useEffect(() => {
-    const justStarted = runtimeStarting && !runtimeStartingRef.current
-    runtimeStartingRef.current = runtimeStarting
+    const justStarted = starting && !startingRef.current
+    startingRef.current = starting
     if (justStarted) setTab("preview")
-  }, [runtimeStarting, setTab])
+  }, [setTab, starting])
 
   // The page is there to see: its app answers.
-  const previewReady = Boolean(
-    source && !previewWaiting && !runtimeStarting && !previewFailure
-  )
+  const previewReady = Boolean(source && state.stage === "ready")
   React.useEffect(() => {
     onReadyChange?.(previewReady)
     return () => onReadyChange?.(false)
@@ -867,6 +921,7 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
       <PreviewRunnerActions
         projectRun={projectRun}
         runner={projectRunMode ? undefined : previewRunner}
+        state={state}
         views={views}
         onConfigurationChange={onRunConfigurationChange}
         onMenuOpenChange={setRunnerMenuOpen}
@@ -879,276 +934,248 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
     if (shownView && shownView !== view) onViewChange?.(shownView)
   }, [onViewChange, shownView, view])
   const [actionsRef, actionsSize] = useRunnerActionsSize()
-
-  if (environmentChecking) return <PreviewEnvironmentCheck />
-  if (hasPreviewSurface || hasSetupLog) {
-    return (
-      // Not clipped: the page's glow reaches up under the drawer's header.
-      <div className="h-full min-h-0">
-        <Tabs
-          value={activeTab}
-          className="preview-toolbar-container relative h-full min-h-0 gap-0"
-          style={
-            {
-              "--preview-actions-space": actions
-                ? `${actionsSize.width + 8}px`
-                : "0px",
-              ...(actionsSize.start
-                ? {
-                    "--preview-start-half": `${actionsSize.start.half}px`,
-                    "--preview-start-right": `${actionsSize.start.right}px`,
-                    "--preview-start-top": `${actionsSize.start.top}px`,
-                  }
-                : {}),
-            } as React.CSSProperties
-          }
-        >
-          {/* One element whatever the view, so its switch slides between
-              them: the toolbar of each view leaves it room. */}
-          {actions ? (
-            <div
-              ref={actionsRef}
-              className="pointer-events-auto absolute top-4 right-4 z-30 flex h-10 items-center gap-1.5"
-            >
-              {actions}
-            </div>
-          ) : null}
-          {activeTab !== "setup-log" && (
-            <PreviewIsland
-              browserSurface={browserSurface}
-              captureDisabled={previewWaiting || !previewCapture}
-              locationBlocked={displayedLocationBlocked}
-              navigationDisabled={runtimeStarting || !source}
-              onCapture={capturePreview}
-              onNavigatePath={navigatePreviewPath}
-              onOpen={openPreview}
-              onReload={reloadPreview}
-              previewLocation={presentedPreviewLocation}
-              previewProxy={previewProxy}
-              showAddress={activeTab === "preview"}
-              source={presentedSource}
-              syncStatus={syncStatus}
-              updateNotice={updateNotice}
-            />
-          )}
-          {hasPreviewSurface && (
-            <TabsContent
-              forceMount
-              value="preview"
-              className={cn(
-                "relative h-full min-h-0",
-                activeTab !== "preview" && "hidden"
-              )}
-            >
-              {!previewNotStarted &&
-                (source ||
-                  surfaceConfiguration?.previewService ||
-                  surfaceConfiguration?.previewTarget ||
-                  isHostWindowConfiguration(surfaceConfiguration)) &&
-                (projectRunWaiting ? null : setupPreviewWaiting ? (
-                  <PreviewWaitingPanel />
-                ) : previewBrowser ? (
-                  <PreviewSurface
-                    configuration={surfaceConfiguration}
-                    manifest={surfaceManifest}
-                    onRestart={() =>
-                      void previewRunner.control(
-                        "restart",
-                        previewRunner.selectedId
-                      )
-                    }
-                    storyId={userStory?.id}
-                    projectId={userStory?.projectId}
-                    workspaceMode={userStory?.workspaceMode}
-                    runRequested={
-                      previewRunner.runtime?.desiredStatus === "running"
-                    }
-                    surfaceWorktree={setupLogWorktree ?? undefined}
-                    client={previewBrowser}
-                    devtoolsScope={previewScope}
-                    onCaptureReady={setPreviewCaptureHandler}
-                    onState={handleNativePreviewState}
-                    previewKey={nativePreviewKey}
-                    previewState={displayedPreviewState}
-                    previewSessionId={previewRunner.previewSessionId}
-                    previewWorktree={previewWorktree}
-                    reloadKey={reloadKey}
-                    revealColor={revealColor}
-                    sessionKey={nativePreviewSessionKey}
-                    source={source ?? ""}
-                    storageKey={nativePreviewStorageKey}
-                    visible={
-                      visible &&
-                      activeTab === "preview" &&
-                      !runnerMenuOpen &&
-                      !covered &&
-                      !pageCovered &&
-                      !startPending &&
-                      !runtimeStarting &&
-                      !previewFailure
-                    }
-                  />
-                ) : (
-                  <PreviewPanel
-                    frameRef={frameRef}
-                    onError={showPreviewError}
-                    onLoad={showPreview}
-                    onReload={reloadPreview}
-                    previewKey={previewKey}
-                    previewState={previewState}
-                    source={source ?? ""}
-                    title={`${previewLabel} preview`}
-                  />
-                ))}
-              {/* One frame from "not started" to the page: what it says
-                  changes, it stays. */}
-              {(previewNotStarted || launching || launch) && (
-                <div
-                  className={cn(
-                    "absolute inset-0 z-10 transition-opacity duration-[450ms] ease-out",
-                    // Over a page in the app's own frame, the cover fades
-                    // here; a native page fades its own (revealColor).
-                    launch === "revealing" && !previewBrowser && "opacity-0"
-                  )}
-                >
-                  <PreviewIdleFrame
-                    backdrop={
-                      launching || launch ? (
-                        <PreviewLaunchClouds
-                          filling={
-                            launch === "filling" || launch === "revealing"
-                          }
-                        />
-                      ) : null
-                    }
-                  >
-                    <div
-                      className={cn(
-                        "h-full transition-opacity duration-300",
-                        (launch === "filling" || launch === "revealing") &&
-                          "opacity-0"
-                      )}
-                    >
-                      {previewNotStarted ? (
-                        <PreviewNotStarted
-                          key="not-started"
-                          onOpenAutoStartSettings={
-                            autoStartTipVisible({
-                              autoStartEnabled,
-                              projectRunMode,
-                              workspaceMode: userStory?.workspaceMode,
-                            })
-                              ? openGeneralSettings
-                              : undefined
-                          }
-                        />
-                      ) : projectRunMode ? (
-                        <StartedAppWaiting key="app" source={source ?? ""} />
-                      ) : (
-                        <div
-                          key="starting"
-                          className="h-full animate-in duration-500 fade-in-0 motion-reduce:animate-none"
-                        >
-                          <PreviewInitializationState
-                            lifecycle={launchLifecycle(
-                              runtimeLifecycle,
-                              runtimeStarting
-                                ? "starting"
-                                : launch && !launching
-                                  ? "opening"
-                                  : undefined
-                            )}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </PreviewIdleFrame>
-                  {previewNotStarted && actionsSize.start ? (
-                    <PreviewStartArrow />
-                  ) : null}
-                </div>
-              )}
-              {previewFailure && (
-                <div className="absolute inset-0 z-10">
-                  <PreviewFailurePanel
-                    message={previewFailure}
-                    onOpenLogs={() => setTab("setup-log")}
-                    onOpenVariables={
-                      hasVariables ? () => setTab("variables") : undefined
-                    }
-                    onRestart={() =>
-                      void previewRunner.control(
-                        "restart",
-                        previewRunner.selectedId
-                      )
-                    }
-                    repair={
-                      previewRunner.profile === "local-container"
-                        ? repairPreviewSetup(previewFailure)
-                        : undefined
-                    }
-                    restarting={Boolean(previewRunner.pendingOperation)}
-                  />
-                </div>
-              )}
-            </TabsContent>
-          )}
-          {hasSetupLog && (
-            <TabsContent
-              value="setup-log"
-              className="h-full min-h-0 overflow-hidden"
-            >
-              {projectRun ? (
-                <ProjectRunLogPanel
-                  logs={projectRun.logs}
-                  notice={projectRun.notice}
-                />
-              ) : (
-                <ServiceLogPanel
-                  items={serviceItems}
-                  managed={managedPreview}
-                  managedError={previewRunner.error}
-                  previewSessionId={previewRunner.previewSessionId}
-                  service={selectedLogService}
-                  worktree={visible ? setupLogWorktree : undefined}
-                  onServiceChange={setSelectedLogService}
-                />
-              )}
-            </TabsContent>
-          )}
-          {hasVariables && (
-            <TabsContent
-              value="variables"
-              className="h-full min-h-0 overflow-hidden"
-            >
-              <PreviewVariablesPanel
-                worktree={setupLogWorktree}
-                active={visible && activeTab === "variables"}
-                onApply={
-                  !managedPreview && previewRunner.selectedId
-                    ? () =>
-                        previewRunner.control("start", previewRunner.selectedId)
-                    : undefined
-                }
-              />
-            </TabsContent>
-          )}
-        </Tabs>
-      </div>
-    )
-  }
+  const restart = () =>
+    void previewRunner.control("restart", previewRunner.selectedId)
 
   return (
-    <div className="h-full min-h-0 p-6">
-      <div className="flex h-full min-h-96 flex-col items-center justify-center gap-3 rounded-lg bg-muted/20 p-8 text-center">
-        <MonitorIcon className="size-8 text-muted-foreground" />
-        <div>
-          <h3 className="font-heading text-lg font-semibold">Preview</h3>
-          <p className="text-sm text-muted-foreground">
-            Agent preview output will appear here.
-          </p>
-        </div>
-      </div>
+    // Not clipped: the page's glow reaches up under the drawer's header.
+    <div className="h-full min-h-0">
+      <Tabs
+        value={activeTab}
+        className="preview-toolbar-container relative h-full min-h-0 gap-0"
+        style={
+          {
+            "--preview-actions-space": actions
+              ? `${actionsSize.width + 8}px`
+              : "0px",
+            ...(actionsSize.start
+              ? {
+                  "--preview-start-half": `${actionsSize.start.half}px`,
+                  "--preview-start-right": `${actionsSize.start.right}px`,
+                  "--preview-start-top": `${actionsSize.start.top}px`,
+                }
+              : {}),
+          } as React.CSSProperties
+        }
+      >
+        {/* One element whatever the view, so its switch slides between
+              them: the toolbar of each view leaves it room. */}
+        {actions ? (
+          <div
+            ref={actionsRef}
+            className="pointer-events-auto absolute top-4 right-4 z-30 flex h-10 items-center gap-1.5"
+          >
+            {actions}
+          </div>
+        ) : null}
+        {activeTab !== "setup-log" && (
+          <PreviewIsland
+            browserSurface={browserSurface}
+            captureDisabled={projectRunWaiting || !previewCapture}
+            locationBlocked={displayedLocationBlocked}
+            navigationDisabled={starting || !source}
+            onCapture={capturePreview}
+            onNavigatePath={navigatePreviewPath}
+            onOpen={openPreview}
+            onReload={reloadPreview}
+            previewLocation={presentedPreviewLocation}
+            previewProxy={previewProxy}
+            showAddress={activeTab === "preview"}
+            source={presentedSource}
+            syncStatus={syncStatus}
+            updateNotice={updateNotice}
+          />
+        )}
+        {hasPreviewSurface && (
+          <TabsContent
+            forceMount
+            value="preview"
+            className={cn(
+              "relative h-full min-h-0",
+              activeTab !== "preview" && "hidden"
+            )}
+          >
+            {(!message || source) &&
+              (source || surfaced) &&
+              (projectRunWaiting ? null : previewBrowser ? (
+                <PreviewSurface
+                  configuration={surfaceConfiguration}
+                  manifest={surfaceManifest}
+                  onRestart={restart}
+                  storyId={userStory?.id}
+                  projectId={userStory?.projectId}
+                  workspaceMode={userStory?.workspaceMode}
+                  runRequested={
+                    previewRunner.runtime?.desiredStatus === "running"
+                  }
+                  surfaceWorktree={setupLogWorktree ?? undefined}
+                  client={previewBrowser}
+                  devtoolsScope={previewScope}
+                  onCaptureReady={setPreviewCaptureHandler}
+                  onState={handleNativePreviewState}
+                  previewKey={nativePreviewKey}
+                  previewState={displayedPreviewState}
+                  previewSessionId={previewRunner.previewSessionId}
+                  previewWorktree={previewWorktree}
+                  reloadKey={reloadKey}
+                  revealColor={revealColor}
+                  sessionKey={nativePreviewSessionKey}
+                  source={source ?? ""}
+                  storageKey={nativePreviewStorageKey}
+                  visible={
+                    visible &&
+                    activeTab === "preview" &&
+                    !runnerMenuOpen &&
+                    !covered &&
+                    !pageCovered &&
+                    !starting &&
+                    !message &&
+                    !failure
+                  }
+                />
+              ) : (
+                <PreviewPanel
+                  frameRef={frameRef}
+                  onError={showPreviewError}
+                  onLoad={showPreview}
+                  onReload={reloadPreview}
+                  previewKey={previewKey}
+                  previewState={pageState}
+                  source={source ?? ""}
+                  title={`${previewLabel} preview`}
+                />
+              ))}
+            {/* One frame from the first wait to the page: what it says
+                  changes, it stays. */}
+            {(message || launching || launch) && (
+              <div
+                className={cn(
+                  "absolute inset-0 z-10 transition-opacity duration-[450ms] ease-out",
+                  // Over a page in the app's own frame, the cover fades
+                  // here; a native page fades its own (revealColor).
+                  launch === "revealing" && !previewBrowser && "opacity-0"
+                )}
+              >
+                <PreviewIdleFrame
+                  backdrop={
+                    launching || launch ? (
+                      <PreviewLaunchClouds
+                        filling={launch === "filling" || launch === "revealing"}
+                      />
+                    ) : null
+                  }
+                >
+                  <div
+                    className={cn(
+                      "h-full transition-opacity duration-300",
+                      (launch === "filling" || launch === "revealing") &&
+                        "opacity-0"
+                    )}
+                  >
+                    {message ? (
+                      <PreviewStateMessage
+                        state={state}
+                        onRetry={
+                          userStory
+                            ? () =>
+                                notifyProjectInitializationUpdated(
+                                  userStory.projectId
+                                )
+                            : undefined
+                        }
+                      >
+                        {state.stage === "not-started" &&
+                        autoStartTipVisible({
+                          autoStartEnabled,
+                          projectRunMode,
+                          workspaceMode: userStory?.workspaceMode,
+                        }) ? (
+                          <PreviewAutoStartOff onOpen={openGeneralSettings} />
+                        ) : null}
+                      </PreviewStateMessage>
+                    ) : projectRunMode ? (
+                      <StartedAppWaiting key="app" source={source ?? ""} />
+                    ) : (
+                      <div
+                        key="starting"
+                        className="h-full animate-in duration-500 fade-in-0 motion-reduce:animate-none"
+                      >
+                        <PreviewInitializationState
+                          lifecycle={runtimeLifecycle}
+                          managed={managedPreview}
+                          opening={!launching}
+                          waking={previewRunner.link === "asleep"}
+                        />
+                      </div>
+                    )}
+                  </div>
+                </PreviewIdleFrame>
+                {message && state.startable && actionsSize.start ? (
+                  <PreviewStartArrow />
+                ) : null}
+              </div>
+            )}
+            {failure && (
+              <div className="absolute inset-0 z-10">
+                <PreviewFailurePanel
+                  report={failure}
+                  onOpenLogs={() => setTab("setup-log")}
+                  onOpenVariables={
+                    hasVariables ? () => setTab("variables") : undefined
+                  }
+                  onRestart={restart}
+                  repair={
+                    previewRunner.profile === "local-container"
+                      ? repairPreviewSetup(failure.detail)
+                      : undefined
+                  }
+                  restarting={Boolean(previewRunner.pendingOperation)}
+                />
+              </div>
+            )}
+          </TabsContent>
+        )}
+        {hasSetupLog && (
+          <TabsContent
+            value="setup-log"
+            className="h-full min-h-0 overflow-hidden"
+          >
+            {projectRun ? (
+              <ProjectRunLogPanel
+                logs={projectRun.logs}
+                notice={projectRun.notice}
+              />
+            ) : (
+              <ServiceLogPanel
+                items={serviceItems}
+                managed={managedPreview}
+                previewSessionId={previewRunner.previewSessionId}
+                service={selectedLogService}
+                state={state}
+                worktree={visible ? setupLogWorktree : undefined}
+                onServiceChange={setSelectedLogService}
+              />
+            )}
+          </TabsContent>
+        )}
+        {hasVariables && (
+          <TabsContent
+            value="variables"
+            className="h-full min-h-0 overflow-hidden"
+          >
+            <PreviewVariablesPanel
+              worktree={setupLogWorktree}
+              active={visible && activeTab === "variables"}
+              onApply={
+                !managedPreview && previewRunner.selectedId
+                  ? () =>
+                      previewRunner.control("start", previewRunner.selectedId)
+                  : undefined
+              }
+            />
+          </TabsContent>
+        )}
+      </Tabs>
     </div>
   )
 })
@@ -1180,20 +1207,6 @@ function PreviewPanel({
         />
         {previewState === "loading" && <PreviewLoadingState />}
         {previewState === "error" && <PreviewErrorState onReload={onReload} />}
-      </div>
-    </div>
-  )
-}
-
-function PreviewWaitingPanel({
-  lifecycle,
-}: {
-  lifecycle?: PreviewLifecycleState
-} = {}) {
-  return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden px-4 pt-16 pb-4">
-      <div className="relative min-h-0 flex-1 overflow-hidden rounded-lg border bg-background">
-        <PreviewInitializationState lifecycle={lifecycle} />
       </div>
     </div>
   )
@@ -1252,14 +1265,24 @@ function PreviewRunnerActions({
   onConfigurationChange,
   onMenuOpenChange,
   runner,
+  state,
   views,
 }: PreviewRunnerActionsProps) {
+  const managed = runner && runner.profile !== "local-container"
   return (
     <>
-      {runner && <ManagedRuntimeSummary runner={runner} />}
+      {state.away ? <PreviewAwayNotice title={state.away} /> : null}
+      {managed && runner.previewSessionId ? (
+        <ManagedRuntimeSummary
+          asleep={runner.link === "asleep"}
+          sessionId={runner.previewSessionId}
+        />
+      ) : null}
       {projectRun ? (
         projectRun.controls?.({ onMenuOpenChange, views })
-      ) : runner?.runtime ? (
+      ) : runner?.runtime &&
+        state.stage !== "away" &&
+        state.stage !== "preparing" ? (
         <UserStoryPreviewRunnerControls
           runner={runner}
           views={views}
@@ -1267,9 +1290,26 @@ function PreviewRunnerActions({
           onMenuOpenChange={onMenuOpenChange}
         />
       ) : (
-        <RunnerViewGroup views={views} />
+        <>
+          {state.stage === "loading" ? <RunnerControlsLoading /> : null}
+          <RunnerViewGroup views={views} />
+        </>
       )}
     </>
+  )
+}
+
+// The controls' place while they load: what is beside them does not move.
+function RunnerControlsLoading() {
+  const shown = useSteadyLoading(true)
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "block h-9 w-32 rounded-full border shadow-sm transition-opacity duration-200",
+        shown ? "bg-popover opacity-100" : "opacity-0"
+      )}
+    />
   )
 }
 
@@ -1595,22 +1635,6 @@ function nextPreviewLaunch(
   return undefined
 }
 
-// The steps of a start, then, once it is done and its page loads, one
-// more that says so.
-function launchLifecycle(
-  lifecycle: PreviewLifecycleState | undefined,
-  phase: "starting" | "opening" | undefined
-): PreviewLifecycleState | undefined {
-  if (phase === "starting") return lifecycle
-  if (phase !== "opening" || !lifecycle) return undefined
-  return {
-    ...lifecycle,
-    phase: "loading",
-    status: "pending",
-    step: "Opening the page",
-  }
-}
-
 // The neutral the clouds end on, which the native page covers itself in.
 function previewRevealColor() {
   return (
@@ -1622,10 +1646,13 @@ function previewRevealColor() {
 
 // The service the logs open on: the page's own unless another one runs
 // while it does not.
-function defaultLogService(items: RunLogItem[], previewService?: string) {
-  const preferred = items.find(({ id }) => id === previewService)
-  if (preferred && preferred.status === items[0]?.status) return preferred.id
-  return items[0]?.id ?? ""
+function defaultLogService(
+  items: RunLogItem[] | undefined,
+  previewService?: string
+) {
+  const preferred = items?.find(({ id }) => id === previewService)
+  if (preferred && preferred.status === items?.[0]?.status) return preferred.id
+  return items?.[0]?.id ?? ""
 }
 
 function activePreviewTab(

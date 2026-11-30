@@ -41,41 +41,6 @@ export function usePreviewWarmupReady(
   return result.key === key && result.ready
 }
 
-export function useSetupPreviewReady(
-  source: string | undefined,
-  reloadKey: number,
-  enabled: boolean
-) {
-  const [state, setState] = React.useState({
-    ready: true,
-    reloadKey: 0,
-    source: "",
-  })
-
-  // Checked until the page first answers, then left alone until the source
-  // or a reload asks again.
-  React.useEffect(() => {
-    if (!enabled || !source) return
-    let cancelled = false
-    let timeout: number | undefined
-    const check = async () => {
-      const ready = await previewResponds(source)
-      if (cancelled) return
-      setState({ ready, reloadKey, source })
-      if (!ready) timeout = window.setTimeout(check, 2000)
-    }
-    void check()
-    return () => {
-      cancelled = true
-      if (timeout) window.clearTimeout(timeout)
-    }
-  }, [enabled, reloadKey, source])
-
-  if (!enabled || !source) return true
-  if (state.source !== source || state.reloadKey !== reloadKey) return false
-  return state.ready
-}
-
 // An app the project's runner just started: its page loads once its server
 // answers, so the preview shows a loading state instead of a connection
 // error while it starts. Each new run (runKey) waits again; once the server

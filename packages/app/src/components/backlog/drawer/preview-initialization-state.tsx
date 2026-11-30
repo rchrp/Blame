@@ -1,7 +1,4 @@
-import type {
-  PreviewLifecyclePhase,
-  PreviewLifecycleState,
-} from "@blame/agent-runtime"
+import type { PreviewLifecycleState } from "@blame/agent-runtime"
 import { CheckIcon, LoaderCircleIcon } from "lucide-react"
 import * as React from "react"
 
@@ -9,101 +6,104 @@ import { useNow } from "@/hooks/use-now"
 import {
   formatStepDuration,
   nextPreviewStartHistory,
+  previewPhaseLabel,
+  previewStepDuration,
   type PreviewStartHistory,
 } from "./preview-start-steps"
 
 const visibleSteps = 5
 
+/** A start, step by step: shown from the moment it is asked for. */
 export function PreviewInitializationState({
   lifecycle,
+  managed,
+  opening,
+  waking,
 }: {
+  /** The last one told: it may still be the one from before the start. */
   lifecycle?: PreviewLifecycleState
-} = {}) {
-  const copy = previewLifecycleCopy(lifecycle?.phase)
-  const current = lifecycle?.step ?? copy.title
+  /** Its session says when each of its phases began. */
+  managed: boolean
+  /** The start is done: its page loads. */
+  opening: boolean
+  /** Its sandbox sleeps, and is being woken. */
+  waking: boolean
+}) {
+  const told = lifecycle?.status === "pending" ? lifecycle : undefined
+  const label = opening
+    ? "Opening the page"
+    : waking && !told
+      ? previewPhaseLabel("resuming", managed)
+      : (told?.step ?? previewPhaseLabel(told?.phase, managed))
+  const since = told ? Date.parse(told.since) : Number.NaN
+  const sinceKnown = Number.isFinite(since) ? since : undefined
+  const startedAt = managed ? undefined : sinceKnown
   const now = useNow()
   const [history, setHistory] = React.useState<PreviewStartHistory>({
     steps: [],
   })
-  const next = nextPreviewStartHistory(history, lifecycle?.since, current, now)
+  const next = nextPreviewStartHistory(
+    history,
+    // A managed session's time is its phase's: this screen is the attempt.
+    managed || opening
+      ? (history.attempt ?? "start")
+      : (told?.since ?? "start"),
+    label,
+    now,
+    managed && !opening ? { step: sinceKnown } : { attempt: startedAt }
+  )
   if (next !== history) setHistory(next)
-  const steps = next.steps.slice(-visibleSteps)
-  const startedAt = lifecycle?.since ? Date.parse(lifecycle.since) : undefined
+  const hidden = Math.max(0, next.steps.length - visibleSteps)
   return (
     // No background of its own: its frame's, or the launch clouds behind.
     <div className="flex h-full w-full flex-col items-center justify-center gap-5 p-8 text-center">
       <div className="space-y-1">
-        <h3 className="font-heading text-lg font-semibold">{copy.title}</h3>
-        <p className="text-sm text-muted-foreground">{copy.description}</p>
+        <h3 className="font-heading text-lg font-semibold">
+          Starting the preview
+        </h3>
+        <p className="text-sm text-muted-foreground">
+          Its page opens here as soon as it answers.
+        </p>
       </div>
+      {/* Each step is said once: the times beside them are left out. */}
+      <p className="sr-only" role="status">
+        {label}
+      </p>
       <ol className="flex w-full max-w-sm flex-col gap-1.5 text-left text-sm">
-        {steps.map((step, index) => {
-          const done = index < steps.length - 1
-          const endedAt = done ? steps[index + 1]!.startedAt : now
+        {next.steps.slice(hidden).map((step, position) => {
+          const index = hidden + position
+          const done = index < next.steps.length - 1
+          const duration = previewStepDuration(next.steps, index, now)
           return (
             <li
-              key={`${step.label}-${step.startedAt}`}
+              key={`${index}-${step.label}`}
               className="flex items-center gap-2 data-[done=true]:text-muted-foreground"
               data-done={done}
             >
               {done ? (
-                <CheckIcon className="size-3.5 shrink-0" />
+                <CheckIcon aria-hidden="true" className="size-3.5 shrink-0" />
               ) : (
-                <LoaderCircleIcon className="size-3.5 shrink-0 animate-spin" />
+                <LoaderCircleIcon
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+                />
               )}
               <span className="min-w-0 flex-1 truncate">{step.label}</span>
-              <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-                {formatStepDuration(endedAt - step.startedAt)}
-              </span>
+              {duration === undefined ? null : (
+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                  {formatStepDuration(duration)}
+                </span>
+              )}
             </li>
           )
         })}
       </ol>
-      {startedAt !== undefined && Number.isFinite(startedAt) && (
-        <p className="text-xs text-muted-foreground tabular-nums">
-          Started {formatStepDuration(now - startedAt)} ago
-        </p>
-      )}
+      {/* Its place is kept: the steps above do not move when it is known. */}
+      <p className="min-h-4 text-xs text-muted-foreground tabular-nums">
+        {startedAt === undefined
+          ? null
+          : `Started ${formatStepDuration(now - startedAt)} ago`}
+      </p>
     </div>
   )
-}
-
-function previewLifecycleCopy(phase: PreviewLifecyclePhase | undefined) {
-  switch (phase) {
-    case "provisioning":
-      return {
-        title: "Provisioning preview",
-        description: "Creating the isolated preview environment.",
-      }
-    case "resuming":
-      return {
-        title: "Resuming preview",
-        description: "Restoring the isolated preview environment.",
-      }
-    case "synchronizing":
-      return {
-        title: "Synchronizing preview",
-        description: "Sending the current story workspace to the runtime.",
-      }
-    case "loading":
-      return {
-        title: "Loading preview",
-        description: "Publishing and checking the preview endpoint.",
-      }
-    case "preparing":
-      return {
-        title: "Preparing preview",
-        description: "Preparing containers and runtime dependencies.",
-      }
-    case "starting":
-      return {
-        title: "Starting preview",
-        description: "Starting services and waiting for readiness checks.",
-      }
-    default:
-      return {
-        title: "Initializing preview",
-        description: "Preparing the isolated worktree and its containers.",
-      }
-  }
 }
