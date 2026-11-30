@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { PreviewManifest } from "../../types.js";
+import { fakeApi } from "../stories/stories-fakes.test.js";
 import type { RepairProjectInitializationTask } from "../task-protocol.js";
 import { storyPreviewRepair } from "./preview-repair.js";
 
@@ -73,6 +74,74 @@ test("a story's repair runs the task for its worktree, applies it and keeps it",
     manifest("v1"),
     "the next repair starts from the applied setup",
   );
+});
+
+test("a repair says the run configuration its story has by then", async () => {
+  const api = fakeApi([
+    {
+      id: "story-1",
+      projectId: "project",
+      title: "Story",
+      runConfigurationId: null,
+    },
+  ]);
+  const row = api.stories.get("story-1")!;
+  let connection: { url: string } | undefined = { url: api.url };
+  const applied: Array<string | undefined> = [];
+  // Its tools are listed once: what its session says stays the same.
+  const repairOf = (runConfigurationId?: string) =>
+    storyPreviewRepair(
+      {
+        connection: () => connection,
+        repairInitialization: async () => {
+          // Chosen while the repair was being worked out.
+          row.runConfigurationId = chosen;
+          return {
+            session: "task",
+            classification: "repairable_initialization",
+            reason: "A database service was introduced.",
+            previewManifest: manifest("repaired"),
+            runConfigurations: [],
+          };
+        },
+        applyPreviewInitialization: async (input) => {
+          applied.push(input.runConfigurationId);
+          return { status: "applied" };
+        },
+      },
+      {
+        ...story,
+        initialization: {
+          ...story.initialization,
+          ...(runConfigurationId ? { runConfigurationId } : {}),
+        },
+      },
+    )!;
+  let chosen: string | null = null;
+
+  // None chosen yet: none, or the one its session has.
+  const unnamed = repairOf();
+  const named = repairOf("named");
+  await unnamed(preview);
+  await named(preview);
+  assert.deepEqual(applied.splice(0), [undefined, "named"]);
+
+  // The story's own comes first, and is read again at each repair.
+  for (const own of ["admin", "web"]) {
+    chosen = own;
+    await unnamed(preview);
+    await named(preview);
+    assert.deepEqual(applied.splice(0), [own, own]);
+  }
+
+  // The session's serves when the story cannot be read.
+  const answered = api.fail(() => true, true);
+  await unnamed(preview);
+  await named(preview);
+  answered();
+  connection = undefined;
+  await named(preview);
+  assert.deepEqual(applied, [undefined, "named", "named"]);
 });
 
 test("a repair without a new setup applies nothing", async () => {
