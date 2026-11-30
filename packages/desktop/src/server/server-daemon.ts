@@ -112,7 +112,7 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   // the account's), the host runs the stories that name this server;
   // working for its own API (the whole app on this server), those that
   // name no machine.
-  let runner: string | undefined;
+  let runner = cloud?.runner;
   const learnRunner = (connect: unknown) => {
     if (cloud) return void (runner = cloud.runner);
     const url = (connect as { api?: { url?: string } | null } | undefined)?.api
