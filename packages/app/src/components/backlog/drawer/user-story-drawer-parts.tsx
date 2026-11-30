@@ -23,6 +23,12 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller"
+import { missingUserStoryTitle } from "@/pages/backlog/queued-story-title"
+import {
+  emptyStoryDraft,
+  emptyStoryRequest,
+  storyRequest,
+} from "@/pages/backlog/story-request"
 import type { ComposerDraft } from "@/components/backlog/drawer/composer-draft-storage"
 import type {
   PendingCodeSelectionAttachment,
@@ -175,6 +181,20 @@ export function updatePendingDraftMarkdown(
   pendingDraft.draft = { ...pendingDraft.draft, markdown }
 }
 
+// What is missing to do it: a story asks something of its agent, and a
+// draft holds something to come back to.
+export function storyRequestProblem(
+  action: DrawerAction,
+  story: { attachments: boolean; summary: string; title: string }
+) {
+  const sends = action === "Send to Dev Agent"
+  const saves = action === "Save as Draft"
+  if (!sends && !saves) return undefined
+  const untitled = missingUserStoryTitle(story.title)
+  if (storyRequest({ ...story, untitled })) return undefined
+  return sends ? emptyStoryRequest : emptyStoryDraft
+}
+
 export function createInput(
   action: DrawerAction,
   title: string,
@@ -182,11 +202,23 @@ export function createInput(
   codeSelectionAttachments: PendingCodeSelectionAttachment[],
   fileAttachments: UserStoryFileAttachment[] = []
 ): Omit<UserStoryDraft, "projectId"> {
+  const queued = action === "Send to Dev Agent"
+  // A queued story's agent reads its description only.
+  const request = queued
+    ? storyRequest({
+        attachments: Boolean(
+          codeSelectionAttachments.length || fileAttachments.length
+        ),
+        summary,
+        title,
+        untitled: missingUserStoryTitle(title),
+      })
+    : undefined
   return {
     codeSelectionAttachments,
     fileAttachments,
-    status: action === "Send to Dev Agent" ? "ready" : "backlog",
-    summary,
+    status: queued ? "ready" : "backlog",
+    summary: request ?? summary,
     title: title.trim() || "Untitled user story",
   }
 }

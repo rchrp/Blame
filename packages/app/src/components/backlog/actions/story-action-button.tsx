@@ -30,9 +30,11 @@ import { DiffStats } from "@/components/backlog/development/development-diff-sta
 import type { UserStoryDiffStats } from "@/components/backlog/development/user-story-diff-stats"
 import { drawerTargetForAction } from "@/components/backlog/shared/backlog-helpers"
 import type { OpenDrawer } from "@/components/backlog/shared/backlog-types"
+import { storyActionFailure } from "@/components/backlog/shared/story-action-failure"
 import { StopAgentDialog } from "@/components/backlog/actions/story-action-dialogs"
 import type { StopAgentChoice } from "@/components/backlog/actions/story-action-dialogs"
 import { Button } from "@/components/ui/button"
+import { reportError } from "@/lib/report-error"
 import { cn } from "@/lib/utils"
 
 export type StoryActionHandler = (
@@ -241,17 +243,11 @@ export function StoryAction({
       onOpenDrawer(drawerTargetForAction(story, action))
       return
     }
-    if (
-      action !== "Approve & Merge" &&
-      action !== "Open PR" &&
-      action !== "Use Context"
-    ) {
-      await runAction(story, action)
-      return
-    }
     setClicked(true)
     try {
       await runAction(story, action)
+    } catch (error) {
+      reportError(storyActionFailure(action), error)
     } finally {
       setClicked(false)
     }

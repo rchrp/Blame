@@ -28,6 +28,15 @@ export function publishStoryQueue(queue: StoryQueueState) {
   for (const listener of listeners) listener()
 }
 
+/** What the queue says of a story now. */
+export function storyQueueEntry(storyId: string) {
+  return entries?.get(storyId)
+}
+
+export function subscribeStoryQueue(listener: () => void) {
+  return subscribe(listener)
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener)
   return () => {

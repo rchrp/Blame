@@ -53,7 +53,7 @@ export function BacklogStoreProvider({
   children: React.ReactNode
 }) {
   const [state] = React.useState(createBacklogStateStore)
-  const actions = useBacklogActions(state.set)
+  const actions = useBacklogActions(state)
   const value = React.useMemo(() => ({ actions, state }), [actions, state])
 
   return React.createElement(BacklogStoreContext.Provider, { value }, children)
@@ -164,9 +164,8 @@ function storyIn(storyIds: Set<string>) {
     Boolean(story && storyIds.has(story.id))
 }
 
-function useBacklogActions(
-  setState: React.Dispatch<React.SetStateAction<BacklogState>>
-) {
+function useBacklogActions(store: BacklogStateStore) {
+  const setState = store.set
   const auth = useCloudAuth()
   const platform = usePlatform()
   const projects = useProjects()
@@ -314,9 +313,19 @@ function useBacklogActions(
     [api, platform.engine, projectId, setState]
   )
 
+  // A story's updates go one after the other: one given as a function is
+  // worked out from the story as those before it left it.
   const update = React.useCallback(
-    (story: UserStory, input: UserStoryUpdate) =>
+    (
+      story: UserStory,
+      change:
+        UserStoryUpdate | ((latest: UserStory) => UserStoryUpdate | undefined)
+    ) =>
       enqueueStoryRequest(updateQueues, story.id, async () => {
+        const latest =
+          store.get().stories.find(({ id }) => id === story.id) ?? story
+        const input = typeof change === "function" ? change(latest) : change
+        if (!input) return latest
         const nextStory = await api.update(story.id, input)
         setState((current) => ({
           ...current,
@@ -338,7 +347,7 @@ function useBacklogActions(
           )
         return nextStory
       }),
-    [api, platform.engine, projectId, setState]
+    [api, platform.engine, projectId, setState, store]
   )
   const loadDetail = React.useCallback(
     async (story: UserStory) => {

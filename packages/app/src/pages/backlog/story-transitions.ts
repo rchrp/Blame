@@ -91,10 +91,14 @@ export function withStoryMove<T>(
   return done
 }
 
+export function storyMove(storyId: string) {
+  return moves.get(storyId)?.move
+}
+
 export function useStoryMove(storyId: string | undefined) {
   return React.useSyncExternalStore(
     subscribe,
-    () => (storyId ? moves.get(storyId)?.move : undefined),
+    () => (storyId ? storyMove(storyId) : undefined),
     () => undefined
   )
 }

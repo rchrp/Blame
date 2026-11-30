@@ -1,7 +1,7 @@
 import type { EnginePlatformClient } from "@blame/agent-runtime/engine-protocol"
-import { toast } from "sonner"
 
 import { parseUserStory } from "@/components/backlog/data/backlog-api"
+import { reportError } from "@/lib/report-error"
 
 const failures = {
   storyEnqueue: "Couldn't queue the story",
@@ -22,19 +22,7 @@ export async function moveStory(
   try {
     return parseUserStory(await engine.call(method, input as never))
   } catch (error) {
-    toast.error(failures[method], {
-      description: moveFailure(error),
-      id: `story-move-${input.storyId}`,
-      position: "bottom-right",
-    })
+    reportError(failures[method], error, { id: `story-move-${input.storyId}` })
     throw error
   }
-}
-
-/** Why, without what the desktop's IPC adds before it. */
-export function moveFailure(error: unknown) {
-  return (error instanceof Error ? error.message : String(error)).replace(
-    /^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i,
-    ""
-  )
 }
