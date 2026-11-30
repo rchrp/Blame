@@ -230,7 +230,14 @@ A story is a `development-story` session (`engine/purposes/development-story.ts`
   (`prepareStoryTurn`: development server, preview sync, GitHub access) and
   the first message with the story's attachments. Its first run uses the
   story's `requestedModel` when set, else the account's agent model. A
-  start that fails puts the story back in the queue with the error.
+  start that fails puts the story back in the queue with the error. The
+  next tries go on with the first one's branch and worktree, whatever the
+  title is by then (`workspaces/story-place.ts` in the desktop): those the
+  story recorded, else, for a try that stopped before that, the worktree
+  whose Git lock names the story, taken only when it holds nothing. A
+  worktree whose folder is gone, or that Git did not finish filling, is
+  made again in its place; while Git still makes it, the story waits. One
+  that may hold work and cannot be used is left as it is.
 - **Turns** (`stories/turns.ts`): a message while the agent works is queued
   by the engine (or steered into the turn with Send now); a message to a
   paused or reviewed story makes it work again, said before the turn starts.
