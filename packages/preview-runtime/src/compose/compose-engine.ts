@@ -294,20 +294,25 @@ export class ComposeEngine {
   }
 
   /**
-   * Prepares a later start without running anything that stays up: pulls
-   * or builds every image and runs the setup tasks that need no service,
-   * such as dependency installs. Tasks that need a service, such as
-   * migrations, wait for the real start.
+   * Prepares a later start of these services without running anything that
+   * stays up: pulls or builds the images it uses and runs the setup tasks
+   * that need no service, such as dependency installs. Tasks that need a
+   * service, such as migrations, wait for the real start, which waits for
+   * this: an image it has no use for would only hold it back.
    */
   async prefetch(
     plan: PreviewExecutionPlan,
+    serviceIds: string[],
     fingerprints: WorkspaceFingerprints,
   ) {
+    if (!serviceIds.length) return;
     await this.prepareImages(
       plan,
       [
-        ...plan.setup.map(({ id }) => setupServiceId(id)),
-        ...plan.services.map(({ id }) => id),
+        ...selectedSetupTasks(plan, serviceIds).map(({ id }) =>
+          setupServiceId(id),
+        ),
+        ...serviceIds,
       ],
       fingerprints,
     );

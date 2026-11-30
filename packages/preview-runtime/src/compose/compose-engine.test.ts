@@ -191,11 +191,11 @@ test("reruns a setup task when its dependency is recreated", async () => {
   assert.deepEqual(host.composeRuns(), ["setup-migrate"]);
 });
 
-test("prefetch pulls every image and installs without starting a service", async () => {
+test("prefetch pulls a start's images and installs without starting a service", async () => {
   const host = new FakeHost();
   const engine = engineFor(host, "story-a");
   await engine.prepare(renderCompose(plan(), target("story-a")), owner);
-  await engine.prefetch(plan(), fingerprints);
+  await engine.prefetch(plan(), ["web", "db"], fingerprints);
   const pull = host.commands.find((command) => command.includes("pull"))!;
   assert.deepEqual(pull.slice(pull.indexOf("--ignore-buildable") + 1).sort(), [
     "db",
@@ -208,6 +208,22 @@ test("prefetch pulls every image and installs without starting a service", async
   host.commands.length = 0;
   await engine.start(plan(), ["web", "db"], fingerprints);
   assert.deepEqual(host.composeRuns(), ["setup-migrate"], "install is done");
+});
+
+test("prefetch leaves what its start does not use: other services, and the tasks that need them", async () => {
+  const host = new FakeHost();
+  const engine = engineFor(host, "story-a");
+  await engine.prepare(renderCompose(plan(), target("story-a")), owner);
+  host.commands.length = 0;
+  await engine.prefetch(plan(), ["web"], fingerprints);
+  const pull = host.commands.find((command) => command.includes("pull"))!;
+  assert.deepEqual(pull.slice(pull.indexOf("--ignore-buildable") + 1).sort(), [
+    "setup-install",
+    "web",
+  ]);
+  host.commands.length = 0;
+  await engine.prefetch(plan(), [], fingerprints);
+  assert.deepEqual(host.commands, [], "a start of nothing prepares nothing");
 });
 
 test("the host's user owns the shared volumes only as the containers' root of a remapped Docker", async () => {

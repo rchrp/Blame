@@ -309,6 +309,9 @@ export async function prefetchLocalPreview(
   options: LocalPreviewRunOptions = {},
 ) {
   const context = await localPreviewContext(worktree);
+  const serviceIds = selectedServiceIds(context);
+  // A desktop app or a device may need no container.
+  if (!serviceIds.length) return;
   const engine = localPreviewEngine(worktree, options);
   const local = await renderLocalPreview({
     worktree,
@@ -321,7 +324,11 @@ export async function prefetchLocalPreview(
     tunedDependencies: await localTunedDependencies(worktree, context.plan),
   });
   await engine.prepare(local.rendered, local.owner);
-  await engine.prefetch(context.plan, localWorkspaceFingerprints(local));
+  await engine.prefetch(
+    context.plan,
+    serviceIds,
+    localWorkspaceFingerprints(local),
+  );
 }
 
 export async function stopLocalPreview(
