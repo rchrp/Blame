@@ -435,6 +435,66 @@ test("a Cloud Sandbox that failed is tried again as soon as what it needs change
   }
 });
 
+// Asleep after its last turn, a screen left open reads nothing there. Its
+// preview started by the person, the sandbox runs: its files are read again.
+test("a Cloud Sandbox woken for its preview gives its files again", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "blame-story-servers-"));
+  const servers = new StoryServers({
+    file: join(directory, "servers.json"),
+    clientVersion: "test",
+    desktop: {},
+    windowsConnection: () =>
+      ({ api: { url: "https://api.blame.test/api/v1", token: "t" } }) as never,
+    localWorkspace: async () => undefined,
+    localCall: async () => undefined,
+    windowSyncs: () => [],
+    route: () => undefined,
+    changed: () => undefined,
+    log: () => undefined,
+    cloud: {
+      previews: {
+        find: async () => {
+          throw new Error("asked to wake");
+        },
+      } as never,
+      git: async () => "",
+      githubAccess: async () => "off",
+    },
+  }).start();
+  const root = "/var/lib/blame-agent/stories/story";
+  try {
+    servers.place(
+      [
+        {
+          storyId: "story",
+          projectId: "p",
+          runnerId: "cloud:story",
+          title: "Greeting",
+          status: "in-review",
+          session: "s",
+          worktree: root,
+        } as never,
+      ],
+      "p",
+    );
+    const read = () =>
+      servers.workspaceCall(
+        servers.workspaceTarget({ root })!,
+        "workspace:project-preview-runtime-state",
+        { root },
+      );
+    (servers as unknown as { slept: Set<string> }).slept.add("cloud:story");
+    await assert.rejects(read(), /asleep/);
+    servers.woken("another");
+    await assert.rejects(read(), /asleep/);
+    servers.woken("story");
+    await assert.rejects(read(), /asked to wake/);
+  } finally {
+    servers.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 // Signed out, a try fails before it asks anything: the next ones still wait.
 test("a Cloud Sandbox that cannot be woken at all is not tried in a loop", async () => {
   for (const cloud of [undefined, {} as never]) {

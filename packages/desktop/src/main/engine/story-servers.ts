@@ -198,6 +198,11 @@ export class StoryServers {
     return this.terminals.open(server, path);
   }
 
+  /** The person woke the story's sandbox for its preview: its files are read again. */
+  woken(storyId: string) {
+    this.slept.delete(`cloud:${storyId}`);
+  }
+
   /** SSH to a server's folder; none for a cloud sandbox (no SSH there). */
   terminalCommand(path: string) {
     const server = this.forPath(path);
