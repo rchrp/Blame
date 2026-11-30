@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -145,6 +154,42 @@ test("says that userns-remap is the cause when no container user may write to th
   docker.probe = async () => ok("owner 0 0 readonly\n");
   assert.deepEqual((await onLinux(docker.host)).user, { uid: 0, gid: 0 });
 });
+
+test(
+  "with userns-remap, what the container runs writes to the worktree to know",
+  {
+    skip:
+      (process.platform === "win32" && "needs a POSIX shell") ||
+      (process.getuid?.() === 0 && "root writes everywhere"),
+  },
+  async (t) => {
+    const docker = fakeDocker({ info: remapped, probe: "" });
+    await onLinux(docker.host);
+    const script = docker.commands.at(-1)!.at(-1)!;
+    const directory = await mkdtemp(join(tmpdir(), "blame-probe-"));
+    t.after(async () => {
+      await chmod(directory, 0o700);
+      await rm(directory, { recursive: true, force: true });
+    });
+    const bin = join(directory, "bin");
+    const story = join(directory, "story");
+    await mkdir(bin);
+    await mkdir(story);
+    // BusyBox's `stat -c`, which macOS does not have.
+    await writeFile(join(bin, "stat"), "#!/bin/sh\necho '65534 65534'\n");
+    await chmod(join(bin, "stat"), 0o755);
+    const probe = () =>
+      execFileSync("sh", ["-c", script.replaceAll("/w", story)], {
+        encoding: "utf8",
+        env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+      });
+    assert.equal(probe(), "owner 65534 65534 writable\n");
+    assert.deepEqual(await readdir(story), [], "its file is gone");
+    await chmod(story, 0o555);
+    assert.equal(probe(), "owner 65534 65534 readonly\n");
+    await chmod(story, 0o755);
+  },
+);
 
 test("with userns-remap, a worktree open to everyone or that cannot be looked at stays as before", async () => {
   const before = { user: owner, remapsUsers: false };

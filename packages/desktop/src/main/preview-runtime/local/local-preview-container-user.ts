@@ -163,8 +163,10 @@ async function remappedUser(
   return user;
 }
 
-const probeScript =
-  'printf "owner %s " "$(stat -c "%u %g" /w)"; if [ -w /w ]; then echo writable; else echo readonly; fi';
+// BusyBox's `test -w` reads the mode bits only, not an ACL: write a file.
+const probeScript = `printf 'owner %s ' "$(stat -c '%u %g' /w)"
+file="/w/.blame-write-check.$$"
+if (: >"$file") 2>/dev/null; then rm -f "$file"; echo writable; else echo readonly; fi`;
 
 /** Says what is wrong with Docker: the project's setup is not at fault. */
 export const usernsRemapMessage =
