@@ -234,10 +234,15 @@ A story is a `development-story` session (`engine/purposes/development-story.ts`
   next tries go on with the first one's branch and worktree, whatever the
   title is by then (`workspaces/story-place.ts` in the desktop): those the
   story recorded, else, for a try that stopped before that, the worktree
-  whose Git lock names the story, taken only when it holds nothing. A
-  worktree whose folder is gone, or that Git did not finish filling, is
-  made again in its place; while Git still makes it, the story waits. One
-  that may hold work and cannot be used is left as it is.
+  whose Git lock names the story, taken only when it holds nothing and
+  brought to the project's current code by a fast-forward. A worktree whose
+  folder or index is gone gets back what it lacks
+  (`workspaces/story-worktree-repair.ts`): nothing there deletes, resets or
+  replaces what may hold work. While Git still makes the worktree, the
+  story waits. A command that could not run fails the try: only a clear
+  answer (another story's worktree, another project's folder, one with no
+  link to Git, work without a record) gives the story another worktree, and
+  leaves that one as it is.
 - **Turns** (`stories/turns.ts`): a message while the agent works is queued
   by the engine (or steered into the turn with Send now); a message to a
   paused or reviewed story makes it work again, said before the turn starts.

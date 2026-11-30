@@ -26,14 +26,10 @@ export function storyWorktreeAddArguments(input: {
   branch: string;
   /** Why Git keeps it locked. */
   lock: string;
-  /** In place of a worktree Git still has, whose folder is gone. */
-  replace?: boolean;
   worktree: string;
 }) {
   return [
     ...["worktree", "add", "--lock", "--reason", input.lock],
-    // Once for the worktree Git has, once for its lock.
-    ...(input.replace ? ["--force", "--force"] : []),
     input.worktree,
     input.branch,
   ];

@@ -12,21 +12,19 @@ import {
 import { inRuntimeBackground } from "./runtime-power.ts";
 import { samePath } from "./worktree-safety.ts";
 
+/** Whether the repository has the branch; it throws when Git cannot tell. */
 export async function branchExists(
   cwd: string,
   branch: string,
   mode?: WorkspaceMode,
 ) {
-  try {
-    await runRuntimeGit(
-      cwd,
-      ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`],
-      mode ? workspaceExecution(mode) : undefined,
-    );
-    return true;
-  } catch {
-    return false;
-  }
+  const ref = `refs/heads/${branch}`;
+  const { stdout } = await runRuntimeGit(
+    cwd,
+    ["for-each-ref", "--format=%(refname)", ref],
+    mode ? workspaceExecution(mode) : undefined,
+  );
+  return stdout.split(/\r?\n/).includes(ref);
 }
 
 /** A worktree Git has, whether or not its folder is still there. */

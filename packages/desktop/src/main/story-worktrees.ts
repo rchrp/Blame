@@ -32,11 +32,14 @@ import {
 } from "./workspace-runtime-git.ts";
 import { commandText } from "./workspaces/workspace-git-service";
 import {
-  hasOwnCommits,
   storyPlace,
   storyWorktreeLock,
   type StoryPlace,
 } from "./workspaces/story-place.ts";
+import {
+  repairStoryWorktree,
+  takeUnrecordedWorktree,
+} from "./workspaces/story-worktree-repair.ts";
 import {
   removingWorktrees,
   removedWorktrees,
@@ -97,29 +100,34 @@ export async function storyWorktreeHere(input: {
 
 export async function createWorktree(input: CreateWorktreeInput) {
   if (input.direct) return directWorkspace(input);
-  const context = await worktreeCreationContext(input);
-  if (removingWorktrees.has(context.worktree))
-    throw new Error("The workspace is still being removed.");
-  if (worktreeActivity.isClosed(context.worktree))
-    worktreeActivity.open(context.worktree);
-  return worktreeActivity.run(context.worktree, async () => {
-    await prepareWorktreeCreation(context);
-    if (context.left === "ready") await lockStoryWorktree(context);
-    else await makeStoryWorktree(context);
-    if (context.unused) await startFromCurrentCode(context);
-    await completeWorktreeCreation(context);
-    return worktreeResult(context);
-  });
+  const held = new Set<string>();
+  for (;;) {
+    const context = await worktreeCreationContext(input, held);
+    if (removingWorktrees.has(context.worktree))
+      throw new Error("The workspace is still being removed.");
+    if (worktreeActivity.isClosed(context.worktree))
+      worktreeActivity.open(context.worktree);
+    const taken = await worktreeActivity.run(context.worktree, async () => {
+      await prepareWorktreeCreation(context);
+      if (!(await takeOrMakeWorktree(context))) return false;
+      await completeWorktreeCreation(context);
+      return true;
+    });
+    if (taken) return worktreeResult(context);
+    // It holds something: it stays as it is, and the story gets another.
+    held.add(context.worktree);
+  }
 }
 
 async function worktreeCreationContext(
   input: CreateWorktreeInput,
+  held: ReadonlySet<string>,
 ): Promise<WorktreeCreationContext> {
   const mode = workspaceMode(input.runtimeProfile);
   const repositoryRoot = resolveRuntimePath(input.repositoryRoot);
   const { storyId } = input;
   const [place, targetBranch] = await Promise.all([
-    storyPlace({ ...input, mode, repositoryRoot }),
+    storyPlace({ ...input, mode, repositoryRoot }, held),
     storyTargetBranch(repositoryRoot, input.targetBranch, mode),
   ]);
   return {
@@ -168,6 +176,35 @@ async function prepareWorktreeCreation(context: WorktreeCreationContext) {
   );
 }
 
+// False when the worktree found without a record holds something.
+async function takeOrMakeWorktree(context: WorktreeCreationContext) {
+  const { found, timings } = context;
+  if (!found) {
+    await assertWorktreePathAvailable(context);
+    await addStoryWorktree(context);
+    return true;
+  }
+  if (found.state === "broken")
+    await timedWorktreeCreateStep(timings, "worktree repair", () =>
+      repairStoryWorktree(context, found),
+    );
+  if (context.unrecorded && !(await takeUnrecorded(context))) return false;
+  await lockStoryWorktree(context);
+  return true;
+}
+
+async function takeUnrecorded(context: WorktreeCreationContext) {
+  const { mode, repositoryRoot, timings } = context;
+  return timedWorktreeCreateStep(timings, "unrecorded worktree", async () => {
+    const { stdout } = await runRuntimeGit(
+      repositoryRoot,
+      ["rev-parse", "--verify", storyStartPoint(context)],
+      workspaceExecution(mode),
+    );
+    return takeUnrecordedWorktree(context, stdout.trim());
+  });
+}
+
 async function lockStoryWorktree(context: WorktreeCreationContext) {
   const { mode, repositoryRoot, storyId, worktree } = context;
   try {
@@ -179,16 +216,6 @@ async function lockStoryWorktree(context: WorktreeCreationContext) {
   } catch (error) {
     if (!commandErrorText(error).includes("already locked")) throw error;
   }
-}
-
-async function makeStoryWorktree(context: WorktreeCreationContext) {
-  const { left, mode, repositoryRoot, worktree } = context;
-  // Some of its branch's files, with no index, and often the lock of one:
-  // Git can do nothing with it but remove it.
-  if (left === "half-made")
-    await removeGitWorktree(repositoryRoot, worktree, mode);
-  else if (!left) await assertWorktreePathAvailable(context);
-  await addStoryWorktree(context);
 }
 
 async function assertWorktreePathAvailable(context: WorktreeCreationContext) {
@@ -212,8 +239,7 @@ async function assertWorktreePathAvailable(context: WorktreeCreationContext) {
 }
 
 async function addStoryWorktree(context: WorktreeCreationContext) {
-  const { branch, left, mode, repositoryRoot, storyId, timings, worktree } =
-    context;
+  const { branch, mode, repositoryRoot, storyId, timings, worktree } = context;
   const git = (args: string[]) =>
     runRuntimeGit(repositoryRoot, args, workspaceExecution(mode));
   const existing = await timedWorktreeCreateStep(
@@ -228,41 +254,37 @@ async function addStoryWorktree(context: WorktreeCreationContext) {
   const args = storyWorktreeAddArguments({
     branch,
     lock: storyWorktreeLock(storyId),
-    replace: left === "no-folder",
     worktree,
   });
   try {
     await timedWorktreeCreateStep(timings, "git worktree add", () => git(args));
   } catch (error) {
-    // Git removes a worktree it could not fill, not the branch made for it:
-    // nothing would say whose it is. One in use is refused.
-    if (!existing && !(await hasOwnCommits(repositoryRoot, branch, mode)))
-      await git(["branch", "-D", branch]).catch(() => undefined);
+    // Git removes a worktree it could not fill, not the branch made for it,
+    // which nothing would say is this story's. Git refuses it while a
+    // worktree uses it.
+    if (!existing) await deleteNewBranch(context).catch(() => undefined);
     throw error;
   }
+}
+
+// The branch just made, while it has nothing its start does not.
+async function deleteNewBranch(context: WorktreeCreationContext) {
+  const { branch, mode, repositoryRoot } = context;
+  const git = (args: string[]) =>
+    runRuntimeGit(repositoryRoot, args, workspaceExecution(mode));
+  const { stdout } = await git([
+    "rev-list",
+    "--max-count=1",
+    `refs/heads/${branch}`,
+    "--not",
+    storyStartPoint(context),
+  ]);
+  if (!stdout.trim()) await git(["branch", "-D", branch]);
 }
 
 // The target's last commit: a checkout's uncommitted changes stay there.
 function storyStartPoint({ targetBranch }: WorktreeCreationContext) {
   return targetBranch ? `refs/heads/${targetBranch}` : "HEAD";
-}
-
-// As a new worktree would be, from what a try that did nothing there left.
-async function startFromCurrentCode(context: WorktreeCreationContext) {
-  const { mode, repositoryRoot, timings, worktree } = context;
-  const execution = workspaceExecution(mode);
-  await timedWorktreeCreateStep(timings, "git reset", async () => {
-    const { stdout } = await runRuntimeGit(
-      repositoryRoot,
-      ["rev-parse", "--verify", storyStartPoint(context)],
-      execution,
-    );
-    await runRuntimeGit(
-      worktree,
-      ["reset", "--hard", stdout.trim()],
-      execution,
-    );
-  });
 }
 
 async function completeWorktreeCreation(context: WorktreeCreationContext) {

@@ -7,13 +7,18 @@
 // The lock also keeps a story out of another one's worktree. Without a
 // record, a worktree may be more than what a try left: its story may have
 // been sent back from a computer that could not remove it. So it is taken
-// only when it holds nothing, and starts again from the project's current
-// code. One that cannot be used stays as it is, and the story gets another.
+// only when it holds nothing (story-worktree-repair.ts). One that cannot be
+// used stays as it is, and the story gets another.
+//
+// Nothing here changes anything. A command that could not run says nothing
+// of a worktree: the try fails, and the next one looks again. Only a clear
+// answer gives a story another worktree than its own.
 
-import { posix } from "node:path";
-import { runtimeEnvFile } from "../workspace-env.ts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { workspaceExecution, type WorkspaceMode } from "../workspace-mode.ts";
 import {
+  joinWorkspacePath,
   pathExists,
   run,
   runtimeManagedPath,
@@ -29,56 +34,63 @@ import {
 } from "../workspace-runtime-git.ts";
 import { samePath } from "../worktree-safety.ts";
 import { resolveStoryBranch } from "./story-branch-identity.ts";
+import { commandText } from "./workspace-git-service.ts";
 
 export type StoryPlace = {
   branch: string;
   worktree: string;
-  /**
-   * What Git has there: a worktree that is ready, one whose folder is gone,
-   * or one it did not finish filling. None when the worktree is to be made.
-   */
-  left?: "ready" | "no-folder" | "half-made";
-  /** Nothing was done there: it starts from the project's current code. */
-  unused?: boolean;
+  /** The worktree Git has there; none when it is to be made. */
+  found?: FoundWorktree;
+  /** Its story recorded nothing of it: it is taken only if it holds nothing. */
+  unrecorded?: boolean;
 };
 
-// The files of a whole project, listed.
-const maxBuffer = 50 * 1024 * 1024;
+export type FoundWorktree =
+  | { state: "ready" }
+  /**
+   * Its folder is gone, or Git did not finish filling it and wrote no
+   * index. `data` is what Git keeps of it; `linked`, whether its folder is
+   * there and leads to it.
+   */
+  | { state: "broken"; data: string; linked: boolean };
 
 /** Why Git keeps a story's worktree locked. Older ones do not say whose they are. */
 export function storyWorktreeLock(storyId: string) {
   return `Managed by Blame for story ${storyId}`;
 }
 
-export async function storyPlace(input: {
-  /** What the story recorded on an earlier try. */
-  branch?: string | null;
-  worktree?: string | null;
-  mode: WorkspaceMode;
-  repositoryRoot: string;
-  storyId: string;
-  storyReference: string;
-  title: string;
-}): Promise<StoryPlace> {
+export async function storyPlace(
+  input: {
+    /** What the story recorded on an earlier try. */
+    branch?: string | null;
+    worktree?: string | null;
+    mode: WorkspaceMode;
+    repositoryRoot: string;
+    storyId: string;
+    storyReference: string;
+    title: string;
+  },
+  /** Worktrees without a record that were found to hold something. */
+  held: ReadonlySet<string> = new Set(),
+): Promise<StoryPlace> {
   const { mode, repositoryRoot, storyId } = input;
   const worktrees = await registeredWorktrees(repositoryRoot, mode);
   const lock = storyWorktreeLock(storyId);
   const locked = worktrees.filter((worktree) => worktree.lock === lock);
-  if (locked.length && (await stillMaking(locked, mode)))
-    throw new Error("Git is still making this story's worktree.");
+  if (locked.length) await assertNotBeingMade(locked, mode);
 
-  const git: PlaceGit = { mode, repositoryRoot, worktrees };
   const at = (path: string) =>
     worktrees.find((worktree) => samePath(worktree.path, path));
   const placeOf = (branch: string): StoryPlace => ({
     branch,
     worktree: worktreePath({ branch, mode, repositoryRoot }),
   });
+  /** The place with the story's worktree that Git has there, if it can be used. */
   const ours = async (place: StoryPlace) => {
     const registered = at(place.worktree);
-    return registered && !ofAnotherStory(registered, lock)
-      ? registeredPlace(git, place, registered)
-      : undefined;
+    if (!registered || ofAnotherStory(registered, lock)) return undefined;
+    const found = await findWorktree({ ...place, mode, repositoryRoot });
+    return found && { ...place, found };
   };
 
   const base = storyBranch(input.storyReference, input.title);
@@ -87,7 +99,11 @@ export async function storyPlace(input: {
   if (recorded) {
     const first = taken
       ? await ours(recorded)
-      : (await onlyItsBranch(git, recorded)) && recorded;
+      : // All that is left of it is its branch, to make its worktree on.
+        !worktrees.some(({ branch }) => branch === recorded.branch) &&
+        (await branchExists(repositoryRoot, recorded.branch, mode)) &&
+        !(await pathExists(recorded.worktree)) &&
+        recorded;
     if (first) return first;
   }
 
@@ -95,9 +111,8 @@ export async function storyPlace(input: {
     const place = branch && placeOf(branch);
     // Made for another run mode, its folder is somewhere else.
     if (!place || !samePath(place.worktree, path)) continue;
-    // What cannot be read may hold something.
-    const unused = await unusedPlace(git, place).catch(() => undefined);
-    if (unused) return unused;
+    const found = held.has(place.worktree) ? undefined : await ours(place);
+    if (found) return { ...found, unrecorded: true };
   }
 
   const place = placeOf(
@@ -115,13 +130,19 @@ export async function storyPlace(input: {
 }
 
 /**
- * Whether Git is still making a worktree, whose lock its command names: in
- * the runtime VM, it goes on with a command Blame stopped waiting for.
+ * Fails while Git still makes one of these worktrees: its command names
+ * their lock. In the runtime VM, it goes on with a command Blame stopped
+ * waiting for. Killed on its own, it leaves the command that fills a new
+ * worktree, which names none: `filling` waits for any.
  */
-async function stillMaking(locked: RegisteredWorktree[], mode: WorkspaceMode) {
+export async function assertNotBeingMade(
+  locked: Pick<RegisteredWorktree, "lock" | "path">[],
+  mode: WorkspaceMode,
+  { filling = false } = {},
+) {
   const commands = await run("ps", ["-A", "-ww", "-o", "args="], {
     execution: workspaceExecution(mode),
-    maxBuffer,
+    maxBuffer: 50 * 1024 * 1024,
   }).then(
     ({ stdout }) => stdout,
     (error: unknown) => {
@@ -130,14 +151,12 @@ async function stillMaking(locked: RegisteredWorktree[], mode: WorkspaceMode) {
       return "";
     },
   );
-  return locked.some(({ lock }) => lock && commands.includes(lock));
+  if (
+    locked.some(({ lock }) => lock && commands.includes(lock)) ||
+    (filling && commands.includes("reset --hard --no-recurse-submodules"))
+  )
+    throw new Error("Git is still making this story's worktree.");
 }
-
-type PlaceGit = {
-  mode: WorkspaceMode;
-  repositoryRoot: string;
-  worktrees: RegisteredWorktree[];
-};
 
 /**
  * The place the story recorded, when it can be one of this computer's: its
@@ -174,152 +193,99 @@ function ofAnotherStory({ lock }: RegisteredWorktree, own: string) {
 }
 
 /**
- * The place as Git has it; none when it cannot be worked in. Its story may
- * have worked there: nothing of it is removed.
+ * What Git has of a registered worktree; none when its folder is not one it
+ * can be in: its link to Git is gone or leads nowhere, or it has been
+ * another project's since. Two projects whose folders have the same name
+ * keep their worktrees in the same one.
  */
-async function registeredPlace(
-  git: PlaceGit,
-  place: StoryPlace,
-  registered: RegisteredWorktree,
-): Promise<StoryPlace | undefined> {
-  if (!(await pathExists(place.worktree)))
-    // On no branch, the commit it was on may be nowhere else.
-    return registered.branch === place.branch
-      ? { ...place, left: "no-folder" }
-      : undefined;
-  return (await isWorktree(git, place)) &&
-    !(await unfilled(filesOf(place.worktree, git.mode)))
-    ? { ...place, left: "ready" }
-    : undefined;
-}
-
-/**
- * Whether the place's folder is the worktree Git has there: it may have lost
- * its link to Git, or have been another project's since. Two projects whose
- * folders have the same name keep their worktrees in the same one.
- */
-async function isWorktree(
-  { mode, worktrees }: PlaceGit,
-  { worktree }: StoryPlace,
-) {
-  const seen = await registeredWorktrees(worktree, mode).catch(() => []);
-  return seen[0] !== undefined && seen[0].path === worktrees[0]?.path;
-}
-
-/** Whether all that is left of a place is its branch, to make its worktree on. */
-async function onlyItsBranch(
-  { mode, repositoryRoot, worktrees }: PlaceGit,
-  { branch, worktree }: StoryPlace,
-) {
-  return (
-    !worktrees.some((other) => other.branch === branch) &&
-    (await branchExists(repositoryRoot, branch, mode)) &&
-    !(await pathExists(worktree))
-  );
-}
-
-/** A place whose worktree holds nothing, as a try that stopped early leaves it. */
-async function unusedPlace(
-  git: PlaceGit,
-  place: StoryPlace,
-): Promise<StoryPlace | undefined> {
-  const { mode, repositoryRoot } = git;
-  if (await hasOwnCommits(repositoryRoot, place.branch, mode)) return undefined;
-  if (!(await pathExists(place.worktree)))
-    return { ...place, left: "no-folder", unused: true };
-  if (!(await isWorktree(git, place))) return undefined;
-  const left = await emptyWorktree(place.worktree, mode);
-  return left && { ...place, left, unused: true };
-}
-
-/** Whether a branch has commits that no other branch or tag has. */
-export async function hasOwnCommits(
-  repositoryRoot: string,
-  branch: string,
-  mode: WorkspaceMode,
-) {
-  const { stdout } = await runRuntimeGit(
-    repositoryRoot,
-    [
-      "rev-list",
-      "--max-count=1",
-      `refs/heads/${branch}`,
-      "--not",
-      `--exclude=${branch}`,
-      "--branches",
-      "--tags",
-      "--remotes",
-    ],
-    workspaceExecution(mode),
-  );
-  return Boolean(stdout.trim());
-}
-
-/** What a worktree that holds no one's changes is; none when it may hold some. */
-async function emptyWorktree(
-  worktree: string,
-  mode: WorkspaceMode,
-): Promise<"ready" | "half-made" | undefined> {
-  const files = filesOf(worktree, mode);
-  if (await unfilled(files)) {
-    const [written, committed] = await Promise.all([
-      files("ls-files", "-z", "--others"),
-      files("ls-tree", "-r", "-z", "--name-only", "HEAD"),
-    ]);
-    const ofBranch = new Set(committed);
-    return written.every((path) => ofBranch.has(path))
-      ? "half-made"
-      : undefined;
+export async function findWorktree(input: {
+  mode: WorkspaceMode;
+  repositoryRoot: string;
+  worktree: string;
+}): Promise<FoundWorktree | undefined> {
+  const { mode, repositoryRoot, worktree } = input;
+  const worktrees = await registeredWorktrees(repositoryRoot, mode);
+  // Not there, or not looked at: a repair looks again before it does anything.
+  if (!(await pathExists(worktree))) {
+    const registered = worktrees.find(({ path }) => samePath(path, worktree));
+    const data = registered && (await worktreeData(input, registered.path));
+    return data ? { state: "broken", data, linked: false } : undefined;
   }
-  const changes = await files(
-    "--no-optional-locks",
-    "status",
-    "--porcelain",
-    "-z",
-    "--no-renames",
-    "--untracked-files=all",
+  if (!(await pathExists(joinWorkspacePath(worktree, ".git"))))
+    return undefined;
+  const seen = await clearAnswer(
+    async () => {
+      const { stdout } = await runRuntimeGit(
+        worktree,
+        // Its path in its repository: none, unless it is in another one.
+        ["rev-parse", "--show-prefix", "--absolute-git-dir"],
+        workspaceExecution(mode),
+      );
+      const [prefix = "", data = ""] = stdout.split(/\r?\n/);
+      const [main] = await registeredWorktrees(worktree, mode);
+      return { data, main: main?.path, prefix };
+    },
+    () => registeredWorktrees(repositoryRoot, mode),
   );
-  return changes.every(madeWithWorktree) ? "ready" : undefined;
-}
-
-type Files = (...args: string[]) => Promise<string[]>;
-
-/** What Git lists in a worktree, with `-z`. */
-function filesOf(worktree: string, mode: WorkspaceMode): Files {
-  return async (...args) => {
-    const { stdout } = await runRuntimeGit(
-      worktree,
-      args,
-      workspaceExecution(mode),
-      maxBuffer,
-    );
-    return stdout.split("\0").filter(Boolean);
-  };
+  if (!seen?.data || seen.prefix || seen.main !== worktrees[0]?.path)
+    return undefined;
+  return (await hasIndex(seen.data, mode))
+    ? { state: "ready" }
+    : { state: "broken", data: seen.data, linked: true };
 }
 
 /**
- * Whether Git did not finish filling a worktree. It writes the index last:
- * stopped before (Blame killed, the runtime VM lost), it leaves some of the
- * branch's files, all of them deleted as Git then sees it.
+ * What a command answers; nothing when it says no. It may also fail because
+ * it could not run: it says no when it fails twice, and what always works
+ * (it throws otherwise) works in between.
  */
-async function unfilled(files: Files) {
-  return (
-    !(await files("ls-files", "-z")).length &&
-    (await files("ls-tree", "-z", "--name-only", "HEAD")).length > 0
-  );
+export async function clearAnswer<T>(
+  ask: () => Promise<T>,
+  works: () => Promise<unknown>,
+): Promise<T | undefined> {
+  try {
+    return await ask();
+  } catch {
+    await works();
+    return ask().catch(() => undefined);
+  }
 }
 
-/**
- * A file Blame adds as it makes a worktree: the project's env files, where
- * the worktree comes from and what making it took. An agent may have written
- * the rest of `.blame`.
- */
-function madeWithWorktree(change: string) {
-  if (!change.startsWith("?? ")) return false;
-  const path = change.slice("?? ".length);
-  return (
-    path === ".blame/environment/source.json" ||
-    path.startsWith(".blame/logs/") ||
-    runtimeEnvFile(posix.basename(path))
-  );
+// What it prints is found by its path, as Git wrote it.
+const dataScript = `set -e
+common=$(git rev-parse --git-common-dir)
+common=$(cd "$common" && pwd -P)
+find "$common/worktrees" -maxdepth 2 -name gitdir -exec grep -lxF -- "$1/.git" {} ';'`;
+
+/** Where Git keeps what it has of a worktree whose folder is gone. */
+async function worktreeData(
+  { mode, repositoryRoot }: { mode: WorkspaceMode; repositoryRoot: string },
+  path: string,
+) {
+  const { stdout } = await run("sh", ["-c", dataScript, "sh", path], {
+    cwd: repositoryRoot,
+    execution: workspaceExecution(mode),
+  }).catch((error: unknown) => {
+    throw scriptError(`What Git keeps of ${path} could not be read.`, error);
+  });
+  return stdout
+    .trim()
+    .split("\n")[0]
+    ?.replace(/\/gitdir$/u, "");
+}
+
+/** Says what failed, and what the script said, in place of the script. */
+export function scriptError(message: string, error: unknown) {
+  const why = commandText(error, "stderr").trim();
+  return new Error(why ? `${message} ${why}` : message, { cause: error });
+}
+
+// Git writes a new worktree's index last. Stopped before (Blame killed, the
+// runtime VM lost), it leaves some of its files, all deleted as Git sees it.
+async function hasIndex(data: string, mode: WorkspaceMode) {
+  if (mode !== "local-container") return existsSync(join(data, "index"));
+  const { stdout } = await run("ls", ["-A", data], {
+    execution: workspaceExecution(mode),
+  });
+  return stdout.split(/\r?\n/).includes("index");
 }
