@@ -828,6 +828,10 @@ const damages: Array<
     (_, data) => writeFile(join(data, "HEAD"), "\0".repeat(41)),
   ],
   ["no commondir", (_, data) => rm(join(data, "commondir"))],
+  [
+    "a commondir that leads nowhere",
+    (_, data) => writeFile(join(data, "commondir"), "../../gone\n"),
+  ],
   ["no .git", (worktree) => rm(join(worktree, ".git"))],
   ["an empty .git", (worktree) => writeFile(join(worktree, ".git"), "")],
   [
@@ -880,6 +884,29 @@ for (const recorded of [true, false])
         assert.deepEqual(await tried.start(), third);
       },
     );
+
+for (const what of ["no index", "a HEAD of zeroes"])
+  test(
+    `a worktree with no folder and ${what} never holds its story back`,
+    posixOnly,
+    async (t) => {
+      const { root } = await project(t);
+      const tried = story(root, "Add login");
+      const first = await tried.start();
+      git(first.worktree, "commit", "-q", "--allow-empty", "-m", "work");
+      const work = git(first.worktree, "rev-parse", "HEAD");
+      const data = dataOf(first.worktree);
+      await rm(first.worktree, { recursive: true });
+      await damages.find(([name]) => name === what)![1](first.worktree, data);
+      const kept = (await readdir(data)).sort();
+      const next = await tried.start();
+      assert.notEqual(next.worktree, first.worktree);
+      assertComplete(next.worktree, next.branch);
+      assert.ok(!existsSync(first.worktree));
+      assert.deepEqual((await readdir(data)).sort(), kept);
+      assert.equal(git(root, "rev-parse", first.branch), work);
+    },
+  );
 
 test("a story whose worktrees are all damaged says where they are, and makes no more", async (t) => {
   const { root, branches, worktrees } = await project(t);
@@ -1029,13 +1056,26 @@ test("a worktree that lost its link is never taken for the project it is in", as
   git(root, "checkout", "-qb", "release");
   await moveOn();
   git(root, "checkout", "-q", "main");
-  for (const [number, link] of ["none", "an empty folder"].entries())
+  const links = ["none", "an empty folder", "one Git passes over"];
+  for (const [number, link] of links.entries())
     for (const recorded of [true, false]) {
       const tried = story(root, `Add login ${number} ${recorded}`);
       tried.record.targetBranch = "release";
       const first = await (recorded ? tried.start() : tried.startUnrecorded());
       await rm(join(first.worktree, ".git"));
       if (link !== "none") await mkdir(join(first.worktree, ".git"));
+      if (link === "one Git passes over") {
+        // Without its refs, Git goes on to the project around it.
+        await mkdir(join(first.worktree, ".git", "objects"));
+        await writeFile(
+          join(first.worktree, ".git", "HEAD"),
+          "ref: refs/heads/main\n",
+        );
+        assert.equal(
+          git(first.worktree, "rev-parse", "--absolute-git-dir"),
+          join(root, ".git"),
+        );
+      }
       const next = await tried.start();
       assert.notEqual(next.worktree, first.worktree);
       assertComplete(next.worktree, next.branch);
@@ -1077,20 +1117,26 @@ test("the project's current code never replaces a file of the worktree", async (
   }
 });
 
-test("unrecorded worktrees Git cannot read never hold their story back", async (t) => {
-  const { root } = await project(t);
-  const tried = story(root, "Add login");
-  const made = [await tried.startUnrecorded()];
-  for (let copy = 0; copy < 2; copy += 1) {
-    const index = join(dataOf(made.at(-1)!.worktree), "index");
-    await writeFile(index, "not an index");
-    const next = await tried.startUnrecorded();
-    assert.ok(!made.some(({ worktree }) => worktree === next.worktree));
-    assertComplete(next.worktree, next.branch);
-    assert.equal(await readFile(index, "utf8"), "not an index");
-    made.push(next);
-  }
-});
+for (const [what, file] of [
+  ["an index", "index"],
+  ["settings", "config.worktree"],
+])
+  test(`unrecorded worktrees with ${what} Git cannot read never hold their story back`, async (t) => {
+    const { root } = await project(t);
+    // Each worktree may then have settings of its own.
+    git(root, "config", "extensions.worktreeConfig", "true");
+    const tried = story(root, "Add login");
+    const made = [await tried.startUnrecorded()];
+    for (let copy = 0; copy < 2; copy += 1) {
+      const unreadable = join(dataOf(made.at(-1)!.worktree), file!);
+      await writeFile(unreadable, "not one");
+      const next = await tried.startUnrecorded();
+      assert.ok(!made.some(({ worktree }) => worktree === next.worktree));
+      assertComplete(next.worktree, next.branch);
+      assert.equal(await readFile(unreadable, "utf8"), "not one");
+      made.push(next);
+    }
+  });
 
 test("a conflict survives the loss of its folder", async (t) => {
   const { root, moveOn } = await project(t);
@@ -1196,7 +1242,8 @@ test(
     };
     const commit = "0123456789abcdef0123456789abcdef01234567";
     const branch = "ref: refs/heads/main\n";
-    const commondir = "../..\n";
+    await mkdir(join(parent, "store", "objects"), { recursive: true });
+    const commondir = "../store\n";
     const whole = await kept("whole", { HEAD: branch, commondir });
     const cases: Array<[string, string, string | undefined]> = [
       ["no-link", "none", undefined],
@@ -1221,6 +1268,11 @@ test(
         await kept("zero HEAD", { HEAD: "\0".repeat(41), commondir }),
       ],
       ["no-link", "no objects", await kept("no objects", { HEAD: branch })],
+      [
+        "no-link",
+        "lost objects",
+        await kept("lost objects", { HEAD: branch, commondir: "../gone\n" }),
+      ],
       ["linked", "absolute", whole],
       ["linked", "relative", "gitdir: ../whole\n"],
       [
@@ -1405,6 +1457,32 @@ for (const all of [false, true])
         );
     },
   );
+
+test("a restore that runs is waited for", posixOnly, async (t) => {
+  const { root, worktrees } = await project(t);
+  await writeFile(join(root, ".gitattributes"), "app.txt filter=slow\n");
+  git(root, "add", "-A");
+  git(root, "commit", "-qm", "slow files");
+  const tried = story(root, "Add login");
+  const first = await tried.start();
+  const [held, go] = ["held", "go"].map((name) => join(root, ".git", name));
+  git(root, "config", "filter.slow.clean", "cat");
+  git(
+    root,
+    "config",
+    "filter.slow.smudge",
+    `mkdir "${held}" 2>/dev/null; n=0; while [ ! -e "${go}" ]; do n=$((n+1)); [ $n -lt 200 ] || exit 1; sleep 0.05; done; cat`,
+  );
+  t.after(() => writeFile(go!, "").catch(() => undefined));
+  await rm(first.worktree, { recursive: true });
+  const restoring = tried.start();
+  await until(() => existsSync(held!));
+  await assert.rejects(tried.startUnrecorded(), /Git is still making/);
+  await writeFile(go!, "");
+  assert.deepEqual(await restoring, first);
+  assertComplete(first.worktree, first.branch);
+  assert.deepEqual(worktrees(), [first.worktree]);
+});
 
 test(
   "a restore adds nothing to a folder that is there",

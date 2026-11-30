@@ -303,7 +303,10 @@ useless() {
   if gone "$1/HEAD"; then return 0; fi
   head=$(sed -n -e '/^ref: refs\\//p' -e '/^[0-9a-f]\\{40\\}/p' "$1/HEAD") || exit
   if test -z "$head"; then return 0; fi
-  gone "$1/commondir" && gone "$1/objects"
+  common=.
+  if ! gone "$1/commondir"; then common=$(cat "$1/commondir") || exit; fi
+  case $common in /*) ;; *) common=$1/$common ;; esac
+  gone "$common/objects"
 }
 `;
 
@@ -315,7 +318,7 @@ else
     link=$(sed -n 's/^gitdir: //p' "$link") || exit
     case $link in "" | /*) ;; *) link=$1/$link ;; esac
   fi
-  if test -z "$link" || gone "$link" || useless "$link"; then echo no-link
+  if test -z "$link" || useless "$link"; then echo no-link
   else echo linked
   fi
 fi`;

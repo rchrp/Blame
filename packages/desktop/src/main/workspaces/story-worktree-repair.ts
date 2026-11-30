@@ -35,8 +35,6 @@ export const restoreScript = `set -e
 unset GIT_INDEX_FILE
 data=$1 folder=$2 files=$2.blame-restore.$$
 test -s "$data/index"
-test ! -e "$folder"
-test ! -L "$folder"
 mkdir "$files"
 trap 'rm -rf "$files"' EXIT
 git --git-dir="$data" --work-tree="$files" checkout-index --all --quiet
