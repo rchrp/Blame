@@ -61,7 +61,8 @@ export function PreviewInitializationState({
         <h3 className="font-heading text-lg font-semibold">
           Starting the preview
         </h3>
-        <p className="text-sm text-muted-foreground">
+        {/* Over the clouds, whose blues leave a muted text unreadable. */}
+        <p className="text-sm text-foreground/80">
           Its page opens here as soon as it answers.
         </p>
       </div>
@@ -77,7 +78,7 @@ export function PreviewInitializationState({
           return (
             <li
               key={`${index}-${step.label}`}
-              className="flex items-center gap-2 data-[done=true]:text-muted-foreground"
+              className="flex items-center gap-2 data-[done=true]:text-foreground/80"
               data-done={done}
             >
               {done ? (
@@ -90,7 +91,7 @@ export function PreviewInitializationState({
               )}
               <span className="min-w-0 flex-1 truncate">{step.label}</span>
               {duration === undefined ? null : (
-                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                <span className="shrink-0 text-xs text-foreground/80 tabular-nums">
                   {formatStepDuration(duration)}
                 </span>
               )}
@@ -99,7 +100,7 @@ export function PreviewInitializationState({
         })}
       </ol>
       {/* Its place is kept: the steps above do not move when it is known. */}
-      <p className="min-h-4 text-xs text-muted-foreground tabular-nums">
+      <p className="min-h-4 text-xs text-foreground/80 tabular-nums">
         {startedAt === undefined
           ? null
           : `Started ${formatStepDuration(now - startedAt)} ago`}

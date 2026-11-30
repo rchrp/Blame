@@ -751,7 +751,7 @@ export function UserStoryDrawerPanel({
                 "min-h-0 overflow-hidden",
                 tab !== "preview" && "hidden",
                 // The toolbar starts where the story's thread does.
-                hasDevelopment ? "pt-32" : "pt-24"
+                hasDevelopment ? "pt-32 max-md:pt-36" : "pt-24"
               )}
             >
               {directPreview ? (
@@ -775,7 +775,7 @@ export function UserStoryDrawerPanel({
           {hasDevelopment && (
             <TabsContent
               value="development"
-              className="min-h-0 overflow-hidden pt-32"
+              className="min-h-0 overflow-hidden pt-32 max-md:pt-36"
             >
               <DevelopmentContent
                 key={developmentFileTarget?.id ?? "development"}

@@ -65,7 +65,9 @@ export type StoryProgressInput = {
   place: StoryPlace
   /** The person's server it runs on; none when this computer has no such server. */
   server?: StoryServer
+  /** What the queue says of it: nothing, or not read yet when not `queueKnown`. */
   queue?: StoryQueueEntry
+  queueKnown: boolean
   move?: StoryMove
   cleaning?: boolean
 }
@@ -135,7 +137,12 @@ function queuedProgress(input: StoryProgressInput): StoryProgress {
       retry: true,
       text: "Blame tries again on its own",
     }
-  return { ...plain("queued", input), text: "Waiting to start" }
+  // A window that does not know the queue does not guess.
+  return plain(
+    "queued",
+    input,
+    input.queueKnown ? "Waiting to start" : undefined
+  )
 }
 
 function workingProgress(input: StoryProgressInput): StoryProgress {

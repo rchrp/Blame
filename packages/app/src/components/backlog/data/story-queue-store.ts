@@ -52,6 +52,15 @@ export function useStoryQueueEntry(storyId: string | undefined) {
   )
 }
 
+/** Whether this window was told the queue: the small status one is not. */
+export function useStoryQueueKnown() {
+  return React.useSyncExternalStore(
+    subscribe,
+    () => entries !== undefined,
+    () => false
+  )
+}
+
 /** Every queued story's wait: a new map each time one changes. */
 export function useStoryWaits(): ReadonlyMap<string, StoryWaitReason> {
   return React.useSyncExternalStore(

@@ -1,7 +1,10 @@
 import * as React from "react"
 
 import type { UserStory } from "@/components/backlog/data/backlog-data"
-import { useStoryQueueEntry } from "@/components/backlog/data/story-queue-store"
+import {
+  useStoryQueueEntry,
+  useStoryQueueKnown,
+} from "@/components/backlog/data/story-queue-store"
 import {
   storyPlace,
   type StoryServer,
@@ -34,9 +37,19 @@ export function useStoryProgress(
 ) {
   const { place, server } = useStoryPlace(story)
   const queue = useStoryQueueEntry(story.id)
+  const queueKnown = useStoryQueueKnown()
   const move = useStoryMove(story.id)
   return React.useMemo(
-    () => storyProgress({ cleaning, move, place, queue, server, story }),
-    [cleaning, move, place, queue, server, story]
+    () =>
+      storyProgress({
+        cleaning,
+        move,
+        place,
+        queue,
+        queueKnown,
+        server,
+        story,
+      }),
+    [cleaning, move, place, queue, queueKnown, server, story]
   )
 }

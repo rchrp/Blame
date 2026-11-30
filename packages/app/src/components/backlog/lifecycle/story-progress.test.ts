@@ -17,6 +17,7 @@ function progress(
   } = {}
 ) {
   return storyProgress({
+    queueKnown: true,
     ...(place === "server" ? { server: vps } : {}),
     ...input,
     place,
@@ -319,7 +320,11 @@ test("a story on a server tells when the server is away", () => {
 
 test("a story on a server this computer does not have says so", () => {
   for (const status of ["ready", "in-progress", "in-review"] as const) {
-    const shown = storyProgress({ place: "server", story: { status } })
+    const shown = storyProgress({
+      place: "server",
+      queueKnown: true,
+      story: { status },
+    })
     assert.equal(shown.attention, true)
     assert.equal(shown.text, "Its server is not set up on this computer")
   }
@@ -373,6 +378,17 @@ test("the other stages say it with their badge alone", () => {
         [stage, badge, undefined, false]
       )
     }
+})
+
+test("a window that does not know the queue guesses nothing of it", () => {
+  for (const place of places) {
+    const unknown = progress(place, { queueKnown: false })
+    assert.deepEqual(
+      [unknown.stage, unknown.badge, unknown.text],
+      ["queued", "Queued", undefined]
+    )
+    assert.equal(progress(place).text, "Waiting to start")
+  }
 })
 
 test("a step's beginning is kept when it was seen, and never guessed", () => {
