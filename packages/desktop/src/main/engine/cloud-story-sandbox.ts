@@ -19,6 +19,8 @@ export type CloudStory = {
   targetBranch?: string | null;
   /** The story's branch, once known; one is named from its title before. */
   branch?: string | null;
+  /** Its agent's conversation, once it started: its sandbox has its work. */
+  session?: string | null;
   /** When the person agreed to send projects to Blame's cloud. */
   consentAt?: string;
 };
@@ -87,6 +89,12 @@ export async function wakeCloudStory(
   const projectPath = deps.projectPath(story.projectId);
   let session = await deps.previews.find(story.storyId);
   assertNeeded();
+  // One that cannot wake (its runner was replaced since) before its agent
+  // ever started has nothing to lose: it is made again.
+  if (session?.state.host === "failed" && !story.session && projectPath) {
+    await deps.previews.command(session.id, { type: "destroy-host" });
+    session = null;
+  }
   if (!session) {
     if (!projectPath)
       throw new Error("Open the story's project to start its cloud sandbox.");

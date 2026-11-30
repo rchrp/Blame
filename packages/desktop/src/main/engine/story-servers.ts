@@ -538,6 +538,7 @@ export class StoryServers {
       title: placement.title ?? "",
       targetBranch: placement.targetBranch ?? null,
       branch: placement.branch ?? null,
+      session: placement.session ?? null,
       status: placement.status,
       agentStatus: placement.agentStatus ?? null,
       waitsFor: placement.waitsFor,
