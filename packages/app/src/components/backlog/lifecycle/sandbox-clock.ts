@@ -5,6 +5,10 @@ import type { PreviewSessionView } from "@blame/preview-runtime"
 // was shown never goes back: an answer that comes out a little lower holds
 // it until the real total catches up, so nothing is ever counted twice.
 
+// An answer says nothing of what came long after it, sleep included: with
+// no newer one, the time waits rather than run ahead.
+const maxLiveMs = 90_000
+
 type SandboxUsage = NonNullable<PreviewSessionView["usage"]>
 
 export type SandboxClock = {
@@ -24,7 +28,8 @@ export type SandboxClock = {
 export function nextSandboxClock(
   previous: SandboxClock | undefined,
   usage: SandboxUsage,
-  running: boolean
+  running: boolean,
+  now: number
 ): SandboxClock | undefined {
   const observedAt = Date.parse(usage.observedAt)
   if (!Number.isFinite(observedAt)) return previous
@@ -41,11 +46,18 @@ export function nextSandboxClock(
     }
   // A late answer, after a newer one: the newer one holds.
   if (observedAt < previous.answer.observedAt) return previous
+  // Awake again, with the total from before it slept: it runs from now.
+  if (running && !previous.running && observedAt === previous.answer.observedAt)
+    return { ...previous, at: Math.max(previous.at, now), running }
   const bothRunning = previous.running && running
   const leavesOutRun = apiLeavesOutRun(previous, answer, bothRunning)
   return {
     answer,
-    at: observedAt,
+    // The same total again counts from where it did.
+    at:
+      bothRunning && observedAt === previous.answer.observedAt
+        ? previous.at
+        : observedAt,
     costUsd: Math.max(previous.costUsd, usage.estimatedCostUsd),
     leavesOutRun,
     running,
@@ -53,7 +65,7 @@ export function nextSandboxClock(
       ? Math.max(
           answer.activeSeconds,
           previous.seconds +
-            (bothRunning ? (observedAt - previous.at) / 1000 : 0)
+            (bothRunning ? Math.max(0, observedAt - previous.at) / 1000 : 0)
         )
       : answer.activeSeconds,
     shown: previous.shown,
@@ -62,8 +74,10 @@ export function nextSandboxClock(
 
 /** The seconds to show now. */
 export function sandboxClockSeconds(clock: SandboxClock, now: number) {
-  const since = clock.running ? Math.max(0, now - clock.at) / 1000 : 0
-  return Math.max(clock.shown, Math.floor(clock.seconds + since))
+  const live = clock.running
+    ? Math.min(Math.max(0, now - clock.at), maxLiveMs) / 1000
+    : 0
+  return Math.max(clock.shown, Math.floor(clock.seconds + live))
 }
 
 // An older API's total does not move between two answers more than a second

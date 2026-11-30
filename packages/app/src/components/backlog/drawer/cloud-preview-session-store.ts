@@ -112,7 +112,8 @@ function publishSandboxClock(session: PreviewSessionView) {
   const next = nextSandboxClock(
     previous,
     session.usage,
-    session.state.host === "running"
+    session.state.host === "running",
+    Date.now()
   )
   if (!next || next === previous) return
   clocks.set(session.id, next)

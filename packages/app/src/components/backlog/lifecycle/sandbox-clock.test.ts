@@ -30,7 +30,24 @@ class Screen {
         estimatedCostUsd,
         observedAt: new Date(at(second)).toISOString(),
       },
-      running
+      running,
+      at(second)
+    )
+    return this.show(second)
+  }
+
+  /** The same answer, read again later: its sandbox may have woken. */
+  again(second: number, running: boolean) {
+    const { activeSeconds, observedAt } = this.clock!.answer
+    this.clock = nextSandboxClock(
+      this.clock,
+      {
+        activeSeconds,
+        estimatedCostUsd: 0,
+        observedAt: new Date(observedAt).toISOString(),
+      },
+      running,
+      at(second)
     )
     return this.show(second)
   }
@@ -72,6 +89,29 @@ test("the total holds when the drawer closes and opens again", () => {
   // what it would have been is never shown.
   assert.equal(screen.answer(1_800, 165), 165)
   assert.equal(screen.show(1_801), 166)
+  screen.neverWentBack()
+})
+
+test("waking up never counts the time it slept", () => {
+  const screen = new Screen()
+  screen.answer(0, 754, false)
+  assert.equal(screen.show(7_200), 754)
+  // Awake two hours later, with the total from before it slept.
+  assert.equal(screen.again(7_200, true), 754)
+  assert.equal(screen.again(7_202, true), 756, "it runs from when it woke")
+  assert.equal(screen.show(7_205), 759)
+  assert.equal(screen.answer(7_206, 760), 760)
+  screen.neverWentBack()
+})
+
+test("an answer from long ago never makes the time run ahead", () => {
+  const screen = new Screen()
+  // First seen awake, with a total from two hours ago.
+  screen.answer(0, 754)
+  assert.equal(screen.show(7_200), 754 + 90)
+  assert.equal(screen.answer(7_201, 800), 844, "held")
+  assert.equal(screen.show(7_230), 844)
+  assert.equal(screen.show(7_246), 845, "and caught up with, soon after")
   screen.neverWentBack()
 })
 
@@ -127,7 +167,8 @@ test("the same answer read twice is not an older API's", () => {
     nextSandboxClock(
       clock,
       { activeSeconds: 0, estimatedCostUsd: 0, observedAt: "" },
-      true
+      true,
+      at(3)
     ),
     clock
   )
