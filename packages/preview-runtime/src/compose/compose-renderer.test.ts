@@ -35,6 +35,27 @@ const local: LocalComposeTarget = {
   fileMounts: [{ source: "/home/blame/env/story/.env", target: ".env" }],
 };
 
+test("project code runs as the project user where Docker maps container users", () => {
+  const named = plan({});
+  for (const service of named.services)
+    service.user = service.id === "db" ? "postgres" : "node";
+  // Kept with regular Docker and in the sandbox, as before.
+  for (const target of [local, sandbox]) {
+    const { services } = render(named, target);
+    assert.equal(services.frontend!.user, "node");
+    assert.equal(services.db!.user, "postgres");
+  }
+  const rootless = { ...local, projectUser: "0:0", remapsUsers: true };
+  const { services } = render(named, rootless);
+  assert.equal(services.frontend!.user, "0:0");
+  assert.equal(services.backend!.user, "0:0");
+  assert.equal(services.db!.user, "postgres", "it has no workspace");
+  for (const [id, service] of Object.entries(services))
+    if (id.startsWith("setup-")) assert.equal(service.user, "0:0", id);
+  // An image that only runs a dependency keeps its own user there too.
+  assert.equal(render(plan({}), rootless).services.db!.user, undefined);
+});
+
 test("renders hardened sandbox services with a shared loopback", () => {
   const compose = render(plan({ loopback: true }), sandbox);
   const { frontend, backend } = compose.services;

@@ -584,25 +584,42 @@ export class ComposeEngine {
   }
 
   // One host command creates the missing volumes, gives each to its owner
-  // and reports when every volume was created. The owner applies at
-  // creation only: an image such as Postgres then takes over its own data
-  // directory. Without root on the Docker host, a throwaway container
-  // changes the owner.
+  // and reports when every volume was created. The owner is a container
+  // user and applies at creation only: an image such as Postgres then takes
+  // over its own data directory. Without root on the Docker host, a
+  // throwaway container changes the owner; the containers' root, the
+  // project user of rootless Docker, owns a new volume already.
+  //
+  // A shared cache that rootless Docker's project user does not own was
+  // filled by a Blame that ran project code as another user: it is given
+  // back once. Package managers run as root keep the owner of the files
+  // they copy from it, which would reach the worktree.
   private async ensureVolumes(rendered: RenderedCompose, owner: EngineOwner) {
     if (!rendered.volumes.length) return {} as Record<string, string>;
     const script = rendered.volumes
-      .map(({ name, owner: kind, shared }) => {
+      .map(({ name, owner: kind, shared, reclaimed }) => {
         const labels = `--label blame.preview=true${shared ? " --label blame.shared=true" : ""}`;
         const volume = shellQuote(name);
         const identity = `${owner.uid}:${owner.gid}`;
         const chown =
-          kind === "project"
+          kind === "project" && identity !== "0:0"
             ? `if [ "$(id -u)" = 0 ]; then chown ${identity} "$(docker volume inspect --format '{{.Mountpoint}}' ${volume})"; else docker run --rm --network none --user 0:0 -v ${volume}:/v ${ownershipImage} chown ${identity} /v; fi`
             : ":";
         return [
           `if ! docker volume inspect ${volume} >/dev/null 2>&1; then`,
           `  docker volume create ${labels} ${volume} >/dev/null`,
           `  ${chown}`,
+          ...(reclaimed && identity === "0:0"
+            ? [
+                `elif [ "$(id -u)" != 0 ]; then`,
+                // On the host, the containers' root is the user of this
+                // command. One whose owner cannot be read stays as it is.
+                `  owner="$(stat -c %u "$(docker volume inspect --format '{{.Mountpoint}}' ${volume})" 2>/dev/null || true)"`,
+                `  if [ -n "$owner" ] && [ "$owner" != "$(id -u)" ]; then`,
+                `    docker run --rm --network none --user 0:0 -v ${volume}:/v ${ownershipImage} chown -R 0:0 /v >/dev/null 2>&1 || true`,
+                `  fi`,
+              ]
+            : []),
           `fi`,
           `printf '%s\\t%s\\n' ${volume} "$(docker volume inspect --format '{{.CreatedAt}}' ${volume})"`,
         ].join("\n");

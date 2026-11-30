@@ -118,6 +118,7 @@ export function renderCompose(
       owner,
       shared,
       tracksSetup,
+      ...(shared && remapsUsers(target) ? { reclaimed: true } : {}),
     })),
     serviceVolumes,
   };
@@ -242,12 +243,19 @@ function runtimeService(service: ServiceLaunchPlan, context: RenderContext) {
 // and runs other containers as the project user, but a database entrypoint
 // must give its data directory to its own user and switch to it: known
 // database images keep their user there with just the capabilities that
-// takes, and no-new-privileges still applies.
+// takes, and no-new-privileges still applies. A user the manifest names is
+// kept, except for project code where Docker maps container users to other
+// ids: only the project user could write to the workspace there.
 function serviceUser(service: ServiceLaunchPlan, target: ComposeTarget) {
-  if (service.user) return service.user;
+  if (service.user && !(remapsUsers(target) && needsWorkspace(service)))
+    return service.user;
   if (target.kind === "local" && !needsWorkspace(service)) return undefined;
   if (ownsItsDataDirectory(service)) return undefined;
   return target.projectUser;
+}
+
+function remapsUsers(target: ComposeTarget) {
+  return target.kind === "local" && target.remapsUsers === true;
 }
 
 const databaseCapabilities = [

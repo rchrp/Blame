@@ -35,7 +35,15 @@ export type LocalComposeTarget = {
   projectName: string;
   /** The worktree path on the Docker host. */
   workspacePath: string;
+  /** The container user that is the worktree's owner on the Docker host. */
   projectUser: string;
+  /**
+   * Set when container users are not the Docker host's own (rootless Docker,
+   * userns-remap): of them, only `projectUser` is the worktree's owner, so
+   * project code runs as that user even where the manifest names another
+   * one, which could only read the workspace.
+   */
+  remapsUsers?: boolean;
   /** Host port on 127.0.0.1 of every endpoint, keyed `service:endpoint`. */
   hostPorts: Record<string, number>;
   /** Hash of the dependency manifests: worktrees that share it share installs. */
@@ -66,6 +74,12 @@ export type EngineVolume = {
   owner: "project" | "root";
   shared: boolean;
   tracksSetup: boolean;
+  /**
+   * Given back to the project user, with all it holds, when it was created
+   * for another one. Never a volume of the story's own, which may be the
+   * data directory of a database that took it over.
+   */
+  reclaimed?: boolean;
 };
 
 export type MountedVolume = EngineVolume & { alias: string; target: string };

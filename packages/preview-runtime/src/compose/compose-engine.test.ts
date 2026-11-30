@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import test from "node:test";
 import type { PreviewExecutionPlan } from "../domain/execution-plan.js";
 import { ComposeEngine } from "./compose-engine.js";
@@ -74,6 +78,60 @@ test("writes the Compose file once and prepares owned volumes", async () => {
   assert.match(volumeScript[2]!, /blame_node_modules_abc123/);
   assert.equal(host.files.get("/state/story-a/compose.yaml"), rendered.yaml);
 });
+
+// The script that prepares the volumes, run by a real shell against stand-ins
+// of `docker`, `stat` and `id`: a host whose user is 1000, outside root.
+test(
+  "gives back, once, the shared caches another user filled, and never a story's own volume",
+  { skip: process.platform === "win32" && "needs a POSIX shell" },
+  async () => {
+    const script = async (
+      options: { projectUser: string; remapsUsers?: boolean },
+      owner: { uid: number; gid: number },
+    ) => {
+      const host = new FakeHost();
+      const rendered = renderCompose(plan(), {
+        ...target("story-a"),
+        ...options,
+      });
+      await engineFor(host, "story-a").prepare(rendered, owner);
+      return host.commands.find(([command]) => command === "sh")![2]!;
+    };
+    const root = { uid: 0, gid: 0 };
+    const rootless = await script(
+      { projectUser: "0:0", remapsUsers: true },
+      root,
+    );
+    const chowns = ["blame_node_modules_abc123"].map(
+      (name) =>
+        `run --rm --network none --user 0:0 -v ${name}:/v busybox:1.37.0 chown -R 0:0 /v`,
+    );
+    const filled = runVolumeScript(rootless, { owner: "100999" });
+    assert.equal(filled.status, 0, filled.stderr);
+    assert.deepEqual(filled.runs, chowns, "not the database's volume");
+    // Given back, it belongs to the host's user: nothing more to do.
+    assert.deepEqual(runVolumeScript(rootless, { owner: "1000" }).runs, []);
+    // Nothing is known of its owner, or it cannot be given back.
+    assert.deepEqual(runVolumeScript(rootless, { owner: "" }).runs, []);
+    const refused = runVolumeScript(rootless, { owner: "100999", fail: true });
+    assert.equal(refused.status, 0, "its root reads it as it is");
+    assert.match(refused.stdout, /^blame_node_modules_abc123\t2026$/m);
+    // New volumes belong to the containers' root already.
+    assert.deepEqual(
+      runVolumeScript(rootless, { owner: "100999", missing: true }).runs,
+      [],
+    );
+    // Regular Docker leaves existing volumes as they are, root's included.
+    for (const [options, owner] of [
+      [{ projectUser: "1001:1001" }, { uid: 1001, gid: 1001 }],
+      [{ projectUser: "0:0" }, root],
+    ] as const)
+      assert.deepEqual(
+        runVolumeScript(await script(options, owner), { owner: "100999" }).runs,
+        [],
+      );
+  },
+);
 
 test("reruns the install when its node_modules volume is recreated", async () => {
   const host = new FakeHost();
@@ -151,6 +209,42 @@ test("stops without removing containers unless asked", async () => {
   assert.ok(stop!.includes("stop"));
   assert.ok(down!.includes("down"));
 });
+
+function runVolumeScript(
+  script: string,
+  volumes: { owner: string; missing?: boolean; fail?: boolean },
+) {
+  const directory = mkdtempSync(join(tmpdir(), "blame-volumes-"));
+  const log = join(directory, "runs");
+  const executable = (name: string, body: string) =>
+    writeFileSync(join(directory, name), `#!/bin/sh\n${body}\n`, {
+      mode: 0o755,
+    });
+  try {
+    writeFileSync(log, "");
+    executable("id", "echo 1000");
+    executable("stat", `echo '${volumes.owner}'`);
+    executable(
+      "docker",
+      `case "$1 $2" in
+"volume inspect")
+  case "$*" in *Mountpoint*) echo /volume ;; *CreatedAt*) echo 2026 ;; *) exit ${volumes.missing ? 1 : 0} ;; esac ;;
+"run --rm") echo "$*" >>"${log}"; exit ${volumes.fail ? 1 : 0} ;;
+esac`,
+    );
+    const result = spawnSync("sh", ["-c", script], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${directory}${delimiter}${process.env.PATH}`,
+      },
+    });
+    const runs = readFileSync(log, "utf8").split("\n").filter(Boolean);
+    return { ...result, runs };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
 
 const owner = { uid: 1001, gid: 1001 };
 const fingerprints = { lockfiles: async () => "lock-1" };
