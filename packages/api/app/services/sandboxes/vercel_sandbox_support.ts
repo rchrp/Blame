@@ -70,6 +70,9 @@ export function hasAgentServer(handle: Pick<VercelRuntimeHandle, 'gatewayPorts'>
   return handle.gatewayPorts.includes(agentServerSandbox.gatewayPort)
 }
 
+/** Its provider stopped a sandbox the account has as running. */
+export const sandboxStoppedProviderCode = 'sandbox_stopped'
+
 /** The same, as the provider says: what a sandbox with no handle publishes. */
 export function publishesAgentServer(sandbox: { routes?: Array<{ port?: number }> }) {
   return Boolean(sandbox.routes?.some(({ port }) => port === agentServerSandbox.gatewayPort))

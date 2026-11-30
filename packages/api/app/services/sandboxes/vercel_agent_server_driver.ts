@@ -4,6 +4,7 @@ import VercelSandboxDriver, {
 } from '#services/sandboxes/vercel_sandbox_driver'
 import {
   backgroundRunnerCallOptions,
+  sandboxStoppedProviderCode,
   vercelHandle,
   type VercelRuntimeHandle,
 } from '#services/sandboxes/vercel_sandbox_support'
@@ -191,6 +192,7 @@ export default class VercelAgentServerDriver {
       throw new PreviewRuntimeError({
         code: 'ENDPOINT_NOT_LISTENING',
         message: 'Start the cloud sandbox before its agent.',
+        providerCode: sandboxStoppedProviderCode,
         retryable: true,
       })
     }

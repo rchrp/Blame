@@ -1,6 +1,8 @@
 import PreviewSessionRepository from '#services/preview_sessions/preview_session_repository'
 import PreviewDistributedLock from '#services/preview_sessions/preview_distributed_lock'
 import PreviewLeaseService from '#services/preview_sessions/preview_lease_service'
+import { keepsAgentWork } from '#services/preview_sessions/preview_session_reuse'
+import PreviewSessionService from '#services/preview_sessions/preview_session_service'
 import PreviewCapabilityService from '#services/preview_gateway/preview_capability_service'
 import { opaqueRouteId } from '#services/preview_gateway/preview_edge_route_service'
 import ServerTokensService from '#services/server_tokens_service'
@@ -9,6 +11,7 @@ import WorkspaceArtifactService from '#services/workspace_artifacts/workspace_ar
 import VercelAgentServerDriver, {
   type AgentServerProviderRoute,
 } from '#services/sandboxes/vercel_agent_server_driver'
+import { sandboxStoppedProviderCode } from '#services/sandboxes/vercel_sandbox_support'
 import User from '#models/user'
 import UserStory from '#models/user_story'
 import Project from '#models/project'
@@ -22,6 +25,7 @@ import {
   type AgentProjectSandboxSource,
   type RuntimeHandle,
 } from '@blame/preview-runtime'
+import { randomUUID } from 'node:crypto'
 
 // The agent of a Cloud Sandbox story (~/Documents/Blame-server/AGENT-CLOUD.md):
 // the Blame server in the story's own sandbox. Woken by the app when the
@@ -56,6 +60,7 @@ export type PreviewAgentServerDependencies = {
     PreviewSessionRepository,
     'get' | 'getRuntimeHandle' | 'latestForUserStory' | 'save' | 'setRuntimeHandle'
   >
+  sessions?: Pick<PreviewSessionService, 'command'>
   tokens?: Pick<ServerTokensService, 'mint' | 'offer'>
   owner?: (ownerUserId: string) => Promise<User>
   apiUrl?: () => string
@@ -86,7 +91,11 @@ type RecordTargetBranch = (
   instead?: string
 ) => Promise<boolean>
 
-type AgentHandle = RuntimeHandle & { agentGithubAccess?: AgentGithubAccess }
+type AgentHandle = RuntimeHandle & {
+  agentGithubAccess?: AgentGithubAccess
+  /** Recorded as the story's for an import that did not end yet. */
+  agentTargetBranch?: string
+}
 
 export type AgentServerGrant = {
   sessionId: string
@@ -104,6 +113,7 @@ export default class PreviewAgentServerService {
   private readonly lease: Pick<PreviewLeaseService, 'renew'>
   private readonly lock: Pick<PreviewDistributedLock, 'withLock'>
   private readonly repository: NonNullable<PreviewAgentServerDependencies['repository']>
+  private readonly sessions: Pick<PreviewSessionService, 'command'>
   private readonly tokens: Pick<ServerTokensService, 'mint' | 'offer'>
   private readonly owner: (ownerUserId: string) => Promise<User>
   private readonly apiUrl: () => string
@@ -121,6 +131,7 @@ export default class PreviewAgentServerService {
     this.lease = dependencies.lease ?? new PreviewLeaseService()
     this.lock = dependencies.lock ?? new PreviewDistributedLock()
     this.repository = dependencies.repository ?? new PreviewSessionRepository()
+    this.sessions = dependencies.sessions ?? new PreviewSessionService()
     this.tokens = dependencies.tokens ?? new ServerTokensService()
     this.owner = dependencies.owner ?? ((id) => User.findOrFail(id))
     this.apiUrl = dependencies.apiUrl ?? publicApiUrl
@@ -156,12 +167,27 @@ export default class PreviewAgentServerService {
    * The story's agent reached in its running sandbox, in as few calls to the
    * provider as its runner allows: its project first when the sandbox has
    * none, then its server unless it runs. Without a project there or given,
-   * nothing starts: the app sends it.
+   * nothing starts: the app sends it. One its provider stopped (at its time
+   * limit, say) is woken first, as any other.
    */
-  async launch(
+  async launch(ownerUserId: string, sessionId: string, input: LaunchInput = {}) {
+    try {
+      return await this.launchRunning(ownerUserId, sessionId, input)
+    } catch (error) {
+      if (
+        !(error instanceof PreviewRuntimeError) ||
+        error.failure.providerCode !== sandboxStoppedProviderCode
+      )
+        throw error
+      await this.sessions.command(ownerUserId, sessionId, { type: 'resume-host' }, randomUUID())
+      return this.launchRunning(ownerUserId, sessionId, input)
+    }
+  }
+
+  private async launchRunning(
     ownerUserId: string,
     sessionId: string,
-    input: { githubAccess?: AgentGithubAccess; project?: UploadedProject } = {}
+    input: LaunchInput
   ): Promise<AgentServerGrant | { needsProject: true }> {
     return this.lock.withLock(sessionId, async ({ fencingToken }) => {
       const { handle, storyId, runnerVersion } = await this.runningHandle(ownerUserId, sessionId)
@@ -174,6 +200,7 @@ export default class PreviewAgentServerService {
         ? await this.launchAtOnce(launch)
         : await this.launchInSteps(launch)
       if (!route) return { needsProject: true }
+      delete (handle as AgentHandle).agentTargetBranch
       // The handle now declares the reserved port, if it did not yet.
       await this.repository.setRuntimeHandle(sessionId, handle)
       await this.lease.renew(sessionId, ownerUserId)
@@ -194,7 +221,9 @@ export default class PreviewAgentServerService {
       // Both before its agent may start: its work makes the sandbox one
       // nothing may replace, and it reads where its story merges back.
       await this.holdWorkspace(sessionId)
-      recorded = await this.recordTargetBranch(storyId, project.targetBranch)
+      recorded = await this.recordUploadedBranch(launch, project.targetBranch)
+    } else if (!(await this.holdFoundProject(ownerUserId, sessionId, handle))) {
+      return undefined
     }
     const offer = await this.tokens.offer(await this.owner(ownerUserId), cloudServerId(storyId))
     const request = {
@@ -245,6 +274,7 @@ export default class PreviewAgentServerService {
     storyId: string,
     handle: RuntimeHandle
   ) {
+    await this.holdFoundProject(ownerUserId, sessionId, handle)
     const status = await this.driver.agentServerStatus(handle)
     const token = status.running
       ? undefined
@@ -324,6 +354,33 @@ export default class PreviewAgentServerService {
       })
       return this.imported(ownerUserId, sessionId, imported)
     })
+  }
+
+  // Whether the sandbox has its story's project. One whose import ended
+  // without an answer (the API restarted, the provider's was lost) has it
+  // unmarked: marked before its agent starts, whose work is only there.
+  private async holdFoundProject(ownerUserId: string, sessionId: string, handle: RuntimeHandle) {
+    const session = await this.repository.get(sessionId)
+    if (session && keepsAgentWork(session)) return true
+    const project = await this.driver.agentProjectStatus(handle)
+    if (project) await this.imported(ownerUserId, sessionId, project)
+    return Boolean(project)
+  }
+
+  // Where the story merges back, recorded before an import that may fail. A
+  // later try from another branch takes its place, never that of a branch
+  // the person chose.
+  private async recordUploadedBranch({ storyId, sessionId, handle }: Launch, targetBranch: string) {
+    const earlier = (handle as AgentHandle).agentTargetBranch
+    if (earlier === targetBranch) return true
+    const recorded =
+      (await this.recordTargetBranch(storyId, targetBranch)) ||
+      (earlier !== undefined && (await this.recordTargetBranch(storyId, targetBranch, earlier)))
+    if (recorded) {
+      ;(handle as AgentHandle).agentTargetBranch = targetBranch
+      await this.repository.setRuntimeHandle(sessionId, handle)
+    }
+    return recorded
   }
 
   // Its sandbox is never replaced from now, nor its snapshots let go.
@@ -486,6 +543,8 @@ export default class PreviewAgentServerService {
     return session
   }
 }
+
+type LaunchInput = { githubAccess?: AgentGithubAccess; project?: UploadedProject }
 
 type Launch = {
   ownerUserId: string

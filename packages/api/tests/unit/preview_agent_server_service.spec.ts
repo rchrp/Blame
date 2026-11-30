@@ -2,7 +2,8 @@ import PreviewAgentServerService, {
   agentServerRouteId,
   cloudServerId,
 } from '#services/preview_sessions/preview_agent_server_service'
-import { agentServerSandbox, type RuntimeHandle } from '@blame/preview-runtime'
+import { sandboxStoppedProviderCode } from '#services/sandboxes/vercel_sandbox_support'
+import { agentServerSandbox, PreviewRuntimeError, type RuntimeHandle } from '@blame/preview-runtime'
 import { test } from '@japa/runner'
 
 const sessionId = 'preview_0123456789abcdef0123456789abcdef'
@@ -23,8 +24,15 @@ function harness(
     /** Where its story already merges back. */
     targetBranch?: string
     launchFails?: boolean
+    /** How many launches find the sandbox stopped by its provider. */
+    stopped?: number
   } = {}
 ) {
+  let sync = 'clean'
+  const held = () =>
+    options.holds
+      ? { storyId, branch: 'blame/kept', targetBranch: options.holds, head: 'abc' }
+      : null
   const handle = {
     kind: 'vercel-sandbox',
     sandboxName: 'blame-x',
@@ -33,7 +41,11 @@ function harness(
     fencingToken: 1,
     gatewayPorts: [43_000],
     ...(options.github ? { agentGithubAccess: options.github } : {}),
-  } as unknown as RuntimeHandle & { gatewayPorts: number[]; agentGithubAccess?: string }
+  } as unknown as RuntimeHandle & {
+    gatewayPorts: number[]
+    agentGithubAccess?: string
+    agentTargetBranch?: string
+  }
   const calls: Array<[string, unknown]> = []
   let targetBranch = options.targetBranch
   const service = new PreviewAgentServerService({
@@ -54,7 +66,7 @@ function harness(
       },
     },
     driver: {
-      agentProjectStatus: async () => null,
+      agentProjectStatus: async () => held(),
       exportAgentProject: async (_runtime, branch) => {
         calls.push(['export', branch])
         return { branch, head: 'def', sha256: 'c'.repeat(64), size: 5 }
@@ -80,9 +92,16 @@ function harness(
       launchAgent: async (runtime, input) => {
         calls.push(['launch', input])
         if (options.launchFails) throw new Error('the provider did not answer')
-        const there = options.holds
-          ? { storyId, branch: 'blame/kept', targetBranch: options.holds, head: 'abc' }
-          : null
+        if (options.stopped) {
+          options.stopped -= 1
+          throw new PreviewRuntimeError({
+            code: 'ENDPOINT_NOT_LISTENING',
+            message: 'Start the cloud sandbox before its agent.',
+            providerCode: sandboxStoppedProviderCode,
+            retryable: true,
+          })
+        }
+        const there = held()
         if (!there && !input.project) return { launched: false, project: null }
         if (there && input.project && input.project.targetBranch !== there.targetBranch)
           return { launched: false, project: there }
@@ -139,7 +158,7 @@ function harness(
           userStoryId: storyId,
           revision: 4,
           runnerVersion: options.runner,
-          state: { host: options.host ?? 'running', preview: 'starting', sync: 'clean' },
+          state: { host: options.host ?? 'running', preview: 'starting', sync },
         }) as never,
       getRuntimeHandle: async () => handle,
       latestForUserStory: async (_owner, story) =>
@@ -148,7 +167,14 @@ function harness(
           : undefined,
       setRuntimeHandle: async () => undefined,
       save: async (record) => {
+        sync = record.state.sync
         calls.push(['save', { sync: record.state.sync, source: record.sourceRevision }])
+      },
+    },
+    sessions: {
+      command: async (owner, id, command) => {
+        calls.push(['command', { owner, id, type: command.type }])
+        return {} as never
       },
     },
     tokens: {
@@ -343,6 +369,83 @@ test.group('Cloud Sandbox agent server', () => {
     const before = calls.slice(0, kinds(calls).indexOf('start'))
     assert.deepInclude(before, ['save', { sync: 'agent', source: 'agent:abc' }])
     assert.deepInclude(before, ['target', { id: storyId, targetBranch: 'main' }])
+  })
+
+  // The API restarted during the import, or its answer was lost: the sandbox
+  // has the story's project, and the account does not know it.
+  test('work whose import was never recorded is held before its agent starts', async ({
+    assert,
+  }) => {
+    for (const [runner, step] of [
+      ['0.3.15', 'launch'],
+      ['0.3.14', 'start'],
+      [undefined, 'start'],
+    ] as const) {
+      const { calls, service } = harness({ runner, holds: 'main' })
+      await service.launch('user-1', sessionId)
+      const before = calls.slice(0, kinds(calls).indexOf(step))
+      assert.deepInclude(before, ['save', { sync: 'agent', source: 'agent:abc' }])
+      assert.deepInclude(before, ['target', { id: storyId, targetBranch: 'main' }])
+    }
+    // An older app's, or the scheduler's.
+    const started = harness({ holds: 'main' })
+    await started.service.start('user-1', sessionId)
+    const before = started.calls.slice(0, kinds(started.calls).indexOf('start'))
+    assert.deepInclude(before, ['save', { sync: 'agent', source: 'agent:abc' }])
+  })
+
+  test('a sandbox its provider stopped is woken, then launched, once', async ({ assert }) => {
+    const { calls, service } = harness({ runner: '0.3.15', stopped: 1 })
+    const grant = await service.launch('user-1', sessionId, { project })
+    assert.isTrue('started' in grant && grant.started)
+    assert.deepEqual(
+      calls.filter(([kind]) => ['launch', 'command'].includes(kind)).map(([kind]) => kind),
+      ['launch', 'command', 'launch']
+    )
+    assert.deepEqual(calls.find(([kind]) => kind === 'command')?.[1], {
+      owner: 'user-1',
+      id: sessionId,
+      type: 'resume-host',
+    })
+    const still = harness({ runner: '0.3.15', stopped: 5 })
+    await assert.rejects(
+      () => still.service.launch('user-1', sessionId, { project }),
+      /Start the cloud sandbox/
+    )
+    assert.lengthOf(
+      still.calls.filter(([kind]) => kind === 'command'),
+      1
+    )
+    // One the person let sleep, or another failure, wakes nothing here.
+    for (const options of [{ host: 'suspended' }, { launchFails: true }]) {
+      const other = harness({ runner: '0.3.15', ...options })
+      await assert.rejects(() => other.service.launch('user-1', sessionId, { project }))
+      assert.notInclude(kinds(other.calls), 'command')
+    }
+  })
+
+  test("a story merges back where its project came from, whatever an earlier try recorded, never instead of the person's choice", async ({
+    assert,
+  }) => {
+    const next = { ...project, targetBranch: 'next' }
+    const targets = (calls: Array<[string, unknown]>) =>
+      calls.filter(([kind]) => kind === 'target').map(([, input]) => input)
+    const options = { runner: '0.3.15', launchFails: true }
+    const retried = harness(options)
+    await assert.rejects(() => retried.service.launch('user-1', sessionId, { project }))
+    assert.equal(retried.handle.agentTargetBranch, 'main')
+    options.launchFails = false
+    await retried.service.launch('user-1', sessionId, { project: next })
+    assert.deepInclude(targets(retried.calls), {
+      id: storyId,
+      targetBranch: 'next',
+      instead: 'main',
+    })
+    assert.notProperty(retried.handle, 'agentTargetBranch')
+
+    const chosen = harness({ runner: '0.3.15', targetBranch: 'main' })
+    await chosen.service.launch('user-1', sessionId, { project: next })
+    assert.isEmpty(targets(chosen.calls).filter((input) => 'instead' in (input as object)))
   })
 
   test("a project's upload is prepared while its sandbox is made, never for another person", async ({
