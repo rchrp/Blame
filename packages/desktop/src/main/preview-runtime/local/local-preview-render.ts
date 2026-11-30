@@ -2,7 +2,11 @@ import { localPreviewToolsPath } from "./local-preview-tools.ts";
 import { stat } from "node:fs/promises";
 import type { ProjectRunConfiguration } from "@blame/agent-runtime";
 import type { PreviewExecutionPlan } from "@blame/preview-runtime";
-import { composeUnescape, renderCompose } from "@blame/preview-runtime/compose";
+import {
+  composeUnescape,
+  renderCompose,
+  type DockerHost,
+} from "@blame/preview-runtime/compose";
 import { parse as parseYaml } from "yaml";
 import { previewComposeProjectName } from "../../preview-readiness.ts";
 import {
@@ -15,6 +19,7 @@ import {
   run,
   runtimeManagedPath,
 } from "../../workspace-runtime.ts";
+import { localContainerUser } from "./local-preview-container-user.ts";
 import { dependencyInputs } from "./local-preview-dependency-files.ts";
 import { allocatePreviewHostPorts } from "./local-preview-ports.ts";
 import {
@@ -47,6 +52,8 @@ export type LocalRender = Awaited<ReturnType<typeof renderLocalPreview>>;
 export async function renderLocalPreview(input: {
   worktree: string;
   plan: PreviewExecutionPlan;
+  /** Where the preview runs, to know which user its containers need. */
+  dockerHost?: DockerHost;
   selected?: ProjectRunConfiguration;
   ownPorts?: ReadonlySet<number>;
   databaseMode?: PreviewDatabaseMode | null;
@@ -56,9 +63,9 @@ export async function renderLocalPreview(input: {
 }) {
   const { worktree, plan } = input;
   const databaseMode = previewDatabaseMode(plan, input.databaseMode);
-  const [projectUser, hostPorts, dependencies, symlinkMounts, declarations] =
+  const [container, hostPorts, dependencies, symlinkMounts, declarations] =
     await Promise.all([
-      worktreeOwner(worktree),
+      containerUser(worktree, input.dockerHost),
       allocatePreviewHostPorts(worktree, plan, input.ownPorts),
       dependencyInputs(worktree, plan),
       envHostFileMounts(worktree),
@@ -69,7 +76,8 @@ export async function renderLocalPreview(input: {
     kind: "local" as const,
     projectName: previewComposeProjectName(worktree),
     workspacePath: worktree,
-    projectUser: `${projectUser.uid}:${projectUser.gid}`,
+    projectUser: `${container.user.uid}:${container.user.gid}`,
+    remapsUsers: container.remapsUsers,
     hostPorts,
     dependencyKey,
     toolsPath: localPreviewToolsPath(),
@@ -116,7 +124,8 @@ export async function renderLocalPreview(input: {
   await createMountTargets(worktree, rendered.yaml);
   return {
     rendered,
-    owner: projectUser,
+    /** The container user project code runs as, who owns its volumes. */
+    owner: container.user,
     hostPorts,
     dependencyKey,
     /** What an install reads beyond the key; see local-preview-dependency-files. */
@@ -228,10 +237,17 @@ type ComposeDocument = {
   >;
 };
 
-const owners = new Map<string, Promise<{ uid: number; gid: number }>>();
-
 // Project code runs as the user that owns the worktree, so the files it
 // writes stay editable by Blame and the agents.
+async function containerUser(worktree: string, host: DockerHost | undefined) {
+  const owner = await worktreeOwner(worktree);
+  return host
+    ? localContainerUser(host, worktree, owner)
+    : { user: owner, remapsUsers: false };
+}
+
+const owners = new Map<string, Promise<{ uid: number; gid: number }>>();
+
 function worktreeOwner(worktree: string) {
   const cached = owners.get(worktree);
   if (cached) return cached;

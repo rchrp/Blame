@@ -217,6 +217,7 @@ async function startSelectedServices(
   const local = await renderLocalPreview({
     worktree,
     plan: context.plan,
+    dockerHost,
     selected: context.selected,
     ownPorts,
     hostGateway: await currentHostGateway(),
@@ -290,6 +291,7 @@ export async function renderLocalPreviewForStart(
   return renderLocalPreview({
     worktree,
     plan: context.plan,
+    dockerHost,
     selected: context.selected,
     ownPorts: await runningPorts(localPreviewEngine(worktree), context.plan),
     hostGateway: await currentHostGateway(),
@@ -311,6 +313,7 @@ export async function prefetchLocalPreview(
   const local = await renderLocalPreview({
     worktree,
     plan: context.plan,
+    dockerHost,
     selected: context.selected,
     ownPorts: await runningPorts(engine, context.plan),
     hostGateway: await currentHostGateway(),
