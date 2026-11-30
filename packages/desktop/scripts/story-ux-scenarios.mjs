@@ -195,6 +195,8 @@ export async function scenarios({
     if (name) await click(tab(name));
     await delay(50);
   };
+  const showView = (label) =>
+    click(`${drawer}.querySelector('[aria-label="${label}"]')`);
   // Every text the drawer shows from now on, and how far its layout moves.
   // From a closed drawer: what the last story showed is not this one's.
   const watch = async () => {
@@ -609,7 +611,8 @@ export async function scenarios({
     await expectText("No preview environment yet", 10_000, drawer);
     await expectText("Open environment", 2_000, drawer);
     await both("20-preview-not-set-up");
-    await click(button("Logs", drawer)).catch(() => undefined);
+    await showView("Run logs");
+    check("its logs say the same, not that they load", await shows("No preview environment yet", 3_000, drawer) && !(await text(drawer)).includes("Open environment"));
     await shot("20-logs-not-set-up");
   });
 
@@ -718,7 +721,7 @@ export async function scenarios({
     never(seen, "No services");
     never(seen, "No preview environment");
     check("the layout stayed put while it loaded", shifts.length === 0, JSON.stringify(shifts.slice(0, 4)));
-    await click(`${drawer}.querySelector('[aria-label="Run logs"], [title="Run logs"]')`);
+    await showView("Run logs");
     await delay(600);
     await shot("42-server-logs");
 
@@ -731,10 +734,10 @@ export async function scenarios({
     const busy = await reviewed("Already starting", "server-busy");
     await watch();
     await open(busy, "Preview");
-    await click(`${drawer}.querySelector('[aria-label="Run logs"], [title="Run logs"]')`);
+    await showView("Run logs");
     await expectText("Loading logs", 1_500, drawer);
     await shot("41-server-logs-loading");
-    await click(`${drawer}.querySelector('[aria-label="Preview"], [title="Preview"]')`);
+    await showView("Preview");
     await expectText("Starting the preview", 8_000, drawer);
     const { seen: early } = await watched();
     for (const guess of ["not started", "No services"]) never(early, guess);
@@ -829,11 +832,11 @@ export async function scenarios({
     check("the time holds while it sleeps", (await time()).includes("12m 34s"), await time());
     check("the cost is worth reading", (await time()).includes("<$0.01"), await time());
     await both("50-cloud-asleep");
-    await click(`${drawer}.querySelector('[aria-label="Run logs"], [title="Run logs"]')`).catch(() => undefined);
+    await showView("Run logs");
     await expectText("Start the preview to wake it", 3_000, drawer);
     check("its services are listed while it sleeps", (await text(drawer)).includes("database"));
     await both("51-cloud-logs-asleep");
-    await click(`${drawer}.querySelector('[aria-label="Preview"], [title="Preview"]')`).catch(() => undefined);
+    await showView("Preview");
 
     // The person starts it: it wakes, and each state shows. The API counts
     // the run from there, with an answer of now.
