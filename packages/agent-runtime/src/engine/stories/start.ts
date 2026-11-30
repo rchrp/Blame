@@ -183,7 +183,9 @@ export async function startStory(
     storyId: story.id,
     storyReference: storyDisplayId(story),
     targetBranch: story.targetBranch,
+    // It only names the first try's branch and worktree.
     title: story.title,
+    worktree: story.worktree,
   });
   const baseCommit = await desktop
     .git?.({ cwd: worktree.worktree, args: ["rev-parse", "HEAD"] })

@@ -13,16 +13,11 @@ export async function resolveStoryBranch(input: {
 }) {
   const { base, recordedBranch } = input;
   // The story's own branch, plain or made unique on an earlier run.
-  if (recordedBranch === base || recordedBranch?.startsWith(`${base}-`)) {
-    const suffix = recordedBranch.slice(base.length);
-    return { branch: recordedBranch, suffix };
-  }
-  const suffix = `-${storyIdSuffix(input.storyId)}`;
-  const own = `${base}${suffix}`;
-  if (await input.exists(own)) return { branch: own, suffix };
-  return (await input.exists(base))
-    ? { branch: own, suffix }
-    : { branch: base, suffix: "" };
+  if (recordedBranch === base || recordedBranch?.startsWith(`${base}-`))
+    return recordedBranch;
+  const own = `${base}-${storyIdSuffix(input.storyId)}`;
+  if (await input.exists(own)) return own;
+  return (await input.exists(base)) ? own : base;
 }
 
 // Story ids are UUIDv7: their first digits are a timestamp that stories

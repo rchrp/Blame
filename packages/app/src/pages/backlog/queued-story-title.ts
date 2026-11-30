@@ -143,12 +143,13 @@ export function nextTitleStep(input: {
 
 /**
  * Whether the title may still name something, so that it must not change
- * now. Each try to start a story on this computer or on a server names its
- * branch and its worktree after its title: changed between two tries, the
- * second one would make others and leave the first ones behind. Direct works
- * in the project folder and a sandbox names its branch once, when the
- * project gets there: neither waits. Once its agent works, nothing is named
- * after the title any more.
+ * now. The first try to start a story on this computer or on a server names
+ * its branch and its worktree after its title. The next tries keep them, but
+ * a server with an older Blame names them again each time: changed between
+ * two tries, its second one would make others and leave the first ones
+ * behind. Direct works in the project folder and a sandbox names its branch
+ * once, when the project gets there: neither waits. Once its agent works,
+ * nothing is named after the title any more.
  */
 export function titleStillNames(input: {
   story: Pick<TitledStory, "agentStatus" | "status" | "worktree">

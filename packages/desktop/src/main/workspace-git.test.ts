@@ -49,12 +49,12 @@ test("managed story registrations survive host pruning and can still be intentio
   const repository = await createRepository();
   const worktree = join(repository, "runtime-story");
   try {
+    await git(repository, ["branch", "story/vm"]);
     await git(
       repository,
       storyWorktreeAddArguments({
         branch: "story/vm",
-        existing: false,
-        startPoint: "HEAD",
+        lock: "Managed by Blame for story vm",
         worktree,
       }),
     );
@@ -64,7 +64,7 @@ test("managed story registrations survive host pruning and can still be intentio
       await git(repository, ["worktree", "list", "--porcelain"])
     ).stdout;
     assert.ok(retained.includes(worktree));
-    assert.match(retained, /locked Managed by Blame/);
+    assert.match(retained, /locked Managed by Blame for story vm/);
     await git(repository, storyWorktreeRemoveArguments(worktree));
     assert.ok(
       !(
@@ -472,31 +472,6 @@ test("keeps an existing repository unchanged", async () => {
   }
 });
 
-test("a new story worktree starts from its target branch's last commit, without uncommitted changes", async () => {
-  const repository = await createRepository();
-  const worktree = join(repository, "story-from-release");
-  try {
-    await git(repository, ["branch", "release"]);
-    const releaseCommit = await revision(repository);
-    await writeFile(join(repository, "head-only.txt"), "head\n");
-    await commit(repository, "ahead of release");
-    await writeFile(join(repository, "removed.txt"), "uncommitted\n");
-    await git(
-      repository,
-      storyWorktreeAddArguments({
-        branch: "story/release",
-        existing: false,
-        startPoint: "release",
-        worktree,
-      }),
-    );
-    assert.equal(await revision(worktree), releaseCommit);
-    assert.equal((await git(worktree, ["status", "--porcelain"])).stdout, "");
-    await git(repository, storyWorktreeRemoveArguments(worktree));
-  } finally {
-    await rm(repository, { recursive: true, force: true });
-  }
-});
 test("lists remote-only branches and tracks one with a new local branch", async () => {
   const repository = await createRepository();
   const remote = `${repository}-remote.git`;

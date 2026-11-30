@@ -10,22 +10,53 @@ import {
   type WorkspaceMode,
 } from "./workspace-mode.ts";
 import { inRuntimeBackground } from "./runtime-power.ts";
+import { samePath } from "./worktree-safety.ts";
 
+/** Whether the repository has the branch; it throws when Git cannot tell. */
 export async function branchExists(
   cwd: string,
   branch: string,
   mode?: WorkspaceMode,
 ) {
-  try {
-    await runRuntimeGit(
-      cwd,
-      ["show-ref", "--verify", "--quiet", `refs/heads/${branch}`],
-      mode ? workspaceExecution(mode) : undefined,
-    );
-    return true;
-  } catch {
-    return false;
+  const ref = `refs/heads/${branch}`;
+  const { stdout } = await runRuntimeGit(
+    cwd,
+    ["for-each-ref", "--format=%(refname)", ref],
+    mode ? workspaceExecution(mode) : undefined,
+  );
+  return stdout.split(/\r?\n/).includes(ref);
+}
+
+/** A worktree Git has, whether or not its folder is still there. */
+export type RegisteredWorktree = {
+  path: string;
+  /** None when it is on a commit of no branch. */
+  branch?: string;
+  /** Why Git keeps it locked, when it does. */
+  lock?: string;
+};
+
+/** The repository's worktrees, its own folder first. */
+export async function registeredWorktrees(
+  cwd: string,
+  mode?: WorkspaceMode,
+): Promise<RegisteredWorktree[]> {
+  const { stdout } = await runRuntimeGit(
+    cwd,
+    ["worktree", "list", "--porcelain"],
+    mode ? workspaceExecution(mode) : undefined,
+  );
+  const worktrees: RegisteredWorktree[] = [];
+  for (const line of stdout.split(/\r?\n/)) {
+    const [name = ""] = line.split(" ", 1);
+    const value = line.slice(name.length + 1);
+    const worktree = worktrees.at(-1);
+    if (name === "worktree") worktrees.push({ path: value });
+    else if (worktree && name === "branch")
+      worktree.branch = value.replace(/^refs\/heads\//, "");
+    else if (worktree && name === "locked") worktree.lock = value;
   }
+  return worktrees;
 }
 
 export async function worktreeRegistered(
@@ -33,12 +64,8 @@ export async function worktreeRegistered(
   worktree: string,
   mode?: WorkspaceMode,
 ) {
-  const { stdout } = await runRuntimeGit(
-    cwd,
-    ["worktree", "list", "--porcelain"],
-    mode ? workspaceExecution(mode) : undefined,
-  );
-  return stdout.split("\n").some((line) => worktreeLineMatches(line, worktree));
+  const worktrees = await registeredWorktrees(cwd, mode);
+  return worktrees.some(({ path }) => samePath(path, worktree));
 }
 
 // Worktrees Git already trusts in the runtime. Should its configuration
@@ -61,6 +88,7 @@ export async function runRuntimeGit(
   execution: WorkspaceExecution = runtimeManagedPath(cwd)
     ? "virtualized"
     : "native",
+  maxBuffer?: number,
 ) {
   if (execution === "virtualized") {
     await ensureRuntimeGitSafeDirectory(cwd);
@@ -69,12 +97,12 @@ export async function runRuntimeGit(
     if (!inRuntimeBackground()) await ensureRuntimeGitUserIdentity();
   }
   try {
-    return await runRuntime("git", args, { cwd, execution });
+    return await runRuntime("git", args, { cwd, execution, maxBuffer });
   } catch (error) {
     if (execution !== "virtualized" || !dubiousOwnershipError(error))
       throw error;
     await addRuntimeGitSafeDirectory(cwd);
-    return runRuntime("git", args, { cwd, execution });
+    return runRuntime("git", args, { cwd, execution, maxBuffer });
   }
 }
 
@@ -117,14 +145,6 @@ function safeDirectoryConfigured(stdout: string, safeDirectory: string) {
     .split("\n")
     .map((line) => normalizedPath(line.trim()))
     .includes(normalizedPath(safeDirectory));
-}
-
-function worktreeLineMatches(line: string, worktree: string) {
-  return (
-    line.startsWith("worktree ") &&
-    normalizedPath(line.slice("worktree ".length).trim()) ===
-      normalizedPath(worktree)
-  );
 }
 
 function errorText(error: unknown) {

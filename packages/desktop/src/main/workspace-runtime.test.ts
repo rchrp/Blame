@@ -97,8 +97,7 @@ test("builds stable worktree paths for every desktop platform", () => {
       env: { HOME: "/home/dev" },
       platform: "linux",
       repositoryRoot: "/mnt/dev/web/Blame",
-      storyId: "42",
-      title: "Add login",
+      branch: storyBranch("42", "Add login"),
     }),
     "/home/dev/.local/share/blame/runtime/worktrees/Blame/story-42-add-login",
   );
@@ -107,8 +106,7 @@ test("builds stable worktree paths for every desktop platform", () => {
       env: { HOME: "/Users/blame" },
       platform: "darwin",
       repositoryRoot: "/Users/blame/Blame",
-      storyId: "42",
-      title: "Add login",
+      branch: storyBranch("42", "Add login"),
     }),
     expectedRuntime,
   );
@@ -116,8 +114,7 @@ test("builds stable worktree paths for every desktop platform", () => {
     worktreePath({
       platform: "win32",
       repositoryRoot: String.raw`C:\Users\blame\Blame`,
-      storyId: "42",
-      title: "Add login",
+      branch: storyBranch("42", "Add login"),
     }),
     expectedRuntime,
   );
@@ -130,8 +127,7 @@ test("builds native cloud worktree paths on macOS and Windows", () => {
       mode: "cloud-mirror",
       platform: "darwin",
       repositoryRoot: "/Users/dev/Blame",
-      storyId: "42",
-      title: "Add login",
+      branch: storyBranch("42", "Add login"),
     }),
     "/Users/dev/Library/Application Support/Blame/cloud/worktrees/Blame/story-42-add-login",
   );
@@ -141,8 +137,7 @@ test("builds native cloud worktree paths on macOS and Windows", () => {
       mode: "cloud-mirror",
       platform: "win32",
       repositoryRoot: String.raw`C:\Users\dev\Blame`,
-      storyId: "42",
-      title: "Add login",
+      branch: storyBranch("42", "Add login"),
     }),
     String.raw`C:\Users\dev\AppData\Local\Blame\cloud\worktrees\Blame\story-42-add-login`,
   );

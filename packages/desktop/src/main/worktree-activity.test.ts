@@ -43,11 +43,11 @@ test("removes a locked Git worktree only after preparation settles, without late
     "-m",
     "initial",
   );
+  await git("branch", "blame/story-US-001");
   await git(
     ...storyWorktreeAddArguments({
       branch: "blame/story-US-001",
-      existing: false,
-      startPoint: "HEAD",
+      lock: "Managed by Blame for story 1",
       worktree,
     }),
   );
@@ -102,8 +102,7 @@ test("removes a locked Git worktree only after preparation settles, without late
   await git(
     ...storyWorktreeAddArguments({
       branch: "blame/story-US-001",
-      existing: true,
-      startPoint: "HEAD",
+      lock: "Managed by Blame for story 1",
       worktree,
     }),
   );
