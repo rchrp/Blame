@@ -28,12 +28,15 @@ export function usePreviewRecovery(
     storiesRef.current = backlog.stories
   }, [backlog.stories])
 
+  // Not the whole backlog, which changes with any of its stories: recovery
+  // would ask each story's machine again each time.
+  const { update } = backlog
   const persistRecoveredPreviewUrl = React.useCallback(
     async (story: UserStory, previewUrl: string | null) => {
       if (!previewUrl || previewUrl === story.previewUrl) return
-      await backlog.update(story, { previewUrl })
+      await update(story, { previewUrl })
     },
-    [backlog]
+    [update]
   )
 
   const recoverActivePreviews = React.useCallback(

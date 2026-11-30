@@ -164,6 +164,13 @@ export async function edgeScenarios(drive, page) {
       !recovered("/drive/asleep") && asked.every(({ background }) => background),
       JSON.stringify(asked.map(({ background, name }) => `${name}${background ? " (background)" : ""}`)),
     );
+    // Its agent, or any other story, changes: its machine is not asked again.
+    const steady = recovered("/drive/kept-up");
+    for (let index = 0; index < 6; index += 1) {
+      await change(kept, { title: `Kept up ${index}` });
+      await delay(250);
+    }
+    check("a story that changes does not ask its machine again", recovered("/drive/kept-up") - steady <= 1, `${recovered("/drive/kept-up") - steady} more for 6 changes`);
     await change(kept, { status: "backlog", worktree: null });
   });
 
