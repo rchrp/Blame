@@ -79,7 +79,12 @@ import { useStoryComments } from "./use-story-comments"
 import { useNewUserStoryExcerpts } from "./use-new-story-excerpts"
 import { withStoryMove, withStoryTransition } from "./story-transitions"
 import { missingUserStoryTitle } from "./queued-story-title"
-import { emptyStoryRequest, storyRequest } from "./story-request"
+import {
+  emptyStoryRequest,
+  sendsMore,
+  sentWithoutChanges,
+  storyRequest,
+} from "./story-request"
 import { useQueuedStoryTitles } from "./use-queued-story-titles"
 import { reportError } from "@/lib/report-error"
 export function BacklogPage({
@@ -303,20 +308,30 @@ export function BacklogPage({
   }
   // Send to Dev Agent: the story joins the queue, after its last edits, and
   // the story service starts it as soon as it can; a title it lacks comes
-  // meanwhile.
+  // meanwhile. Sent again while it is, its new edits come too late.
   const enqueueStory = useLatestCallback(
     (story: UserStory, edits?: UserStoryUpdate) =>
-      withStoryMove(story.id, "queue", async () => {
-        const edited = edits ? await updateStory(story, edits) : story
-        const asked = await withStoryRequest(edited)
-        const queued = await moveStory(
-          requiredEngine(platform),
-          "storyEnqueue",
-          { storyId: asked.id }
-        )
-        titles.write(queued)
-        return queued
-      })
+      withStoryMove(
+        story.id,
+        "queue",
+        async () => {
+          const edited = edits ? await updateStory(story, edits) : story
+          const asked = await withStoryRequest(edited)
+          const queued = await moveStory(
+            requiredEngine(platform),
+            "storyEnqueue",
+            { storyId: asked.id }
+          )
+          titles.write(queued)
+          return queued
+        },
+        edits &&
+          ((sent) => {
+            if (sendsMore(activeStory(sent, storiesRef.current), edits))
+              throw new Error(sentWithoutChanges)
+            return sent
+          })
+      )
   )
   // Discarded or back to the backlog: the story service stops its agent
   // and cleans its runtime up.
