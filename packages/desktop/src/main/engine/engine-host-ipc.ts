@@ -38,8 +38,8 @@ import {
   StoryServers,
   type StoryPlacement,
   type StoryServersDeps,
-  type StoryServerView,
 } from "./story-servers.ts";
+import type { StoryServerView } from "./story-server.ts";
 import { routeWorkspaceCalls } from "../workspace-client.ts";
 import {
   callWorkspaceMethod,

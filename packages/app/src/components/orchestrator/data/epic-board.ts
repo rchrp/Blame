@@ -68,6 +68,7 @@ const passingWaits = new Set<StoryWaitReason["kind"]>([
   "dependencies",
   "initialization",
   "runtime",
+  "cloud-sandbox",
 ])
 
 export type EpicBoardInput<Story extends EpicBoardStory> = {

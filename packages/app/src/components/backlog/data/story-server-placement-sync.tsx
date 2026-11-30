@@ -1,6 +1,7 @@
 import * as React from "react"
 
 import { useBacklogSelector } from "@/components/backlog/data/backlog-store"
+import { unfinishedStories } from "@/components/backlog/data/unfinished-stories"
 import { usePlatform } from "@/context/platform"
 import { readRuntimePreference } from "@/lib/runtime-preference"
 
@@ -35,6 +36,8 @@ export function StoryServerPlacementSync() {
                       title: story.title,
                       branch: story.branch ?? null,
                       status: story.status,
+                      agentStatus: story.agentStatus ?? null,
+                      waitsFor: unfinishedStories(story, backlog.stories),
                     }
                   : {}),
               },
