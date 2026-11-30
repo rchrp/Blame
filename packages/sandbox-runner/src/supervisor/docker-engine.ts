@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { mkdir, open, readFile, rm, writeFile } from "node:fs/promises";
+import { connect } from "node:net";
 import { dirname } from "node:path";
 import { runnerError } from "../protocol/runner-errors.js";
 import { measureRunnerPhase } from "../performance-measure.js";
@@ -11,7 +12,9 @@ export const dockerDataRoot = "/var/lib/blame/docker";
 export const dockerEnvironment = { DOCKER_HOST: `unix://${dockerSocket}` };
 
 export async function kickstartDockerEngine() {
-  if (await dockerReady()) return;
+  // Asked of its socket: the Docker client takes most of a second to load
+  // in a sandbox that just started, to say that no engine runs yet.
+  if (await socketAnswers(dockerSocket)) return;
   if (await launchInProgress()) return;
   await resetStaleDocker();
   await mkdir(dirname(dockerSocket), { recursive: true, mode: 0o710 });
@@ -74,6 +77,19 @@ export async function shutdownDockerEngine() {
 export async function dockerReady() {
   const result = await processCommand("docker", ["info"], dockerEnvironment);
   return result === 0;
+}
+
+export function socketAnswers(path: string) {
+  return new Promise<boolean>((resolve) => {
+    const socket = connect(path);
+    const settle = (answers: boolean) => {
+      socket.destroy();
+      resolve(answers);
+    };
+    socket.setTimeout(1_000, () => settle(false));
+    socket.once("connect", () => settle(true));
+    socket.once("error", () => settle(false));
+  });
 }
 
 async function launchInProgress() {

@@ -94,6 +94,8 @@ export type CreatePreviewSessionInput = {
   provisionSource?: import("../ports/preview-runtime-driver.js").RuntimeProvisionSource;
   resourceSize?: { vcpus: number; memoryGb: number };
   cloudUploadConsentAt?: string;
+  /** A story's agent will run in its sandbox (a Cloud Sandbox story). */
+  agentServer?: boolean;
 };
 
 export type RuntimeProtocolHandshake = {

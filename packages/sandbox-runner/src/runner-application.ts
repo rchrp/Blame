@@ -23,6 +23,7 @@ import {
   AgentServerSupervisor,
   agentServerState,
 } from "./agent-server/agent-server-supervisor.js";
+import { launchAgent } from "./agent-server/agent-launch.js";
 import { shareEndpointsWithAgent } from "./agent-server/agent-preview-endpoints.js";
 import {
   agentProjectState,
@@ -144,6 +145,13 @@ export class RunnerApplication {
         return componentPreviews.output(request.cursor);
       case "component-preview-stop":
         return componentPreviews.stop();
+      case "agent-launch":
+        return launchAgent(request, {
+          projectState: () => agentProjectState(),
+          importProject: (project) =>
+            importAgentProject(project, { identities: agentIdentities }),
+          startServer: () => this.startAgentServer(request),
+        });
       case "agent-server-start":
         return this.startAgentServer(request);
       case "agent-server-status":
@@ -189,7 +197,10 @@ export class RunnerApplication {
   }
 
   private async startAgentServer(
-    request: Extract<RunnerRequest, { operation: "agent-server-start" }>,
+    request: Extract<
+      RunnerRequest,
+      { operation: "agent-launch" | "agent-server-start" }
+    >,
   ) {
     const state = agentServerState(await readRuntimeState(), request);
     await writeRuntimeState(state);

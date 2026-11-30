@@ -3,6 +3,9 @@ import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import type { StoryStartStep } from "@blame/agent-runtime/engine-protocol";
+import { listenForApps } from "../../server/server-cloud.ts";
+import { ServerGateway } from "../../server/server-gateway.ts";
 import { StoryServers } from "./story-servers.ts";
 
 // Which machine a call is about, with one server the person added: a story,
@@ -214,6 +217,7 @@ test("a Cloud Sandbox story whose agent cannot start says why, and leaves the qu
   const woken: string[] = [];
   const stopped: string[] = [];
   const waits: unknown[][] = [];
+  const steps: unknown[] = [];
   const servers = new StoryServers({
     file: join(directory, "servers.json"),
     clientVersion: "test",
@@ -224,10 +228,11 @@ test("a Cloud Sandbox story whose agent cannot start says why, and leaves the qu
     localCall: async () => undefined,
     windowSyncs: () => [],
     route: (event) => {
-      if (event.type === "story-queue")
-        waits.push(
-          event.queue.waiting.map(({ storyId, reason }) => [storyId, reason]),
-        );
+      if (event.type !== "story-queue") return;
+      steps.push(event.queue.steps);
+      waits.push(
+        event.queue.waiting.map(({ storyId, reason }) => [storyId, reason]),
+      );
     },
     changed: () => undefined,
     log: () => undefined,
@@ -284,11 +289,20 @@ test("a Cloud Sandbox story whose agent cannot start says why, and leaves the qu
     );
     // Now it may start: its card says its sandbox starts, then why it did not.
     placement({ status: "ready", waitsFor: [] });
-    assert.deepEqual(waits.at(-1), [["story", { kind: "cloud-sandbox" }]]);
+    assert.deepEqual(waits.at(-1), []);
+    assert.deepEqual(steps.at(-1), { story: "machine" });
     await settle();
-    assert.deepEqual(waits.at(-1), [
+    const failed = [
       ["story", { kind: "error", message: "Preview engine is not prepared." }],
-    ]);
+    ];
+    assert.deepEqual(waits.at(-1), failed);
+    assert.deepEqual(steps.at(-1), {});
+    // Tried again by itself: why it failed stays while its sandbox is woken.
+    const said = waits.length;
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    assert.equal(woken.length, 2);
+    assert.deepEqual(waits.slice(said), [failed, failed]);
+    assert.deepEqual(steps.slice(said), [{ story: "machine" }, {}]);
     // Dequeue, Discard and Delete are this computer's, with the account.
     for (const move of ["storyToBacklog", "storyDiscard", "storyDelete"])
       assert.equal(at(move, { storyId: "story" }), undefined);
@@ -332,4 +346,231 @@ test("a Cloud Sandbox story whose agent cannot start says why, and leaves the qu
     servers.close();
     await rm(directory, { recursive: true, force: true });
   }
+});
+
+// A try that failed for want of something is made again as soon as that
+// comes, and never because something else, or nothing, changed.
+test("a Cloud Sandbox that failed is tried again as soon as what it needs changes, once", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "blame-story-servers-"));
+  let tries = 0;
+  let token = "t";
+  let path: string | undefined;
+  const servers = new StoryServers({
+    file: join(directory, "servers.json"),
+    clientVersion: "test",
+    desktop: {},
+    windowsConnection: () =>
+      ({ api: { url: "https://api.blame.test/api/v1", token } }) as never,
+    localWorkspace: async () => undefined,
+    localCall: async () => undefined,
+    windowSyncs: () => [
+      {
+        window: "w",
+        projects: path ? [{ id: "p", path }] : [],
+        preferences: { premium: true },
+      } as never,
+    ],
+    route: () => undefined,
+    changed: () => undefined,
+    log: () => undefined,
+    cloud: {
+      previews: {
+        find: async () => {
+          tries += 1;
+          throw new Error("not now");
+        },
+      } as never,
+      git: async () => "",
+      githubAccess: async () => "off",
+    },
+  }).start();
+  const placement = (state: Record<string, unknown> = {}) =>
+    servers.place(
+      [
+        {
+          storyId: "story",
+          projectId: "p",
+          runnerId: "cloud:story",
+          title: "Greeting",
+          status: "ready",
+          session: "s",
+          ...state,
+        } as never,
+      ],
+      "p",
+    );
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+  try {
+    placement();
+    // Its own tries wait longer each time: 0.5 s, 1 s, then 2 s.
+    await new Promise((resolve) => setTimeout(resolve, 1_700));
+    const before = tries;
+    assert.equal(before, 3);
+    // The same again, and what it does not need, change nothing.
+    for (let i = 0; i < 20; i += 1) placement({ title: `Greeting ${i}` });
+    servers.windowsConnected();
+    servers.retrySooner();
+    await settle();
+    assert.equal(tries, before);
+    const changes = [
+      () => placement({ consentAt: "2026-11-30T00:00:00.000Z" }),
+      () => {
+        token = "another";
+        servers.windowsConnected();
+      },
+      () => {
+        path = "/projects/p";
+        servers.retrySooner();
+      },
+    ];
+    for (const [index, change] of changes.entries()) {
+      change();
+      for (let i = 0; i < 5; i += 1) servers.retrySooner();
+      await settle();
+      assert.equal(tries, before + index + 1);
+    }
+  } finally {
+    servers.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+// Signed out, a try fails before it asks anything: the next ones still wait.
+test("a Cloud Sandbox that cannot be woken at all is not tried in a loop", async () => {
+  for (const cloud of [undefined, {} as never]) {
+    const directory = await mkdtemp(join(tmpdir(), "blame-story-servers-"));
+    const failures: string[] = [];
+    const servers = new StoryServers({
+      file: join(directory, "servers.json"),
+      clientVersion: "test",
+      desktop: {},
+      windowsConnection: () => undefined,
+      localWorkspace: async () => undefined,
+      localCall: async () => undefined,
+      windowSyncs: () => [],
+      route: () => undefined,
+      changed: () => undefined,
+      log: (line) => void failures.push(line),
+      cloud,
+    }).start();
+    try {
+      servers.place(
+        [
+          {
+            storyId: "story",
+            projectId: "p",
+            runnerId: "cloud:story",
+            title: "Greeting",
+            status: "ready",
+          },
+        ],
+        "p",
+      );
+      await new Promise((resolve) => setTimeout(resolve, 900));
+      // At once, then half a second later.
+      assert.equal(failures.length, 2, failures.slice(0, 3).join("\n"));
+    } finally {
+      servers.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+});
+
+// Its host tells its queue as it changes, maybe before the app listens, or
+// while the app asks: what the windows show is always its latest.
+test("a Cloud Sandbox's steps go on from the app's to its own host's, never back to an older one", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "blame-story-servers-"));
+  const queue = (step?: StoryStartStep) => ({
+    waiting: [],
+    starting: step ? ["story"] : [],
+    steps: step ? { story: step } : {},
+    localRunning: 0,
+  });
+  // What the host answers when asked, and what it tells meanwhile.
+  for (const [told, shown] of [
+    [undefined, ["machine", "agent"]],
+    [null, ["machine", "none"]],
+  ] as const) {
+    const gateway = new ServerGateway({
+      info: { version: "test", startedAt: new Date().toISOString() },
+      log: () => undefined,
+    });
+    gateway.serve("server.status", () => ({
+      id: "cloud",
+      version: "test",
+      projectsDirectory: "/none",
+      workspace: "/var/lib/blame-agent/stories/story",
+    }));
+    gateway.serve("engine.call", (value) => {
+      if ((value as { method: string }).method !== "storyQueueState")
+        return null;
+      // Its start ended just after it read its queue: the event comes with
+      // the answer, which is older.
+      if (told === null)
+        queueMicrotask(() =>
+          gateway.broadcast("engine", { type: "story-queue", queue: queue() }),
+        );
+      return queue("agent");
+    });
+    const apps = await listenForApps(0, (stream) => gateway.accept(stream));
+    const steps: string[] = [];
+    const servers = new StoryServers({
+      file: join(directory, "servers.json"),
+      clientVersion: "test",
+      desktop: {},
+      windowsConnection: () =>
+        ({
+          api: { url: "https://api.blame.test/api/v1", token: "t" },
+        }) as never,
+      localWorkspace: async () => undefined,
+      localCall: async () => undefined,
+      windowSyncs: () => [],
+      route: (event) => {
+        if (event.type !== "story-queue") return;
+        const step = event.queue.steps?.story ?? "none";
+        if (step !== steps.at(-1)) steps.push(step);
+      },
+      changed: () => undefined,
+      log: () => undefined,
+      cloud: {
+        previews: {
+          find: async () => ({ id: "session", state: { host: "running" } }),
+        },
+        git: async () => "",
+        githubAccess: async () => "off",
+        fetch: async () =>
+          new Response(
+            JSON.stringify({
+              data: { url: `ws://127.0.0.1:${apps.port}`, capability: "cap" },
+            }),
+          ),
+      } as never,
+    }).start();
+    try {
+      servers.place(
+        [
+          {
+            storyId: "story",
+            projectId: "p",
+            runnerId: "cloud:story",
+            title: "Greeting",
+            status: "ready",
+            session: "s",
+          },
+        ],
+        "p",
+      );
+      for (let i = 0; i < 100 && steps.length < shown.length; i += 1)
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      // The answer may be shown before the event, never after it.
+      assert.equal(steps[0], "machine");
+      assert.equal(steps.at(-1), shown.at(-1), steps.join());
+      assert.ok(!steps.slice(1).includes("machine"), steps.join());
+    } finally {
+      servers.close();
+      await apps.close();
+    }
+  }
+  await rm(directory, { recursive: true, force: true });
 });

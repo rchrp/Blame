@@ -147,11 +147,17 @@ export class AgentServerSupervisor {
       started = true;
     }
     try {
-      await this.waitForServer();
-      await this.gateway.start({
-        publicKeyPem: capabilityPublicKey,
-        routes: [agentServerGatewayRoute(state, routeId)],
-      });
+      // Its gateway starts while it loads. Both are over before either is
+      // stopped: none starts after that.
+      const starts = await Promise.allSettled([
+        this.waitForServer(),
+        this.gateway.start({
+          publicKeyPem: capabilityPublicKey,
+          routes: [agentServerGatewayRoute(state, routeId)],
+        }),
+      ]);
+      for (const start of starts)
+        if (start.status === "rejected") throw start.reason;
     } catch (error) {
       await this.stop();
       throw runnerError(

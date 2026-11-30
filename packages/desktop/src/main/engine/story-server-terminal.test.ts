@@ -47,4 +47,30 @@ test("the windows' queue is this computer's first, then each server's", () => {
     ["local", "a"],
   );
   assert.equal(merged.localRunning, 1);
+  // No host says its starts' steps.
+  assert.equal("steps" in merged, false);
+});
+
+test("the windows' queue has every host's steps, with one of an older version among them", () => {
+  const queues = new Map();
+  const queue = (storyId: string, step?: string) =>
+    ({
+      waiting: [],
+      starting: [storyId],
+      ...(step ? { steps: { [storyId]: step } } : {}),
+      localRunning: 0,
+    }) as never;
+  mergeQueues(queues, "server:old", queue("old"));
+  mergeQueues(queues, "cloud:story", queue("story", "machine"));
+  const merged = mergeQueues(queues, "local", queue("here", "agent"));
+  assert.deepEqual(merged.starting, ["here", "old", "story"]);
+  assert.deepEqual(merged.steps, { here: "agent", story: "machine" });
+  // A start that is over goes with its host's next queue.
+  const next = mergeQueues(queues, "cloud:story", {
+    waiting: [],
+    starting: [],
+    steps: {},
+    localRunning: 0,
+  });
+  assert.deepEqual(next.steps, { here: "agent" });
 });

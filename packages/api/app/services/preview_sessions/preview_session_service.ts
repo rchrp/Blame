@@ -1,10 +1,7 @@
 import Project from '#models/project'
 import UserStory from '#models/user_story'
 import PreviewSessionRepository from '#services/preview_sessions/preview_session_repository'
-import {
-  cumulativePeakDelta,
-  summarizeCumulativeUsage,
-} from '#services/preview_sessions/preview_usage_accounting'
+import PreviewUsageService from '#services/preview_sessions/preview_usage_service'
 import PreviewDistributedLock from '#services/preview_sessions/preview_distributed_lock'
 import DatabasePreviewEventSink from '#services/preview_sessions/preview_event_sink'
 import PreviewQuotaService from '#services/preview_sessions/preview_quota_service'
@@ -16,7 +13,6 @@ import {
   providerSnapshotMissing,
 } from '#services/sandboxes/vercel_sandbox_support'
 import PreviewSession from '#models/preview_session'
-import PreviewUsageSample from '#models/preview_usage_sample'
 import WorkspaceArtifactService from '#services/workspace_artifacts/workspace_artifact_service'
 import PreviewEdgeRouteService from '#services/preview_gateway/preview_edge_route_service'
 import PreviewCapabilityService from '#services/preview_gateway/preview_capability_service'
@@ -70,6 +66,8 @@ export type CreateManagedPreviewInput = {
   resourceSize?: { vcpus: number; memoryGb: number }
   /** The resolved variables, kept encrypted apart from the plan. */
   environment?: PreviewEnvironmentSecrets
+  /** Its story's agent will run in its sandbox. */
+  agentServer?: boolean
 }
 
 export type PreviewSessionServiceDependencies = {
@@ -98,6 +96,7 @@ export default class PreviewSessionService {
   private readonly drivers: Map<string, PreviewRuntimeDriver>
   private readonly baselines: PreviewProjectBaselineService
   private readonly orchestrator: PreviewOrchestrator
+  private readonly usage: PreviewUsageService
 
   constructor(dependencies: PreviewSessionServiceDependencies = {}) {
     this.config = dependencies.config ?? previewRuntimeConfig()
@@ -111,6 +110,7 @@ export default class PreviewSessionService {
     this.baselines = dependencies.baselines ?? new PreviewProjectBaselineService(this.config)
     const drivers = dependencies.drivers ?? [new VercelSandboxDriver()]
     this.drivers = new Map(drivers.map((driver) => [driver.profile, driver]))
+    this.usage = new PreviewUsageService(this.repository, this.drivers)
     this.orchestrator = new PreviewOrchestrator(
       this.repository,
       this.lock,
@@ -224,6 +224,7 @@ export default class PreviewSessionService {
           : undefined,
         resourceSize,
         cloudUploadConsentAt: consentAt,
+        agentServer: input.agentServer,
       })
       if (baseline?.providerSnapshotId && !session.baselineId) {
         await this.baselines
@@ -231,7 +232,7 @@ export default class PreviewSessionService {
           .catch(() => undefined)
       }
       await this.lease.renew(session.id, ownerUserId)
-      return this.get(ownerUserId, session.id)
+      return this.withUsage(await this.owned(ownerUserId, session.id))
     })
   }
 
@@ -251,14 +252,22 @@ export default class PreviewSessionService {
   }
 
   async get(ownerUserId: string, sessionId: string) {
+    const session = await this.owned(ownerUserId, sessionId)
+    if (session.state.host === 'running') await this.usage.sample(sessionId, session.profile)
+    return this.withUsage(session)
+  }
+
+  private async owned(ownerUserId: string, sessionId: string) {
     const session = await this.orchestrator.get(sessionId)
     assertOwner(session.ownerUserId, ownerUserId)
-    if (session.state.host === 'running') {
-      await this.sampleUsage(sessionId, session.profile)
-    }
+    return session
+  }
+
+  // Up to its last sample: a new one asks the provider, which takes a while.
+  private async withUsage(session: Awaited<ReturnType<PreviewOrchestrator['get']>>) {
     return {
       ...session,
-      usage: await this.usageSummary(sessionId, session.resourceSize.memoryGb),
+      usage: await this.usage.summary(session.id, session.resourceSize.memoryGb),
     }
   }
 
@@ -277,7 +286,7 @@ export default class PreviewSessionService {
     asked: PreviewSessionCommand,
     operationId: string
   ) {
-    const before = await this.get(ownerUserId, sessionId)
+    const before = await this.owned(ownerUserId, sessionId)
     const open = await UserStory.query()
       .where('id', before.userStoryId)
       .whereIn('status', [...openStoryStatuses])
@@ -310,8 +319,10 @@ export default class PreviewSessionService {
       await this.tickets.revokeSession(sessionId)
       await this.artifacts.scheduleSessionDeletion(sessionId)
     }
-    await this.sampleUsage(sessionId, session.profile)
-    return this.get(ownerUserId, sessionId)
+    // What its run used, once it ended. One that runs is sampled as it is
+    // read: here, that would only slow down what comes next.
+    if (session.state.host !== 'running') await this.usage.sample(sessionId, session.profile)
+    return this.withUsage(await this.owned(ownerUserId, sessionId))
   }
 
   async destroyForUserStory(ownerUserId: string, userStoryId: string, profile?: RuntimeProfileId) {
@@ -742,7 +753,7 @@ export default class PreviewSessionService {
           continue
         }
         await this.lease.neutralize(session.id, session.ownerUserId)
-        await this.sampleUsage(session.id, session.profile)
+        await this.usage.sample(session.id, session.profile)
         results.push({ id: session.id, status: 'suspended' })
       } catch (error) {
         results.push({ id: session.id, status: 'failed', failure: errorMessage(error) })
@@ -833,7 +844,7 @@ export default class PreviewSessionService {
             background: true,
             probeServices: false,
           })
-          await this.sampleUsage(record.id, record.profile)
+          await this.usage.sample(record.id, record.profile)
           const revision = observation.journalRevision
           if (!revision || revision === record.lastExportedJournalRevision) return 'unchanged'
           const receipt = await driver.exportDelta(handle, revision)
@@ -876,46 +887,6 @@ export default class PreviewSessionService {
     return results
   }
 
-  private async sampleUsage(sessionId: string, profile: RuntimeProfileId) {
-    const handle = await this.repository.getRuntimeHandle(sessionId)
-    const session = await this.repository.get(sessionId)
-    const driver = this.drivers.get(profile)
-    if (!handle || !session || !driver) return
-    try {
-      const latest = await PreviewUsageSample.query()
-        .where('sessionId', sessionId)
-        .where('generation', session.generation)
-        .orderBy('observedAt', 'desc')
-        .first()
-      if (latest && DateTime.utc().diff(latest.observedAt, 'milliseconds').milliseconds < 2_000) {
-        return
-      }
-      const usage = await driver.usage(handle)
-      const previousPeak = await PreviewUsageSample.query()
-        .where('sessionId', sessionId)
-        .where('generation', session.generation)
-        .orderBy('cumulative_estimated_cost_usd', 'desc')
-        .first()
-      await PreviewUsageSample.create({
-        sessionId,
-        generation: session.generation,
-        activeCpuSeconds: Math.round(usage.activeCpuSeconds),
-        memoryGbSeconds: Math.round(usage.memoryGbSeconds),
-        ingressBytes: Math.round(usage.ingressBytes),
-        egressBytes: Math.round(usage.egressBytes),
-        snapshotBytes: Math.round(usage.snapshotBytes),
-        estimatedCostUsd: cumulativePeakDelta(
-          usage.estimatedCostUsd,
-          Number(previousPeak?.cumulativeEstimatedCostUsd ?? 0)
-        ),
-        cumulativeEstimatedCostUsd: usage.estimatedCostUsd,
-        observedAt: DateTime.fromISO(usage.observedAt),
-      })
-    } catch {
-      // Usage reconciliation is retried by the reaper and must not hide lifecycle results.
-    }
-  }
-
   private async fencedHandle(sessionId: string, fencingToken: number) {
     const handle = await this.repository.getRuntimeHandle(sessionId)
     if (!handle) return undefined
@@ -936,24 +907,6 @@ export default class PreviewSessionService {
       active.map(({ id }) => id),
       DateTime.utc().minus({ hours: 1 }).toISO()!
     )
-  }
-
-  private async usageSummary(sessionId: string, memoryGb: number) {
-    const samples = await PreviewUsageSample.query()
-      .where('sessionId', sessionId)
-      .orderBy('observedAt', 'asc')
-    const usage = summarizeCumulativeUsage(
-      samples.map((sample) => ({
-        generation: Number(sample.generation),
-        memoryGbSeconds: Number(sample.memoryGbSeconds),
-        cumulativeEstimatedCostUsd: Number(sample.cumulativeEstimatedCostUsd),
-      })),
-      memoryGb
-    )
-    return {
-      ...usage,
-      observedAt: samples.at(-1)?.observedAt.toUTC().toISO() ?? DateTime.utc().toISO()!,
-    }
   }
 
   private async saveSessionState(

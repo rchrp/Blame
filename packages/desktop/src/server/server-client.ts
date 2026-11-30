@@ -57,6 +57,17 @@ export class BlameServerClient {
     return this;
   }
 
+  /**
+   * Tries to connect now if a later try is planned: what made the last one
+   * fail changed. The pause before the next one still grows.
+   */
+  retryNow() {
+    if (this.stopped || !this.retry) return;
+    clearTimeout(this.retry);
+    this.retry = undefined;
+    void this.connectOnce().catch(() => undefined);
+  }
+
   get connected() {
     return Boolean(this.peer && !this.peer.isClosed);
   }

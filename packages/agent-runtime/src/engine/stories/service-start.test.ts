@@ -1,0 +1,199 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import type { StoryQueueState } from "../story-protocol.js";
+import {
+  fakeApi,
+  fakeHost,
+  pause,
+  preferences,
+  row,
+  service,
+  settle,
+  sync,
+} from "./stories-fakes.test.js";
+
+type Fake = ReturnType<typeof fakeHost>;
+
+/** What the windows were told a story's start did, each change once. */
+function told(fake: Fake, storyId: string) {
+  const queues = fake.events.flatMap((event) =>
+    event.type === "story-queue" ? [event.queue as StoryQueueState] : [],
+  );
+  const steps = queues.map((queue) => queue.steps?.[storyId]);
+  for (const queue of queues)
+    assert.deepEqual(Object.keys(queue.steps ?? {}), queue.starting);
+  return steps.filter((step, index) => step !== steps[index - 1]);
+}
+
+// The same steps wherever a story runs: in the project's folder, in a local
+// container, on the person's server, or in its cloud sandbox, whose machine
+// is ready once its own host runs.
+for (const [mode, runner, runMode, steps] of [
+  ["Direct", undefined, "direct", ["machine", "workspace", "agent"]],
+  [
+    "a Local Container",
+    undefined,
+    "local-container",
+    ["machine", "workspace", "agent"],
+  ],
+  [
+    "the person's server",
+    "server:vps",
+    "local-container",
+    ["machine", "workspace", "agent"],
+  ],
+  [
+    "its Cloud Sandbox",
+    "cloud:story",
+    "vercel-compose",
+    ["workspace", "agent"],
+  ],
+] as const)
+  test(`a story that starts in ${mode} tells its steps, each once`, async () => {
+    const api = fakeApi([
+      row("story", "a", {
+        runMode,
+        ...(runner?.startsWith("server:") ? { runnerId: runner } : {}),
+      }),
+    ]);
+    const answer = globalThis.fetch;
+    globalThis.fetch = (async (url: string, init?: RequestInit) =>
+      /\/initialization$/.test(String(url))
+        ? new Response(
+            JSON.stringify({
+              data: {
+                initialization: {
+                  status: "done",
+                  previewManifest: { services: [] },
+                  runConfigurations: [],
+                  createdAt: "2026-11-30T00:00:00.000Z",
+                  updatedAt: null,
+                },
+                practices: [],
+              },
+            }),
+          )
+        : answer(url, init)) as typeof fetch;
+    const fake = fakeHost();
+    const { service: stories, close } = await service(
+      Object.assign(fake.host, runner ? { runner } : {}),
+    );
+    try {
+      await sync(stories, [{ id: "a", path: "/a" }], "window", {
+        ...preferences,
+        runMode,
+        premium: true,
+      });
+      await settle(() => fake.calls.some(({ method }) => method === "send"));
+      await settle(() => !stories.queueState().starting.length);
+      assert.deepEqual(told(fake, "story").filter(Boolean), steps);
+      // Once it started, no step is told.
+      assert.deepEqual(stories.queueState().steps, {});
+    } finally {
+      await close();
+      globalThis.fetch = answer;
+      api.restore();
+    }
+  });
+
+test("a start reads its story and its project's setup at the same time", async () => {
+  const api = fakeApi([row("story", "a")]);
+  const isStory = ({ method, path }: { method: string; path: string }) =>
+    method === "GET" && path === "/projects/user-stories/story";
+  const release = api.hold(isStory);
+  const fake = fakeHost();
+  const { service: stories, close } = await service(fake.host);
+  try {
+    await sync(stories, [{ id: "a", path: "/a" }]);
+    await settle(() =>
+      api.requests.some(({ path }) => path === "/projects/a/initialization"),
+    );
+    assert.equal(api.requests.filter(isStory).length, 1);
+    release();
+    await settle(() => api.stories.get("story")!.agentStatus === "Running");
+    assert.equal(
+      api.requests.filter(({ path }) => path === "/projects/a/initialization")
+        .length,
+      1,
+    );
+  } finally {
+    release();
+    await close();
+    api.restore();
+  }
+});
+
+// On the person's server, asking who commits has the app send the project.
+test("nothing of a story that cannot start is prepared, whatever was read ahead", async () => {
+  const api = fakeApi([row("left", "a"), row("no-setup", "a")]);
+  // One left the queue since it was listed; the other's setup is not read.
+  const release = api.hold(({ path }) => path.endsWith("/left"));
+  api.fail(({ path }) => path.endsWith("/initialization"), true);
+  const fake = fakeHost();
+  let identities = 0;
+  fake.host.desktop.gitIdentity = async () => {
+    identities += 1;
+    return { available: true, configured: true };
+  };
+  const unhandled: unknown[] = [];
+  const onUnhandled = (error: unknown) => unhandled.push(error);
+  process.on("unhandledRejection", onUnhandled);
+  const { service: stories, close } = await service(fake.host);
+  try {
+    await sync(stories, [{ id: "a", path: "/a" }]);
+    Object.assign(api.stories.get("left")!, { status: "backlog" });
+    release();
+    await settle(() => !stories.queueState().starting.length);
+    await pause(20);
+    assert.deepEqual(
+      stories
+        .queueState()
+        .waiting.map(({ storyId, reason }) => [storyId, reason.kind]),
+      [["no-setup", "error"]],
+    );
+    assert.equal(identities, 0);
+    assert.deepEqual(fake.order, []);
+    assert.deepEqual(unhandled, []);
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+    await close();
+    api.restore();
+  }
+});
+
+test("a message's files are read while its session is made, and its turn waits for both", async () => {
+  const api = fakeApi([
+    row("story", "a", {
+      fileAttachments: [
+        {
+          id: "file-1",
+          name: "notes.txt",
+          mediaType: "text/plain",
+          size: 3,
+        },
+      ],
+    }),
+  ]);
+  const release = api.hold(({ path }) => path === "/attachments/file-1");
+  const fake = fakeHost();
+  const { service: stories, close } = await service(fake.host);
+  try {
+    await sync(stories, [{ id: "a", path: "/a" }]);
+    await settle(() =>
+      fake.calls.some(({ method }) => method === "createSession"),
+    );
+    await settle(() => api.stories.get("story")!.agentStatus === "Running");
+    assert.ok(api.requests.some(({ path }) => path === "/attachments/file-1"));
+    assert.ok(!fake.calls.some(({ method }) => method === "send"));
+    release();
+    await settle(() => !stories.queueState().starting.length);
+    // The fake API has no such file: the story goes back to the queue.
+    assert.equal(api.stories.get("story")!.status, "ready");
+    assert.ok(!fake.calls.some(({ method }) => method === "send"));
+  } finally {
+    release();
+    await close();
+    api.restore();
+  }
+});

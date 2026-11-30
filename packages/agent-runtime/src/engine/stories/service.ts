@@ -28,6 +28,7 @@ import type {
   StoryPreferences,
   StoryProject,
   StoryQueueState,
+  StoryStartStep,
   StoryTurnChoice,
   StoryTurnEnded,
   StoryWaitReason,
@@ -81,7 +82,8 @@ export class StoryService {
   /** Each project's stories, as the API last gave them. */
   private readonly stories = new StoryRecords();
   private readonly loading = new Map<string, Promise<void>>();
-  private readonly starting = new Set<string>();
+  /** The stories being started, and what each start does now. */
+  private readonly starting = new Map<string, StoryStartStep>();
   private readonly waiting = new Map<string, StoryWaiting>();
   private readonly retryAt = new Map<string, number>();
   private readonly writes = new Map<string, Promise<unknown>>();
@@ -182,7 +184,8 @@ export class StoryService {
   queueState(): StoryQueueState {
     return {
       waiting: [...this.waiting.values()],
-      starting: [...this.starting],
+      starting: [...this.starting.keys()],
+      steps: Object.fromEntries(this.starting),
       localRunning: this.stories
         .all()
         .filter(
@@ -696,7 +699,9 @@ export class StoryService {
   // A start keeps the reason the story waited for until it has its own
   // answer: the same wait is not announced again at each attempt.
   private begin(story: HostStory, projectPath: string) {
-    this.starting.add(story.id);
+    // A Cloud Sandbox's host runs once its machine is ready.
+    const cloud = inCloudSandbox(this.host.runner);
+    this.starting.set(story.id, cloud ? "workspace" : "machine");
     void this.exclusive(story.id, () =>
       startStory(this.context(), story, projectPath),
     )
@@ -771,6 +776,10 @@ export class StoryService {
       release: (storyId) => this.ledger.release(storyId),
       sessionMade: (session) => this.ledger.begin(session),
       sessionDropped: (session) => this.ledger.forget(session),
+      step: (storyId, step) => {
+        if (this.starting.has(storyId)) this.starting.set(storyId, step);
+        this.emitQueue();
+      },
     };
   }
 

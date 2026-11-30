@@ -247,3 +247,52 @@ test("the agent's server is given the headless Chromium the image pins", () => {
     ),
   );
 });
+
+test("when its server or its gateway fails, neither is left running", async () => {
+  for (const failing of ["server", "gateway"] as const) {
+    const { directory, paths, servers: ignored } = await supervisor();
+    void ignored;
+    const running = new Set<string>();
+    const order: string[] = [];
+    const later = (ms: number) =>
+      new Promise<void>((resolve) => setTimeout(resolve, ms));
+    const servers = new AgentServerSupervisor({
+      identity: async () => ({
+        uid: process.getuid?.() ?? 0,
+        gid: process.getgid?.() ?? 0,
+      }),
+      gateway: {
+        // The one that does not fail takes longer to start.
+        start: async () => {
+          if (failing === "gateway") throw new Error("its port is taken");
+          await later(30);
+          running.add("gateway");
+          order.push("gateway started");
+        },
+        stop: async () => {
+          running.delete("gateway");
+          order.push("gateway stopped");
+        },
+      },
+      spawnServer: async () => 4242,
+      alive: () => false,
+      waitForServer: async () => {
+        if (failing === "server") throw new Error("it did not listen");
+        await later(30);
+        order.push("server listened");
+      },
+      mountStory: async () => undefined,
+      paths,
+    });
+    try {
+      await assert.rejects(
+        servers.start(state, { api, storyId, routeId, capabilityPublicKey }),
+        { runnerCode: "AGENT_SERVER_START_FAILED" },
+      );
+      assert.equal(order.at(-1), "gateway stopped");
+      assert.deepEqual([...running], []);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+});

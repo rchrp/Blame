@@ -89,6 +89,7 @@ function parseRunnerRequest(value: unknown): RunnerRequest {
     "component-preview-start",
     "component-preview-output",
     "component-preview-stop",
+    "agent-launch",
     "agent-server-start",
     "agent-server-status",
     "agent-server-stop",

@@ -2,7 +2,10 @@
 // own by SSH, or a Cloud Sandbox story's by WebSocket; its link, its engine
 // host's events and what it said of itself.
 
-import type { EngineHostMethod } from "@blame/agent-runtime/engine-protocol";
+import type {
+  EngineHostMethod,
+  StoryStartStep,
+} from "@blame/agent-runtime/engine-protocol";
 import { BlameServerClient } from "../../server/server-client.ts";
 import {
   sshDial,
@@ -43,9 +46,16 @@ export class StoryServer {
   info: ServerInfo | undefined;
   state: StoryServerState = "connecting";
   reason: string | undefined;
-  /** Why a Cloud Sandbox's last try to wake failed, and what its card was told. */
+  /**
+   * A Cloud Sandbox's: what its start does, why its last try to wake failed
+   * and what that try was made with, and what its card was told.
+   */
+  step: StoryStartStep | undefined;
   failure: string | undefined;
+  triedWith = "";
   told = "";
+  /** Its own host told its queue since it connected: what it says stands. */
+  heard = false;
 
   constructor(
     entry: StoryServerEntry,

@@ -2,7 +2,11 @@ import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, open, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { agentServerSandbox } from "@blame/preview-runtime";
+import {
+  agentServerSandbox,
+  type AgentProjectSandboxSource,
+  type AgentProjectSandboxState,
+} from "@blame/preview-runtime";
 import { runnerError } from "../protocol/runner-errors.js";
 import { runtimePaths } from "../runtime-paths.js";
 import {
@@ -19,27 +23,11 @@ import {
 // the agent's: a second import keeps it, and a preview's source import is
 // refused (it would replace the agent's work).
 
-export type AgentProjectImport = {
-  /** Who the agent's commits are by: the person's Git identity. */
-  gitName?: string;
-  gitEmail?: string;
-  /** The bundle the app uploaded; or, with no app, the project on GitHub. */
-  downloadUrl?: string;
-  sha256?: string;
-  size?: number;
-  github?: { repository: string; token: string };
+export type AgentProjectImport = AgentProjectSandboxSource & {
   storyId: string;
-  /** None from GitHub: the repository's default branch. */
-  targetBranch?: string;
-  branch: string;
 };
 
-export type AgentProjectState = {
-  storyId: string;
-  branch: string;
-  targetBranch: string;
-  head: string;
-};
+export type AgentProjectState = AgentProjectSandboxState;
 
 type Identity = { uid: number; gid: number };
 

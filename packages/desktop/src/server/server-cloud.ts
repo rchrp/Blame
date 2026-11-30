@@ -422,17 +422,19 @@ export async function cloudStorySync(
 ) {
   const read = cloudApiReader(config, fetchImplementation);
   const storyId = config.runner.slice("cloud:".length);
-  const story = await read<{ projectId: string }>(
-    `/projects/user-stories/${encodeURIComponent(storyId)}`,
-  );
-  const preferences = await read<{
-    agentModel?: {
-      providerId: string;
-      modelId: string;
-      credentialLabel?: string | null;
-      reasoningEffort?: string | null;
-    } | null;
-  } | null>("/account/ai-preferences").catch(() => null);
+  const [story, preferences] = await Promise.all([
+    read<{ projectId: string }>(
+      `/projects/user-stories/${encodeURIComponent(storyId)}`,
+    ),
+    read<{
+      agentModel?: {
+        providerId: string;
+        modelId: string;
+        credentialLabel?: string | null;
+        reasoningEffort?: string | null;
+      } | null;
+    } | null>("/account/ai-preferences").catch(() => null),
+  ]);
   const model = preferences?.agentModel;
   return {
     window: "cloud",

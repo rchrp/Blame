@@ -32,6 +32,7 @@ export function cloudSandboxes(
           profile: "vercel-compose",
           previewManifest: setup.previewManifest as never,
           accountSetup: { databaseMode: setup.databaseMode },
+          agentServer: true,
           cloudUploadConsentAt: story.consentAt,
           operationId: randomUUID(),
           localPath: projectPath,
