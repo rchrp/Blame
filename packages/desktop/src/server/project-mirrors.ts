@@ -3,18 +3,21 @@
 // a story starts (`app.syncProject`), and whose worktrees the stories work
 // in, as they would in the project folder on the app's computer.
 //
-// The copy itself is on no branch, so a push never meets its files, and a
-// start never sees it between two branches. Which branch the project folder
-// is on, where a story with none of its own starts, is kept next to it, with
-// why a branch may be older here than in the project: no story starts from
-// such a branch with no app to send it. What agents did here is never
-// replaced (project-copy-guard.ts).
+// Which branch the project folder is on, where a story with none of its own
+// starts, is kept next to the copy, with why a branch may be older here than
+// in the project: no story starts from such a branch with no app to send it.
+// The copy itself is on no branch while apps push, so a push never meets its
+// files. Nothing that starts a story reads where it is. Then it goes back to
+// the folder's branch, from which Git so keeps its agents, as it would in
+// the project folder. What they did here is never replaced
+// (project-copy-guard.ts).
 
 import { execFile } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
@@ -45,12 +48,14 @@ export type MirrorContent = {
   /** The branch the project folder was on at its last sync. */
   branch: string | null;
   /**
-   * The branches that are its agents': the folder of the worktree that is
-   * on one, or "" for one they moved. A push would not be taken, or only
+   * The branches that are its agents': a worktree's folder is on one, which
+   * takes no push, or they moved it, and it only takes one that goes
    * forward. A server of before does not say.
    */
-  taken: Record<string, string>;
+  taken: Record<string, Taken>;
 };
+
+export type Taken = { folder?: string; moved?: true };
 
 /** How a sync ended, as the app tells it. */
 export type ProjectSync = {
@@ -74,6 +79,8 @@ type CopyState = {
    * those with no branch of their own.
    */
   held: Record<string, string>;
+  /** Those a sync began for. One this server does not run was cut short. */
+  begun: Record<string, true>;
 };
 
 const unfinished =
@@ -121,8 +128,13 @@ export function projectMirrors(dataDirectory: string) {
       kept = JSON.parse(readFileSync(stateFile(path), "utf8"));
     } catch {}
     // A branch may be named as what any object has ("constructor").
-    const held = Object.assign(Object.create(null), kept.held);
-    return { follows: kept.follows, held };
+    const own = (value: object | undefined) =>
+      Object.assign(Object.create(null), value);
+    return {
+      follows: kept.follows,
+      held: own(kept.held),
+      begun: own(kept.begun),
+    };
   };
   // Whole, or not at all. With no copy yet, there is nothing to say of it.
   const change = (path: string, edit: (state: CopyState) => void) => {
@@ -133,6 +145,12 @@ export function projectMirrors(dataDirectory: string) {
     writeFileSync(next, JSON.stringify(state), { mode: 0o600, flush: true });
     renameSync(next, stateFile(path));
   };
+  // The syncs this server runs now, by copy, with what each one is about.
+  const running = new Map<string, Set<string[]>>();
+  const runs = (path: string, key: string) =>
+    [...(running.get(path) ?? [])].some((keys) => keys.includes(key));
+  const cutShort = (path: string, { begun }: CopyState, key: string) =>
+    key in begun && !runs(path, key);
   // What a story's sync is about: its branch, which is also the folder's
   // when it follows it.
   const concerned = (own: string | null, follows: string | undefined) =>
@@ -157,6 +175,16 @@ export function projectMirrors(dataDirectory: string) {
       await git(path, ["update-ref", "--no-deref", "HEAD", commit]);
     } else await git(path, ["symbolic-ref", "HEAD", noCommit]);
   };
+  // Not where a worktree already is. Its files are as they were: nobody's.
+  const joinBranch = async (path: string) => {
+    const branch = readState(path).follows;
+    if (!branch || (running.get(path)?.size ?? 0) || (await branchOn(path)))
+      return;
+    const ref = `refs/heads/${branch}`;
+    const exists = await read(path, ["rev-parse", "--verify", "-q", ref]);
+    if (exists && !(await foldersOf(path)).has(branch))
+      await git(path, ["symbolic-ref", "HEAD", ref]);
+  };
   const headsOf = async (path: string) => {
     const { stdout } = await git(path, [
       "for-each-ref",
@@ -170,23 +198,43 @@ export function projectMirrors(dataDirectory: string) {
     }
     return heads;
   };
-  const takenOf = async (path: string, branches: string[]) => {
-    const taken: Record<string, string> = {};
-    for (const branch of branches)
-      if (movedThere(path, branch)) taken[branch] = "";
+  /** The worktrees' folders, by the branch each is on. */
+  const foldersOf = async (path: string) => {
     const { stdout } = await git(path, ["worktree", "list", "--porcelain"]);
+    const folders = new Map<string, string>();
     // The copy itself comes first.
     for (const each of stdout.split("\n\n").slice(1)) {
       const branch = /^branch refs\/heads\/(.+)$/m.exec(each)?.[1];
       const folder = /^worktree (.+)$/m.exec(each)?.[1];
-      if (!branch || !folder) continue;
-      // Its folder was deleted, and nothing is left of it but its branch. A
-      // story's is locked: it may be made again.
-      const gone = /^prunable/m.test(each) && !/^locked/m.test(each);
-      const remove = ["worktree", "remove", "--force", folder];
-      if (!gone || !(await done(path, remove))) taken[branch] = folder;
+      if (branch && folder) folders.set(branch, folder);
+    }
+    return folders;
+  };
+  const takenOf = async (path: string, heads: string[]) => {
+    const folders = await foldersOf(path);
+    const taken: Record<string, Taken> = {};
+    for (const branch of new Set([...heads, ...folders.keys()])) {
+      const folder = folders.get(branch);
+      const moved = movedThere(path, branch);
+      if (folder || moved)
+        taken[branch] = { ...(folder && { folder }), ...(moved && { moved }) };
     }
     return taken;
+  };
+  // A tool that sets a project's hooks in a worktree (husky) sets them for
+  // the copy too, whose own check each push. Its settings are the copy's
+  // only where Git runs in it, and the last ones said. Git would copy those
+  // of `--worktree` to each story's, where the project's hooks would stop.
+  const keepOwnHooks = async (path: string) => {
+    const folder = join(realpathSync(path), ".git");
+    const hooks = join(folder, "hooks");
+    if ((await read(path, ["config", "core.hooksPath"])) === hooks) return;
+    const settings = "blame-copy.config";
+    const inCopy = `includeIf.gitdir:${folder}`;
+    const file = join(folder, settings);
+    await git(path, ["config", "-f", file, "core.hooksPath", hooks]);
+    await done(path, ["config", "--remove-section", inCopy]);
+    await git(path, ["config", `${inCopy}.path`, settings]);
   };
   // Its files, which stories take nothing of but env files: they never hold
   // one back. Git makes its index again, whatever a crash left in it.
@@ -222,7 +270,8 @@ export function projectMirrors(dataDirectory: string) {
     }): Promise<{ path: string } & MirrorContent> {
       const path = pathOf(input.projectId);
       return inOrder(input.projectId, async () => {
-        if (!existsSync(join(path, ".git"))) {
+        // Again when it was cut short: it changes nothing that is there.
+        if (!existsSync(join(path, ".git", "HEAD"))) {
           mkdirSync(path, { recursive: true, mode: 0o700 });
           await git(path, ["init", "-q"]);
         }
@@ -232,6 +281,10 @@ export function projectMirrors(dataDirectory: string) {
           "receive.denyCurrentBranch": "refuse",
           // From a project that was cloned without all its history.
           "receive.shallowUpdate": "true",
+          // Each branch's log says who moved it last, however long ago.
+          "core.logAllRefUpdates": "true",
+          "gc.reflogExpire": "never",
+          "gc.reflogExpireUnreachable": "never",
           ...(input.identity?.name && input.identity.email
             ? {
                 "user.name": input.identity.name,
@@ -239,9 +292,13 @@ export function projectMirrors(dataDirectory: string) {
               }
             : {}),
         };
+        const set = await read(path, ["config", "--local", "--list"]);
+        const known = new Set(set.split("\n"));
         for (const [name, value] of Object.entries(settings))
-          await git(path, ["config", name, value]);
+          if (!known.has(`${name.toLowerCase()}=${value}`))
+            await git(path, ["config", name, value]);
         writeUpdateHook(path);
+        await keepOwnHooks(path);
         await leaveBranch(path);
         const heads = await headsOf(path);
         const taken = await takenOf(path, Object.keys(heads));
@@ -280,25 +337,27 @@ export function projectMirrors(dataDirectory: string) {
       });
     },
     /**
-     * A story's sync begins, which a restart may cut anywhere: until it is
-     * known to have ended, its branch may be older here. Gives what forgets
-     * that it began.
+     * A story's sync begins, which a restart may cut anywhere: its branch may
+     * then be older here. Gives what says that it ended, whatever it did.
      */
     begin(projectId: string, own: string | null) {
       const path = pathOf(projectId);
-      const { follows, held } = readState(path);
-      const before = concerned(own, follows).map(
-        (key) => [key, held[key]] as const,
-      );
+      const keys = concerned(own, readState(path).follows);
       change(path, (state) => {
-        for (const [key] of before) state.held[key] ??= unfinished;
+        for (const key of keys) {
+          if (cutShort(path, state, key)) state.held[key] ??= unfinished;
+          state.begun[key] = true;
+        }
       });
-      return () =>
-        change(path, (state) => {
-          for (const [key, why] of before)
-            if (why === undefined) delete state.held[key];
-            else state.held[key] = why;
+      const syncs = running.get(path) ?? new Set();
+      running.set(path, syncs.add(keys));
+      return async () => {
+        syncs.delete(keys);
+        change(path, ({ begun }) => {
+          for (const key of keys) if (!runs(path, key)) delete begun[key];
         });
+        await inOrder(projectId, () => joinBranch(path)).catch(() => undefined);
+      };
     },
     /** A story's sync failed: its branch may be older here. */
     failed(projectId: string, own: string | null, why: string) {
@@ -308,18 +367,29 @@ export function projectMirrors(dataDirectory: string) {
     },
     /** A story's sync ended: only what it sent is known to be up to date. */
     synced(projectId: string, own: string | null, sync: ProjectSync) {
-      change(pathOf(projectId), (state) => {
+      const path = pathOf(projectId);
+      change(path, (state) => {
         const { branches, left, problem } = sync;
         // An app of before sent all it knows of, or failed.
-        if (!left) return void (state.held = {});
-        for (const key of [...branches, "", own ?? ""]) delete state.held[key];
+        const ended = left
+          ? [...branches, "", own ?? ""]
+          : Object.keys({ ...state.held, ...state.begun });
+        for (const key of ended) {
+          delete state.held[key];
+          if (cutShort(path, state, key)) delete state.begun[key];
+        }
         Object.assign(state.held, left);
         if (problem) state.held[own ?? ""] = problem;
       });
     },
     /** Why a story cannot start from its branch with no app to send it. */
     held(projectId: string, own: string | null): string | undefined {
-      return readState(pathOf(projectId)).held[own ?? ""];
+      const path = pathOf(projectId);
+      const state = readState(path);
+      const key = own ?? "";
+      return (
+        state.held[key] ?? (cutShort(path, state, key) ? unfinished : undefined)
+      );
     },
     /**
      * The branch a story starts from: its own, else the project folder's.

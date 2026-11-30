@@ -180,27 +180,26 @@ function serverServices({
       const own = targetBranch || null;
       const projectId = mirrors?.projectOf(root);
       if (!mirrors || !projectId) return { targetBranch: own };
-      const held = mirrors.held(projectId, own);
-      const forget = mirrors.begin(projectId, own);
+      const ended = mirrors.begin(projectId, own);
       try {
         const sync = await ask<ProjectSync>(
           "app.syncProject",
           { projectId, root, targetBranch: own },
           AbortSignal.timeout(syncLimitMs),
         );
-        forget();
         mirrors.synced(projectId, own, sync);
         if (sync.problem) throw new ProjectProblem(sync.problem);
       } catch (error) {
         if (error instanceof ProjectProblem) throw error;
-        if (noAppHasIt(error)) {
-          forget();
-          if (held) throw new Error(held);
-        } else {
+        if (!noAppHasIt(error)) {
           const why = syncFailure(error);
           mirrors.failed(projectId, own, why);
           throw new Error(why);
         }
+        const held = mirrors.held(projectId, own);
+        if (held) throw new Error(held);
+      } finally {
+        await ended();
       }
       const branch = await mirrors.startBranch(projectId, own);
       return branch === null ? null : { targetBranch: branch };
@@ -400,11 +399,17 @@ const syncLimitMs = 25 * 60_000;
 class ProjectProblem extends Error {}
 
 function syncFailure(error: unknown) {
+  const again = "It is sent again once Blame is open with the project.";
   if (error instanceof ServerCallError && error.code === "disconnected")
-    return "The connection to the app closed before the project was sent to the server.";
+    return `The connection to the app closed before the project was sent to the server. ${again}`;
   if (error instanceof DOMException && error.name === "TimeoutError")
-    return "The app did not answer in time when the server asked for the project.";
-  return error instanceof Error ? error.message : String(error);
+    return `The app did not answer in time when the server asked for the project. ${again}`;
+  const why = error instanceof Error ? error.message : String(error);
+  // An app of before pushes all it knows of at once: one branch the server
+  // refuses fails them all, and it says so in Git's words alone.
+  return why.startsWith("Command failed: git push")
+    ? `An older Blame could not send the project to the server: update Blame on the computer it is open on. ${why}`
+    : why;
 }
 
 // Git where the worktree is: in the runtime VM with its identity, or here.

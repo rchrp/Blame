@@ -298,10 +298,15 @@ export function isAncestor(root: string, commit: string, of: string) {
 }
 
 /** Git on this computer, in a folder of it. */
-export function localGit(cwd: string, args: string[], env?: NodeJS.ProcessEnv) {
+export function localGit(
+  cwd: string,
+  args: string[],
+  env?: NodeJS.ProcessEnv,
+  minutes = 10,
+) {
   return execFileAsync(hostGitCommand(), args, {
     cwd,
-    timeout: 10 * 60_000,
+    timeout: minutes * 60_000,
     maxBuffer: 16 * 1024 * 1024,
     env: { ...process.env, ...env },
   }).then(({ stdout }) => String(stdout).trim());

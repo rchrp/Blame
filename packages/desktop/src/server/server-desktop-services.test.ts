@@ -282,14 +282,19 @@ for (const [what, failure, message] of [
     "The project could not be sent to vps: x",
   ],
   [
+    "refused to an app of before",
+    new ServerCallError({ message: "Command failed: git push --quiet x" }),
+    "An older Blame could not send the project to the server: update Blame on the computer it is open on. Command failed: git push --quiet x",
+  ],
+  [
     "cut by the app's leave",
     disconnected,
-    "The connection to the app closed before the project was sent to the server.",
+    "The connection to the app closed before the project was sent to the server. It is sent again once Blame is open with the project.",
   ],
   [
     "never answered",
     new DOMException("The operation timed out", "TimeoutError"),
-    "The app did not answer in time when the server asked for the project.",
+    "The app did not answer in time when the server asked for the project. It is sent again once Blame is open with the project.",
   ],
 ] as const)
   test(`a sync ${what} holds its branch back until one of it works, with no app and after a restart`, async () => {
@@ -350,6 +355,46 @@ test("a sync the server was stopped in holds its branch back, and no other", asy
     await rm(server.directory, { recursive: true, force: true });
   }
 });
+
+// The app that answers has not the project, or none does. Its answer takes a
+// moment, and stories start together.
+for (const apart of [0, 5, 20, 60])
+  test(`stories that start ${apart} ms apart do not hold each other back`, async () => {
+    const server = await copyServer(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      throw away;
+    });
+    try {
+      await server.made();
+      const mirrors = projectMirrors(server.directory);
+      const request = serverDesktopRequest({
+        ask: async () => {
+          await new Promise((resolve) => setTimeout(resolve, 30));
+          throw away;
+        },
+        agentPreview: {} as never,
+        applicationPath: "",
+        deviceKeys: {} as never,
+        mirrors,
+      });
+      const sync = (targetBranch: string | null) =>
+        request(
+          "syncProject" as never,
+          { root: server.copy, targetBranch },
+          new AbortController().signal,
+        );
+      const starts = [];
+      for (const own of ["main", "main", null]) {
+        starts.push(sync(own));
+        await new Promise((resolve) => setTimeout(resolve, apart));
+      }
+      for (const start of [...starts, sync("main"), sync(null)])
+        assert.deepEqual(await start, { targetBranch: "main" });
+      assert.equal(await server.sync(), "main", "nor after a restart");
+    } finally {
+      await rm(server.directory, { recursive: true, force: true });
+    }
+  });
 
 test("a problem of one story's holds back no other, with or without an app", async () => {
   const problem = "The project folder is on no branch. Switch it to another.";
@@ -669,7 +714,8 @@ exec "${process.execPath}" "${pipe}" "${socket}"
     windows = [{ window: "two", projects: [{ id: "p1", path: project }] }];
     assert.equal(await server.sync(), "main");
     assert.equal(inCopy(), "six");
-    assert.equal(git(copy, "branch", "--show-current"), "");
+    // Where Git keeps agents off it, until the next sync.
+    assert.equal(git(copy, "branch", "--show-current"), "main");
 
     // With no name anywhere the project is still sent, and Git asked after:
     // it has its own wait, not a failed sync's.

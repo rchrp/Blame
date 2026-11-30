@@ -107,9 +107,14 @@ test("a project's copy takes the app's pushes, the branch it follows and the ide
   push("sent");
   const { realpath } = await import("node:fs/promises");
   assert.deepEqual((await prepare()).taken, {
-    "release/1": "",
-    "story/1": await realpath(at("a b")),
-    left: "",
+    "release/1": { moved: true },
+    "story/1": { folder: await realpath(at("a b")), moved: true },
+    left: { moved: true },
+  });
+  // Another app's push to a branch that a worktree is on, not an agent's.
+  git(at("a b"), "switch", "-q", "sent");
+  assert.deepEqual((await prepare()).taken.sent, {
+    folder: await realpath(at("a b")),
   });
 
   // Whether it has a commit of the project's.
@@ -208,9 +213,15 @@ test("what a killed Git left in a copy is removed once it is old, and says what 
   assert.equal(existsSync(locks[4]!), true);
   await rm(locks[4]!);
 
-  await writeFile(inGit("HEAD"), "");
+  for (const damaged of ["", "\0\0\0\0"]) {
+    await writeFile(inGit("HEAD"), damaged);
+    await prepare();
+    assert.match(await readFile(inGit("HEAD"), "utf8"), /^ref: refs\/heads\//);
+  }
+  await writeFile(inGit("packed-refs.new"), "");
+  await age(inGit("packed-refs.new"), 11);
   await prepare();
-  assert.match(await readFile(inGit("HEAD"), "utf8"), /^ref: refs\/heads\//);
+  assert.equal(existsSync(inGit("packed-refs.new")), false);
 
   // A branch Git cannot read, which makes it refuse every push. What the
   // message says to run puts it back, or takes it away.
@@ -239,6 +250,95 @@ test("what a killed Git left in a copy is removed once it is old, and says what 
   await commit("three");
   await prepare();
   push("main");
+
+  // Where the crash cut what said it, an agent's commits are not at stake:
+  // the person is shown where to look, and told to delete nothing.
+  const ref = inGit("refs/heads/blame/story-1-x");
+  const whole = await readFile(ref, "utf8");
+  const branchLog = inGit("logs/refs/heads/blame/story-1-x");
+  const headLog = inGit("worktrees/story/logs/HEAD");
+  for (const [log, cut] of [
+    [branchLog, (text: string) => text.slice(0, -20)],
+    [branchLog, (text: string) => `${text.slice(0, -20)}\0\0\0\n`],
+    [branchLog, () => ""],
+    // A whole entry: what is left is older than the other log's.
+    [
+      headLog,
+      (text: string) =>
+        `${text}${text.replace(/ [0-9a-f]{40} /, ` ${"1".repeat(40)} `).split("\n")[0]}\n`,
+    ],
+  ] as const) {
+    const before = await readFile(log, "utf8");
+    await writeFile(log, cut(before));
+    await writeFile(ref, "");
+    await assert.rejects(prepare(), (error: Error) => {
+      assert.doesNotMatch(error.message, /\b(rm|echo)\b/);
+      assert.ok(error.message.includes(branchLog), error.message);
+      assert.ok(error.message.includes(headLog), error.message);
+      assert.match(error.message, /Delete nothing/);
+      return true;
+    });
+    await writeFile(log, before);
+    await writeFile(ref, whole);
+    await prepare();
+  }
+});
+
+test("a copy that was cut short while it was made is made again", async (t) => {
+  const { copy, prepare, push } = await fixture(t);
+  await mkdir(join(copy, ".git"), { recursive: true });
+  await prepare();
+  push("main");
+  assert.deepEqual(Object.keys((await prepare()).heads), ["main"]);
+});
+
+test("the identity a story commits with follows the app's, its letters' case too", async (t) => {
+  const { mirrors, copy } = await fixture(t);
+  for (const name of ["me", "Me", "Someone Else"]) {
+    const identity = { name, email: "me@example.com" };
+    await mirrors.prepare({ projectId: "p", identity });
+    assert.equal(git(copy, "config", "user.name"), name);
+  }
+});
+
+// As it keeps them off it in the worktrees of the project folder.
+test("between syncs, Git keeps agents off the branch the project folder is on", async (t) => {
+  const { mirrors, copy, directory, project, push, prepare, made } =
+    await fixture(t);
+  await made();
+  const on = () => git(copy, "branch", "--show-current");
+  const worktree = join(directory, "story");
+  git(copy, "worktree", "add", "-q", "-b", "blame/story-1-x", worktree, "main");
+  const switchTo = (branch: string) => git(worktree, "switch", "-q", branch);
+
+  const [first, second] = [mirrors.begin("p", null), mirrors.begin("p", "x")];
+  await prepare();
+  assert.equal(on(), "", "on none while apps push");
+  await first();
+  assert.equal(on(), "", "nor while another one's sync goes on");
+  push("main");
+  await second();
+  assert.equal(on(), "main");
+  assert.throws(() => switchTo("main"), /already (used by|checked out)/);
+
+  // The folder's branch changed.
+  git(project, "branch", "develop");
+  const third = mirrors.begin("p", null);
+  await prepare();
+  push("develop");
+  await mirrors.checkout({ projectId: "p", branch: "develop" });
+  await third();
+  assert.equal(on(), "develop");
+  switchTo("main");
+  assert.throws(() => switchTo("develop"), /already (used by|checked out)/);
+
+  // An agent went to it during a sync: the copy does not join it there.
+  const fourth = mirrors.begin("p", null);
+  await prepare();
+  switchTo("develop");
+  await fourth();
+  assert.equal(on(), "");
+  assert.equal(await mirrors.startBranch("p", null), "develop");
 });
 
 test("a copy whose branches Git keeps in tables is not taken for a damaged one", async (t) => {
@@ -307,20 +407,53 @@ test("a branch whose sync failed, or did not finish, is held until one of it wor
   const { mirrors, copy, restarted, made } = await fixture(t);
   const held = (own: string | null) => restarted().held("p", own);
   // With no copy yet, there is nothing to start from anyway.
-  mirrors.begin("p", null);
+  await mirrors.begin("p", null)();
   mirrors.failed("p", null, "refused");
   assert.equal(existsSync(copy), false);
   await made();
 
   // Begun, then the server stopped: its folder's branch is concerned too.
-  const forget = mirrors.begin("p", null);
-  for (const own of [null, "main"])
+  // This server runs it, and waits for how it ends.
+  const ended = mirrors.begin("p", null);
+  for (const own of [null, "main"]) {
     assert.match(held(own) ?? "", /did not finish/);
+    assert.equal(mirrors.held("p", own), undefined);
+  }
   assert.equal(held("release"), undefined);
-  forget();
+  await ended();
   assert.equal(held(null), undefined);
   const kept = join(copy, ".git", "blame-sync.json");
   assert.equal((await stat(kept)).mode & 0o777, 0o600);
+
+  // Two at once: neither one's end says anything of the other.
+  const [first, second] = [
+    mirrors.begin("p", "main"),
+    mirrors.begin("p", "main"),
+  ];
+  await first();
+  assert.equal(mirrors.held("p", "main"), undefined);
+  assert.match(held("main") ?? "", /did not finish/);
+  mirrors.failed("p", "main", "refused");
+  await second();
+  assert.equal(held("main"), "refused");
+  mirrors.synced("p", "main", { branches: ["main"], left: {} });
+
+  // Stopped in a sync: it is held, even after another try with no app.
+  mirrors.begin("p", "main");
+  const started = restarted();
+  for (let i = 0; i < 2; i += 1) {
+    const end = started.begin("p", "main");
+    assert.match(started.held("p", "main") ?? "", /did not finish/);
+    await end();
+  }
+  assert.match(held("main") ?? "", /did not finish/);
+  // Only a sync of it says otherwise, and one that does ends it all.
+  const other = restarted();
+  other.synced("p", "release", { branches: ["release"], left: {} });
+  assert.match(restarted().held("p", "main") ?? "", /did not finish/);
+  other.synced("p", "release", { branches: ["release", "main"], left: {} });
+  assert.equal(held("main"), undefined);
+  assert.equal(held(null), undefined);
 
   mirrors.failed("p", "release", "no route");
   mirrors.failed("p", null, "refused");
@@ -330,9 +463,9 @@ test("a branch whose sync failed, or did not finish, is held until one of it wor
   assert.equal(held("main"), undefined);
   assert.equal(held(null), undefined);
   // One that begins keeps why the last one failed.
-  mirrors.begin("p", "release")();
+  const release = mirrors.begin("p", "release");
   assert.equal(held("release"), "no route");
-  mirrors.begin("p", "release");
+  await release();
   assert.equal(held("release"), "no route");
   mirrors.synced("p", "release", {
     branches: ["release", "main"],

@@ -9,9 +9,12 @@
 
 import { existsSync } from "node:fs";
 import { realpath } from "node:fs/promises";
+import { basename } from "node:path/posix";
+import { quoted } from "../../server/project-copy-guard.ts";
 import type {
   MirrorContent,
   ProjectSync,
+  Taken,
 } from "../../server/project-mirrors.ts";
 import { sshCommand } from "../../server/server-dial.ts";
 import {
@@ -51,11 +54,14 @@ export function pushProject(
   server: GitServer,
   here: GitHere,
   input: SyncInput,
+  /** Aborted once the server does not wait for it any more. */
+  signal?: AbortSignal,
 ): Promise<ProjectSync> {
   const copy = `${server.host}\0${input.projectId}`;
   const sync = (syncs.get(copy) ?? Promise.resolve())
     .catch(() => undefined)
     .then(() => {
+      signal?.throwIfAborted();
       const path = here.projectPath(input.projectId);
       // Nothing to send from here: left to another app that has it, as
       // what this one does not serve, else the server's copy as it is.
@@ -113,12 +119,10 @@ async function syncProject(
 
   const heads = new Map(Object.entries(copy.heads ?? {}));
   // A server of before does not say which are its agents': its stories' are.
-  const taken = new Map(
+  const taken = new Map<string, Taken>(
     copy.taken
       ? Object.entries(copy.taken)
-      : [...heads.keys()]
-          .filter((branch) => branch.startsWith("blame/story-"))
-          .map((branch) => [branch, ""]),
+      : [...heads.keys()].filter(ofStory).map((branch) => [branch, {}]),
   );
   /** Why the server may be behind on a branch. */
   const left = new Map<string, string>();
@@ -126,27 +130,36 @@ async function syncProject(
   for (const [branch, commit] of commits) {
     const there = heads.get(branch);
     if (there === commit) continue;
-    const folder = taken.get(branch);
-    const replaced =
-      folder === undefined ||
-      (!folder && there && (await isAncestor(path, there, commit)));
-    if (replaced) lacking.push(branch);
-    else if (!(await serverHas(server, { projectId, branch, commit })))
+    const agents = taken.get(branch);
+    if (
+      !agents ||
+      (!agents.folder && there && (await isAncestor(path, there, commit)))
+    ) {
+      lacking.push(branch);
+      continue;
+    }
+    const ahead = await serverHas(server, { projectId, branch, commit });
+    // A story starts from what another's agent did when that is its branch:
+    // never from what one left on a branch of the project, unseen.
+    if (!ahead || (agents.moved && !ofStory(branch)))
       left.set(
         branch,
-        folder
-          ? `${branch} has commits here that ${host} does not have, and they cannot be sent while a worktree there is on it (${folder}). Finish the story whose agent uses that folder, or start this one from another branch.`
-          : `${branch} has commits here that ${host} does not have, and agents there added others. Merge theirs into yours first (git fetch ${host}:${copy.path} ${branch}, then git merge FETCH_HEAD), or start this story from another branch.`,
+        keptThere(branch, { ...agents, ahead, host, copy: copy.path }),
       );
   }
 
   // What the story starts from goes first, on its own.
   const from = own ?? current;
   const others = lacking.filter((branch) => branch !== from);
-  const push = async (branches: string[], removed: string[] = []) => {
+  const push = async (
+    branches: string[],
+    minutes: number,
+    removed: string[] = [],
+  ) => {
     const refused = await pushBranches(server, path, copy.path, {
       branches,
       removed,
+      minutes,
       forward: (branch) => taken.has(branch),
     });
     for (const [branch, why] of refused)
@@ -156,19 +169,21 @@ async function syncProject(
     if (lacking.includes(from)) {
       // A branch there by the name of a folder of this one's, or under it:
       // the project has none, or Git would not have this one here either.
-      const inTheWay = [...heads.keys()].filter(
+      // A server of before does not say what its agents did.
+      const inTheWay = [...(copy.taken ? heads.keys() : [])].filter(
         (head) => head.startsWith(`${from}/`) || from.startsWith(`${head}/`),
       );
       const kept = inTheWay.find((head) => taken.has(head));
       if (kept)
         left.set(
           from,
-          `${from} cannot be sent to ${host}: ${kept} is in its way there, and agents worked on it. Rename ${from}, or start this story from another branch.`,
+          `${from} cannot be sent to ${host}: ${kept} is in its way there, and agents worked on it. Rename ${from} on this computer. ${otherBranch}`,
         );
-      else await push([from], inTheWay);
+      else await push([from], 10, inTheWay);
     }
+    // They hold the story up for a moment only: each has a story to send it.
     if (others.length)
-      await push(others).catch((error: unknown) => {
+      await push(others, 2).catch((error: unknown) => {
         for (const branch of others) left.set(branch, failureText(error));
       });
     const unfollowed = cannotFollow(current, commits, left);
@@ -189,7 +204,7 @@ async function syncProject(
 
   const problem =
     own && !validBranch(own)
-      ? `Blame cannot send ${own}: a branch's name can only have letters, digits and . _ / - in it. Rename it, or start this story from another branch.`
+      ? `Blame cannot send ${own}: a branch's name can only have letters, digits and . _ / - in it. ${otherBranch}`
       : left.get(own ?? "");
   const branches = [...commits.keys()].filter((branch) => !left.has(branch));
   here.log(
@@ -211,14 +226,51 @@ function currentBranch(path: string) {
   return localGit(path, ["branch", "--show-current"]);
 }
 
+const ofStory = (branch: string) => branch.startsWith("blame/story-");
+
+// Where the drawer lets the person choose it (isEditable, in the app).
+const otherBranch =
+  "Or start from another branch: it is chosen in the backlog, before a story's first start.";
+
+/**
+ * Why a branch that agents worked on there is not as it is here, and what
+ * the person can do. The commands go as they are in a shell.
+ */
+function keptThere(
+  branch: string,
+  there: Taken & { ahead: boolean; host: string; copy: string },
+) {
+  const { ahead, copy, folder, host } = there;
+  const what = ahead
+    ? `An agent made commits on ${branch} on ${host}, which are not on this computer.`
+    : folder
+      ? `${branch} has commits here that ${host} does not have.`
+      : `${branch} has commits here that ${host} does not have, and an agent made others there.`;
+  if (folder && ofStory(branch))
+    return `${what} They cannot be sent while its story works there (${folder}): merge or discard that story first. ${otherBranch}`;
+  if (folder)
+    return `${what} Nothing can be sent to it while a worktree there is on it (${folder}): ask the agent that works there to go back to its own branch${
+      ofStory(`blame/${basename(folder)}`)
+        ? ` (git switch blame/${basename(folder)})`
+        : ""
+    }. If that folder is gone, run this on ${host}: git -C ${quoted(copy)} worktree prune. ${otherBranch}`;
+  const join = `git switch ${branch} && git fetch ${quoted(`${host}:${copy}`)} ${branch} && git merge FETCH_HEAD`;
+  const drop = `git -C ${quoted(copy)} update-ref -d refs/heads/${branch}`;
+  return `${what} To keep the agent's, run this in the project folder: ${join}${
+    // A story's are its work: only the story itself is discarded.
+    ofStory(branch)
+      ? ""
+      : `. To drop them, run this on ${host} instead: ${drop}`
+  }. ${otherBranch}`;
+}
+
 /** Why stories with no branch of their own cannot start from the folder's. */
 function cannotFollow(
   current: string,
   commits: ReadonlyMap<string, string>,
   left: ReadonlyMap<string, string>,
 ) {
-  const otherwise =
-    "Switch it to another branch, or choose the one this story starts from.";
+  const otherwise = `Switch it to another branch. ${otherBranch}`;
   if (!current) return `The project folder is on no branch. ${otherwise}`;
   if (!validBranch(current))
     return `The project folder is on ${current}, a name Blame cannot send: it can only have letters, digits and . _ / - in it. ${otherwise}`;
@@ -276,6 +328,7 @@ async function pushBranches(
   input: {
     branches: string[];
     removed: string[];
+    minutes: number;
     forward(branch: string): boolean;
   },
 ): Promise<Map<string, string>> {
@@ -300,9 +353,12 @@ async function pushBranches(
         ),
       ],
       { GIT_SSH_COMMAND: sshCommand(server.target) },
+      input.minutes,
     );
     return new Map();
   } catch (error) {
+    if ((error as { killed?: unknown }).killed)
+      throw new Error(`Git did not finish within ${input.minutes} minutes.`);
     // Each branch on a line of its own: "!", what goes where, and why.
     const said = String((error as { stdout?: unknown }).stdout ?? "");
     const refused = input.branches.filter((branch) =>
@@ -317,11 +373,7 @@ async function pushBranches(
 
 /** What Git said (its message alone repeats the command), else the error. */
 function failureText(error: unknown) {
-  const { killed, stderr } = (error ?? {}) as {
-    killed?: unknown;
-    stderr?: unknown;
-  };
-  if (killed) return "Git did not finish within 10 minutes.";
+  const stderr = (error as { stderr?: unknown } | null)?.stderr;
   const text =
     (typeof stderr === "string" && stderr.trim()) ||
     (error instanceof Error ? error.message : String(error));

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import {
+  appendFile,
   chmod,
   mkdir,
   mkdtemp,
@@ -39,13 +40,37 @@ const commitAs = (cwd: string, value: string) => {
     value,
   );
 };
+/** What a message says to run, as it is, where the person would. */
+const runAsSaid = (cwd: string, command: string | undefined) => {
+  assert.ok(command, "The message says what to run");
+  return execFileSync("sh", ["-c", command], {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    env: {
+      ...process.env,
+      GIT_SSH_COMMAND: `'${join(cwd, "..", "ssh")}'`,
+      GIT_MERGE_AUTOEDIT: "no",
+    },
+  });
+};
+const toKeep = (problem?: string) =>
+  /To keep the agent's, run this in the project folder: (.+?)\. (?:To drop|Or start)/.exec(
+    problem ?? "",
+  )?.[1];
+const toDrop = (problem?: string) =>
+  /To drop them, run this on vps instead: (.+?)\. Or start/.exec(
+    problem ?? "",
+  )?.[1];
+const otherBranch =
+  /Or start from another branch: it is chosen in the backlog, before a story's first start\.$/;
 const lastCommit = (cwd: string, branch = "HEAD") =>
   git(cwd, "log", "-1", "--format=%s", branch);
 
 // A project, its copy on a server, and SSH as a fake that runs Git's command
 // on this computer after `delay` seconds and counts each run.
 async function pushFixture(t: { after(fn: () => Promise<void>): void }) {
-  const directory = await mkdtemp(join(tmpdir(), "blame-story-push-"));
+  const directory = await mkdtemp(join(tmpdir(), "blame story push-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const sshLog = join(directory, "ssh.log");
   const ssh = join(directory, "ssh");
@@ -82,6 +107,8 @@ exec sh -c "\${@: -1}"
   const hooks = {
     /** A server of before only says where the copy is. */
     silent: false,
+    /** One released says what it has, not what its agents did. */
+    old: false,
     mirror: undefined as (() => Promise<void>) | undefined,
     variables: undefined as (() => Promise<void>) | undefined,
   };
@@ -94,7 +121,10 @@ exec sh -c "\${@: -1}"
       if (method === "server.projectMirror") {
         const prepared = await mirrors.prepare(input as never);
         await hooks.mirror?.();
-        return (hooks.silent ? { path: prepared.path } : prepared) as Result;
+        const { taken: _taken, ...before } = prepared;
+        return (
+          hooks.silent ? { path: prepared.path } : hooks.old ? before : prepared
+        ) as Result;
       }
       if (method === "server.projectMirrorHas")
         return (await mirrors.has(input as never)) as Result;
@@ -115,12 +145,14 @@ exec sh -c "\${@: -1}"
     targetBranches: string[] = ["main"],
     /** The branch the starting story starts from, when it has its own. */
     targetBranch?: string,
+    signal?: AbortSignal,
   ) =>
-    pushProject(server, here, {
-      projectId: "p1",
-      targetBranch,
-      targetBranches,
-    });
+    pushProject(
+      server,
+      here,
+      { projectId: "p1", targetBranch, targetBranches },
+      signal,
+    );
   const copyHasIt = async (targetBranches: string[] = ["main"]) => {
     assert.equal(
       git(copy, "rev-parse", "HEAD"),
@@ -501,42 +533,130 @@ for (const [state, put] of states)
     assert.equal(lastCommit(copy, "main"), "three", "the rest got there");
   });
 
-test("no push takes an agent's commits from a branch of the project", async (t) => {
+for (const choice of ["keep", "drop"] as const)
+  test(`an agent's commits on a branch of the project are never taken, nor started from unseen: the person can ${choice} them`, async (t) => {
+    const fixture = await pushFixture(t);
+    const { project, copy, push, commit } = fixture;
+    const { worktree, branch } = await storyThere(fixture);
+    git(project, "branch", "develop");
+    await push(["develop"]);
+    // It worked there, then went back to its own branch.
+    git(worktree, "switch", "-q", "develop");
+    commitAs(worktree, "agent: on develop");
+    git(worktree, "switch", "-q", branch);
+
+    // Nothing new here: its commit was never seen by the person.
+    const ahead = await push([], "develop");
+    assert.match(
+      ahead.problem ?? "",
+      /^An agent made commits on develop on vps, which are not on this computer\./,
+    );
+    assert.equal((await push(["develop"], "main")).problem, undefined);
+
+    // With something new here, neither is dropped.
+    git(project, "switch", "-q", "develop");
+    await commit("mine on develop");
+    git(project, "switch", "-q", "main");
+    const { problem } = await push([], "develop");
+    assert.equal(lastCommit(copy, "develop"), "agent: on develop");
+    assert.match(
+      problem ?? "",
+      /^develop has commits here that vps does not have, and an agent made others there\./,
+    );
+    assert.match(problem ?? "", otherBranch);
+
+    // From the folder as it is, on another branch.
+    if (choice === "keep") runAsSaid(project, toKeep(problem));
+    else runAsSaid(copy, toDrop(problem));
+    const again = await push([], "develop");
+    assert.equal(again.problem, undefined);
+    const there = git(copy, "log", "--format=%s", "develop").split("\n");
+    assert.ok(there.includes("mine on develop"));
+    assert.equal(there.includes("agent: on develop"), choice === "keep");
+    assert.equal(lastCommit(project, "main"), "one", "main is as it was");
+  });
+
+// Tools that set a project's own hooks (husky) do it for the whole copy.
+test("no push takes an agent's commits where a worktree's tools set their own hooks", async (t) => {
   const fixture = await pushFixture(t);
   const { project, copy, push, commit } = fixture;
-  const { worktree, branch } = await storyThere(fixture);
-  git(project, "branch", "develop");
-  await push(["develop"]);
-  // It worked there, then went back to its own branch.
-  for (const each of ["main", "develop"]) {
-    git(worktree, "switch", "-q", each);
-    commitAs(worktree, `agent: on ${each}`);
+  const { branch, worktree } = await storyThere(fixture);
+  git(worktree, "config", "core.hooksPath", ".husky/_");
+  git(worktree, "checkout", "-q", "--detach", "HEAD~1");
+  // Before and after the next sync, which keeps the copy's own.
+  for (const value of ["two", "three"]) {
+    assert.throws(
+      () => git(project, "push", "-q", "--force", copy, branch),
+      /This push would remove commits made on this server/,
+    );
+    await commit(value);
+    assert.equal((await push([branch])).problem, undefined);
+    assert.equal(lastCommit(copy, branch), "agent: three");
   }
-  git(worktree, "switch", "-q", branch);
-  await commit("two");
-  git(project, "branch", "-f", "develop");
+  // The project's hooks still run in its worktrees, and in those made since.
+  const later = join(copy, "..", "..", "worktrees", "later");
+  git(copy, "worktree", "add", "-q", "-b", "blame/story-2-y", later, "main");
+  for (const each of [worktree, later]) {
+    assert.equal(git(each, "config", "core.hooksPath"), ".husky/_");
+    const hook = join(each, ".husky", "_", "pre-commit");
+    await mkdir(join(each, ".husky", "_"), { recursive: true });
+    await writeFile(hook, "#!/bin/sh\necho its own hook >&2\nexit 1\n");
+    await chmod(hook, 0o755);
+    assert.throws(() => commitAs(each, "refused"), /its own hook/);
+  }
+  // Said after the copy's own, as by hand: the next sync has the last word.
+  await appendFile(
+    join(copy, ".git", "config"),
+    "[core]\n\thooksPath = elsewhere\n",
+  );
+  for (const value of ["four", "five"]) {
+    await commit(value);
+    assert.equal((await push([branch])).problem, undefined);
+    assert.match(git(copy, "config", "core.hooksPath"), /\/\.git\/hooks$/);
+    assert.throws(
+      () => git(project, "push", "-q", "--force", copy, branch),
+      /This push would remove commits made on this server/,
+    );
+  }
+  assert.equal(
+    (await readFile(join(copy, ".git", "config"), "utf8")).split("includeIf")
+      .length,
+    2,
+    "it is said once",
+  );
+});
 
-  const sync = await push(["develop"], "develop");
-  for (const each of ["main", "develop"])
-    assert.equal(lastCommit(copy, each), `agent: on ${each}`);
+// Without a word said of why, by Git itself or with its old entries gone.
+test("a branch that Git moved without saying why is its agent's, however long ago", async (t) => {
+  const fixture = await pushFixture(t);
+  const { project, copy, push, start } = fixture;
+  await start();
+  for (const each of ["develop", "other"]) git(project, "branch", each);
+  await push(["develop", "other"]);
+  const worktree = join(copy, "..", "..", "compare");
+  git(copy, "worktree", "add", "-q", "--detach", worktree, "develop");
+  commitAs(worktree, "agent");
+  git(
+    copy,
+    "update-ref",
+    "refs/heads/develop",
+    git(worktree, "rev-parse", "HEAD"),
+  );
+  assert.throws(
+    () => git(project, "push", "-q", "--force", copy, "develop", "other"),
+    /This push would remove commits made on this server/,
+  );
   assert.match(
-    sync.problem ?? "",
-    /develop has commits here that vps does not/,
+    (await push([], "develop")).problem ?? "",
+    /An agent made commits/,
   );
-  assert.match(sync.problem ?? "", /agents there added others/);
-
-  // What it says to do works.
-  const command = /\((git fetch \S+ \S+), then (git merge FETCH_HEAD)\)/.exec(
-    sync.problem ?? "",
+  assert.equal((await push([], "other")).problem, undefined);
+  git(copy, "reflog", "expire", "--all");
+  git(copy, "gc", "-q");
+  assert.match(
+    (await push([], "develop")).problem ?? "",
+    /An agent made commits/,
   );
-  assert.ok(command, sync.problem);
-  const [, fetch, merge] = command;
-  git(project, "switch", "-q", "develop");
-  git(project, ...fetch!.replace("vps:", "").split(" ").slice(1));
-  git(project, ...merge!.split(" ").slice(1), "-m", "both");
-  const again = await push([], "develop");
-  assert.equal(again.problem, undefined);
-  assert.equal(lastCommit(copy, "develop"), "both");
 });
 
 // The server answered, then an agent moved what is about to be pushed.
@@ -586,9 +706,11 @@ test("a story waits rather than start from a branch that cannot be brought up to
   await commit("the person's fix");
   git(project, "switch", "-q", "main");
   const sync = await push([], branch);
-  assert.match(sync.problem ?? "", /has commits here that vps does not have/);
-  assert.match(sync.problem ?? "", /blame-story-1-x\)/, "where it is");
-  assert.match(sync.problem ?? "", /start this one from another branch/);
+  assert.match(
+    sync.problem ?? "",
+    /has commits here that vps does not have\. They cannot be sent while its story works there \(.*blame-story-1-x\): merge or discard that story first\./,
+  );
+  assert.match(sync.problem ?? "", otherBranch);
   assert.equal(sync.left?.[branch], sync.problem);
   // Only for a story that starts from it.
   assert.equal((await push([branch], "main")).problem, undefined);
@@ -597,18 +719,68 @@ test("a story waits rather than start from a branch that cannot be brought up to
   assert.equal((await push([], branch)).problem, undefined);
   assert.equal(lastCommit(copy, branch), "the person's fix");
 
-  // A worktree an agent made, whose folder it deleted: nothing is on it.
+  // Both went on since: they are joined as it says, never dropped.
+  git(copy, "worktree", "add", "-q", worktree, branch);
+  commitAs(worktree, "agent: four");
+  git(copy, "worktree", "remove", "--force", worktree);
+  git(project, "switch", "-q", branch);
+  await commit("the person's second fix");
+  git(project, "switch", "-q", "main");
+  const both = await push([], branch);
+  assert.equal(toDrop(both.problem), undefined, "a story's are its work");
+  runAsSaid(project, toKeep(both.problem));
+  assert.equal((await push([], branch)).problem, undefined);
+  const all = git(copy, "log", "--format=%s", branch).split("\n");
+  assert.ok(all.includes("agent: four"));
+  assert.ok(all.includes("the person's second fix"));
+});
+
+test("a branch a worktree is on is not sent, and the person is told how to free it", async (t) => {
+  const fixture = await pushFixture(t);
+  const { project, copy, push, commit } = fixture;
+  const { branch, worktree } = await storyThere(fixture);
   git(project, "branch", "develop");
   await push([], "develop");
-  const compare = join(copy, "..", "..", "compare");
-  git(copy, "worktree", "add", "-q", compare, "develop");
   git(project, "switch", "-q", "develop");
   await commit("newer develop");
   git(project, "switch", "-q", "main");
-  assert.match((await push([], "develop")).problem ?? "", /compare\)/);
-  await rm(compare, { recursive: true });
+
+  // A story's worktree that its agent left on it: its own branch is named
+  // as its folder is.
+  const named = join(copy, "..", "..", "worktrees", "story-1-x");
+  git(copy, "worktree", "unlock", worktree);
+  git(copy, "worktree", "move", worktree, named);
+  git(named, "switch", "-q", "develop");
+  const on = (await push([], "develop")).problem ?? "";
+  assert.match(
+    on,
+    /Nothing can be sent to it while a worktree there is on it \(.*story-1-x\): ask the agent that works there to go back to its own branch/,
+  );
+  assert.match(on, otherBranch);
+  runAsSaid(named, /\((git switch blame\/story-1-x)\)/.exec(on)?.[1]);
+  assert.equal(git(named, "branch", "--show-current"), branch);
   assert.equal((await push([], "develop")).problem, undefined);
   assert.equal(lastCommit(copy, "develop"), "newer develop");
+
+  // One whose folder is gone. One that was only moved keeps its link.
+  const compare = join(copy, "..", "..", "compare");
+  const moved = join(copy, "..", "..", "moved");
+  git(copy, "worktree", "add", "-q", compare, "develop");
+  await rename(compare, moved);
+  git(project, "switch", "-q", "develop");
+  await commit("newest develop");
+  git(project, "switch", "-q", "main");
+  const gone = (await push([], "develop")).problem ?? "";
+  git(copy, "worktree", "repair", moved);
+  assert.equal(git(moved, "branch", "--show-current"), "develop");
+  await rm(moved, { recursive: true });
+  assert.doesNotMatch(gone, /git switch/, "it is not a story's");
+  runAsSaid(
+    copy,
+    /If that folder is gone, run this on vps: (.+?)\. Or start/.exec(gone)?.[1],
+  );
+  assert.equal((await push([], "develop")).problem, undefined);
+  assert.equal(lastCommit(copy, "develop"), "newest develop");
 });
 
 test("a branch the server cannot take stops only the stories that start from it", async (t) => {
@@ -643,8 +815,9 @@ test("a branch the server cannot take stops only the stories that start from it"
   const blocked = await push([], "release");
   assert.match(
     blocked.problem ?? "",
-    /release cannot be sent to vps: release\/2 is in its way there, and agents worked on it\. Rename release, or start/,
+    /^release cannot be sent to vps: release\/2 is in its way there, and agents worked on it\. Rename release on this computer\. /,
   );
+  assert.match(blocked.problem ?? "", otherBranch);
   assert.equal(lastCommit(copy, "release/2"), "agent: on release/2");
   assert.equal((await push(["release"], "main")).problem, undefined);
 });
@@ -745,7 +918,7 @@ for (const [where, leave, why] of [
   [
     "on no branch",
     (project: string) => git(project, "switch", "-q", "--detach"),
-    /The project folder is on no branch\. Switch it to another branch/,
+    /^The project folder is on no branch\. Switch it to another branch\. Or/,
   ],
   [
     "on a branch with no commit",
@@ -791,8 +964,9 @@ test("a story whose branch has a name Blame does not send says so", async (t) =>
   const sync = await push([], "fix#12");
   assert.match(
     sync.problem ?? "",
-    /^Blame cannot send fix#12: .* Rename it, or start this story from another branch\.$/,
+    /^Blame cannot send fix#12: a branch's name can only have letters/,
   );
+  assert.match(sync.problem ?? "", otherBranch);
 });
 
 // What a server of before answers: no `taken`, no way to ask what it has,
@@ -858,4 +1032,42 @@ test("with a server of before, no push takes a story's commits, and all else is 
   assert.equal(lastCommit(copy, branch), "agent: three");
   assert.equal(lastCommit(copy, "main"), "two");
   assert.equal(git(copy, "branch", "--show-current"), "main");
+});
+
+test("with a server of before, a branch in the way of another is never removed", async (t) => {
+  const { project, copy, push, start, hooks } = await pushFixture(t);
+  await start();
+  git(project, "branch", "release");
+  await push(["release"]);
+  const worktree = join(copy, "..", "..", "agent");
+  git(copy, "worktree", "add", "-q", worktree, "release");
+  commitAs(worktree, "agent: on release");
+  git(worktree, "switch", "-q", "--detach");
+  git(project, "branch", "-m", "release", "release/2");
+  hooks.old = true;
+  assert.match(
+    (await push([], "release/2")).problem ?? "",
+    /vps did not take release\/2/,
+  );
+  assert.equal(lastCommit(copy, "release"), "agent: on release");
+});
+
+test("a sync the server no longer waits for is not made", async (t) => {
+  const { during, push, start, commit, slowSsh } = await pushFixture(t);
+  await start();
+  await commit("two");
+  await slowSsh(0.5);
+  const given = new AbortController();
+  const made = await during(async () => {
+    const first = push();
+    const late = [
+      push([], undefined, given.signal),
+      push([], "main", given.signal),
+    ];
+    given.abort(new Error("gave up"));
+    await first;
+    for (const each of late) await assert.rejects(each, /gave up/);
+  });
+  assert.deepEqual(made, pushed, "the first one only");
+  assert.equal((await push()).problem, undefined);
 });

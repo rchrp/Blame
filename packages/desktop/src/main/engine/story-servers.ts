@@ -808,7 +808,7 @@ export class StoryServers {
         projectPath: (id: string) =>
           this.projectPath(id, syncs.length ? syncs : this.closedSyncs),
       };
-      return pushProject(this.git(server), here, {
+      const wanted = {
         projectId,
         targetBranch,
         // The windows only tell the stories of the project they show.
@@ -817,7 +817,8 @@ export class StoryServers {
             ? [story.targetBranch]
             : [],
         ),
-      });
+      };
+      return pushProject(this.git(server), here, wanted, signal);
     }
     // This computer's parts of a story's step: none for a story there.
     if (
