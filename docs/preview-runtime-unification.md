@@ -176,7 +176,10 @@ are recreated once on their next start.
   removes the stamp and only a successful one writes it; a story that waited
   in the install queue checks again on its turn. Every other task keeps the
   per-worktree stamp. `BLAME_PREVIEW_SHARED_SETUP=0` turns it off. Cloud
-  sandboxes do not share volumes and are unchanged.
+  sandboxes do not share volumes and are unchanged. With rootless Docker on
+  Linux (2026-11-30), the stamp is in `~/.local/share/blame/preview-setup`,
+  written by the user who owns the volumes; a volume that user cannot read (a
+  database's) keeps the install in every story.
 
 - Start wait (2026-11-22, `compose/start-readiness.ts`). `up --wait` returned
   on Docker's health timer (`start_interval: 1s`, plus a `node -e` probe

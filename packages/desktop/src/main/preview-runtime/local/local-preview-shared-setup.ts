@@ -10,8 +10,9 @@ import type {
 // (see shared-setup.ts in preview-runtime). The stamps live on the Docker
 // host, next to the volumes: inside the Blame Runtime VM on macOS and
 // Windows, where the engine reaches them with scripts run as root. On Linux
-// the computer is the Docker host and, unless the engine runs as root, it
-// cannot read the volumes, so stories keep their own stamps there.
+// the computer is the Docker host: the engine reads the volumes when it runs
+// as root, or with rootless Docker, where they are its own user's. Otherwise
+// stories keep their own stamps there.
 
 /** Where the stamps are, on the Docker host. */
 export function localPreviewSetupDirectory() {
