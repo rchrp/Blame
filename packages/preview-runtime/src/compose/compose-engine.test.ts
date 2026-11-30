@@ -17,6 +17,8 @@ class FakeHost implements DockerHost {
   readonly files = new Map<string, string>();
   readonly volumes = new Map<string, string>();
   databaseContainer = "db-1";
+  /** The images this host already has. */
+  readonly images = new Set<string>();
   // One running row per service, as Docker reports it once `up` returned.
   containers: string[] = [
     "web\tFalse\trunning\t0\t",
@@ -45,6 +47,14 @@ class FakeHost implements DockerHost {
           })
           .join(""),
       );
+    }
+    if (args[0] === "image") {
+      const ids = args.slice(args.indexOf("{{.Id}}") + 1);
+      const found = ids.filter((image) => this.images.has(image));
+      const stdout = found.map((image) => `sha256:${image}\n`).join("");
+      return found.length === ids.length
+        ? ok(stdout)
+        : { exitCode: 1, stdout, stderr: "No such image" };
     }
     if (args.includes("ps") && args.includes("--quiet")) {
       return ok(`${this.databaseContainer}\n`);
@@ -195,6 +205,21 @@ test("prefetch pulls every image and installs without starting a service", async
   host.commands.length = 0;
   await engine.start(plan(), ["web", "db"], fingerprints);
   assert.deepEqual(host.composeRuns(), ["setup-migrate"], "install is done");
+});
+
+test("pulls only when Docker lacks an image the services need", async () => {
+  const pulls = async (images: string[]) => {
+    const host = new FakeHost();
+    for (const image of images) host.images.add(image);
+    const engine = engineFor(host, "story-a");
+    await engine.prepare(renderCompose(plan(), target("story-a")), owner);
+    await engine.start(plan(), ["web", "db"], fingerprints);
+    return host.commands.filter((command) => command.includes("pull")).length;
+  };
+  assert.equal(await pulls(["node:24", "postgres:17"]), 0);
+  // One is missing: Compose pulls for whatever needs it, as before.
+  assert.ok((await pulls(["node:24"])) > 0);
+  assert.ok((await pulls([])) > 0);
 });
 
 test("stops without removing containers unless asked", async () => {

@@ -565,12 +565,15 @@ export class ComposeEngine {
       (id) => !current.get(id) || stamps[id] !== current.get(id),
     );
     if (!pending.length) return;
-    await this.measure("compose.pull", () =>
-      this.compose(
+    await this.measure("compose.pull", async () => {
+      // A new story mostly needs images another one already pulled.
+      if (await this.hasImages(pending.flatMap((id) => itemImage(plan, id))))
+        return;
+      await this.compose(
         ["pull", "--policy", "missing", "--ignore-buildable", ...pending],
         { onOutput: this.options.log },
-      ),
-    );
+      );
+    });
     const buildable = pending.filter(
       (id) => imageItem(plan, id)?.container.build,
     );
@@ -587,6 +590,25 @@ export class ComposeEngine {
       if (fingerprint) stamps[id] = fingerprint;
     }
     await this.writeJson("image-fingerprints.json", stamps);
+  }
+
+  /**
+   * Whether Docker has every image, one of its ids per image. Asking it
+   * takes a fraction of `compose pull`, which starts Compose to find that
+   * nothing is missing. Anything else is for Compose to pull.
+   */
+  private async hasImages(images: string[]) {
+    const names = [...new Set(images)];
+    if (!names.length) return true;
+    const result = await this.options.host
+      .run("docker", ["image", "inspect", "--format", "{{.Id}}", ...names], {
+        timeoutMs: 15_000,
+      })
+      .catch(() => undefined);
+    return (
+      result?.exitCode === 0 &&
+      result.stdout.split("\n").filter(Boolean).length === names.length
+    );
   }
 
   // One host command creates the missing volumes, gives each to its owner
@@ -709,6 +731,12 @@ async function imageFingerprint(
   const contextHash = context ? await fingerprints.buildContext?.(context) : "";
   if (contextHash === undefined) return undefined;
   return sha256(JSON.stringify(item.container), contextHash);
+}
+
+/** The image an item runs, unless it is built from the worktree. */
+function itemImage(plan: PreviewExecutionPlan, id: string) {
+  const container = imageItem(plan, id)?.container;
+  return container?.image ? [container.image] : [];
 }
 
 function imageItem(plan: PreviewExecutionPlan, id: string) {
