@@ -14,10 +14,6 @@ import {
   managedPreviewReady,
 } from "@/components/backlog/drawer/managed-preview-runtime-state"
 import {
-  usePreviewSetupRepair,
-  type PreviewSetupRepairAction,
-} from "@/components/backlog/drawer/preview-setup-repair"
-import {
   clearPreviewStopped,
   isPreviewAutoStartDisabled,
   markPreviewStopped,
@@ -157,12 +153,11 @@ export function useUserStoryPreviewRunner(
     userStoryId,
     worktree,
   })
-  const repairAction = usePreviewSetupRepair(worktree, userStoryId)
   const local = useLocalPreviewControl({
     initialization,
+    pageShown: Boolean(own.runtime?.previewUrl),
     place: options.place ?? "local",
     read: own.read,
-    repairAction,
     select,
     server: options.server,
     setRuntime: own.setRuntime,
@@ -374,9 +369,9 @@ function useResumeSuspendedLocalPreview(
 // A preview in the story's own containers, on this computer or its server.
 function useLocalPreviewControl({
   initialization,
+  pageShown,
   place,
   read,
-  repairAction,
   select,
   server,
   setRuntime,
@@ -385,9 +380,9 @@ function useLocalPreviewControl({
   worktree,
 }: {
   initialization: CloudProjectInitialization | undefined
+  pageShown: boolean
   place: StoryPlace
   read: StorySetupRead
-  repairAction: (error: string) => PreviewSetupRepairAction | undefined
   select: (configurationId: string) => void
   server: StoryServer | undefined
   setRuntime: (runtime: ProjectPreviewRuntimeState) => void
@@ -439,18 +434,18 @@ function useLocalPreviewControl({
           message: report.detail,
           worktree,
         })
-        toast.error(
-          action === "stop" ? "The preview couldn't be stopped" : report.title,
-          {
-            action:
-              action !== "stop" && report.repairable
-                ? repairAction(report.detail)
-                : undefined,
-            description: report.explanation ?? report.detail,
-            duration: 15_000,
-            position: "bottom-right",
-          }
-        )
+        // Its tab says it, and offers what can be done: not over a page.
+        if (action === "stop" || pageShown)
+          toast.error(
+            action === "stop"
+              ? "The preview couldn't be stopped"
+              : report.title,
+            {
+              description: report.explanation ?? report.detail,
+              duration: 15_000,
+              position: "bottom-right",
+            }
+          )
         return undefined
       } finally {
         setPendingOperation(undefined)
@@ -458,9 +453,9 @@ function useLocalPreviewControl({
     },
     [
       initialization,
+      pageShown,
       pendingOperation,
       place,
-      repairAction,
       select,
       server,
       setRuntime,

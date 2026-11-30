@@ -115,6 +115,9 @@ import {
   actionInput,
   createdAtLabel,
   createInput,
+  DrawerActionBar,
+  type DrawerActionFailure,
+  focusEditor,
   DrawerBody,
   DrawerHeaderTitle,
   initialDrawerTab,
@@ -291,6 +294,7 @@ export function UserStoryDrawerPanel({
     [developmentWorkspaceRoot, platform]
   )
   const [pendingAction, setPendingAction] = React.useState<DrawerAction>()
+  const [failure, setFailure] = React.useState<DrawerActionFailure>()
   const {
     ambition,
     changeAmbition,
@@ -357,12 +361,9 @@ export function UserStoryDrawerPanel({
 
   React.useEffect(() => {
     if (!focusComment) return
-    const frame = requestAnimationFrame(() => {
-      const target = commentRef.current ?? summaryRef.current
-      target
-        ?.querySelector<HTMLElement>("[data-markdown-editor-input='true']")
-        ?.focus()
-    })
+    const frame = requestAnimationFrame(() =>
+      focusEditor(commentRef.current ?? summaryRef.current)
+    )
     return () => cancelAnimationFrame(frame)
   }, [focusComment])
 
@@ -430,9 +431,7 @@ export function UserStoryDrawerPanel({
         { ...excerpt, id: crypto.randomUUID() },
       ])
       requestAnimationFrame(() => {
-        targetRef.current
-          ?.querySelector<HTMLElement>("[data-markdown-editor-input='true']")
-          ?.focus()
+        focusEditor(targetRef.current)
       })
     },
     [setTab, status, summaryEditable]
@@ -539,13 +538,12 @@ export function UserStoryDrawerPanel({
     )
     setTab("user-story")
     requestAnimationFrame(() => {
-      commentRef.current
-        ?.querySelector<HTMLElement>("[data-markdown-editor-input='true']")
-        ?.focus()
+      focusEditor(commentRef.current)
     })
   })
   const drawerActionButtons = React.useMemo(
     () => (
+      <DrawerActionBar failure={failure}>
       <DrawerActions
         hasCommentDraft={hasCommentDraft}
         loadingAction={pendingAction}
@@ -560,8 +558,10 @@ export function UserStoryDrawerPanel({
         onStopAgent={onStopAgent}
         story={userStory}
       />
+      </DrawerActionBar>
     ),
     [
+      failure,
       hasCommentDraft,
       handleDrawerAction,
       mode,
@@ -828,11 +828,11 @@ export function UserStoryDrawerPanel({
       summary: summaryValueRef.current,
       title,
     })
+    setFailure(
+      problem ? { error: problem, title: storyActionFailure(action) } : undefined
+    )
     if (problem) {
-      reportError(storyActionFailure(action), problem)
-      summaryRef.current
-        ?.querySelector<HTMLElement>("[data-markdown-editor-input='true']")
-        ?.focus()
+      focusEditor(summaryRef.current)
       return
     }
     setPendingAction(action)
@@ -879,7 +879,7 @@ export function UserStoryDrawerPanel({
       // The drawer stays open on the story as it moves on.
     } catch (error) {
       // What the person wrote stays in the drawer, to send again.
-      reportError(storyActionFailure(action), error)
+      setFailure({ error, title: storyActionFailure(action) })
     } finally {
       setPendingAction(undefined)
     }
@@ -892,7 +892,7 @@ export function UserStoryDrawerPanel({
       await onDeleteUserStory(userStory)
       onCancel()
     } catch (error) {
-      reportError(storyActionFailure("Delete Permanently"), error)
+      setFailure({ error, title: storyActionFailure("Delete Permanently") })
     } finally {
       setPendingAction(undefined)
     }
@@ -985,9 +985,7 @@ export function UserStoryDrawerPanel({
     setCommentEditorKey((key) => key + 1)
     setTab("user-story")
     requestAnimationFrame(() => {
-      commentRef.current
-        ?.querySelector<HTMLElement>("[data-markdown-editor-input='true']")
-        ?.focus()
+      focusEditor(commentRef.current)
     })
   }
 

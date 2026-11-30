@@ -124,7 +124,7 @@ export function previewState(input: PreviewStateInput): PreviewState {
   if (link === "asleep")
     return state("asleep", "The sandbox is asleep", {
       description:
-        "Start the preview to wake it. It sleeps while nothing uses it, so that it costs nothing.",
+        "Start the preview to wake it. It sleeps while nothing uses it, to keep its cost down.",
       startable: true,
     })
   if (lifecycle?.phase === "suspended")

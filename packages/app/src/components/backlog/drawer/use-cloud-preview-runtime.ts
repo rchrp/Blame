@@ -60,6 +60,8 @@ type CloudClient = NonNullable<Platform["previewRuntime"]>
 const sessionPollMs = 2_000
 // No session yet, or one that could not be read: looked for less often.
 const sessionSearchMs = 5_000
+// An API that takes longer than this to answer cannot be reached.
+const silentApiMs = 10_000
 
 /**
  * A story's managed preview: its session, as the API has it, and what is
@@ -123,11 +125,22 @@ export function useCloudPreviewRuntime(input: {
   // Looks the story's session up: the API says that there is none, or does
   // not answer, which is not the same.
   const userStoryId = input.userStoryId
+  const findRef = React.useRef<{
+    key: string
+    found: Promise<PreviewSessionView | undefined>
+  }>(undefined)
   const find = React.useCallback((): Promise<
     PreviewSessionView | undefined
   > => {
     if (!client || !storageId || !userStoryId) return Promise.resolve(undefined)
-    return client
+    // One at a time: an API that hangs is not asked again on top of it.
+    if (findRef.current?.key === storageId) return findRef.current.found
+    const silent = window.setTimeout(() => {
+      setReach("lost")
+      // It may never answer, even once the API does: another one may.
+      findRef.current = undefined
+    }, silentApiMs)
+    const found = client
       .findForUserStory({ userStoryId, profile: "vercel-compose" })
       .then(
         ({ session: found }) => {
@@ -146,6 +159,12 @@ export function useCloudPreviewRuntime(input: {
           return undefined
         }
       )
+      .finally(() => {
+        window.clearTimeout(silent)
+        if (findRef.current?.found === found) findRef.current = undefined
+      })
+    findRef.current = { key: storageId, found }
+    return found
   }, [client, storageId, userStoryId])
 
   React.useEffect(() => {
@@ -445,10 +464,12 @@ export function useCloudPreviewRuntime(input: {
           { place: "cloud" }
         )
         setError({ code: report.code, message: report.detail })
-        toast.error(report.title, {
-          description: report.detail,
-          position: "bottom-right",
-        })
+        // Its tab says it, but over a page, or for a start in the background.
+        if (input.autoStart || action === "stop" || active?.endpointMap)
+          toast.error(report.title, {
+            description: report.explanation ?? report.detail,
+            position: "bottom-right",
+          })
         return undefined
       } finally {
         controlLease.release()

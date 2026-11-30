@@ -14,6 +14,7 @@ import {
 } from "@/components/backlog/shared/user-story-title-cloud"
 import { Input } from "@/components/ui/input"
 import * as React from "react"
+import { readableError } from "@/lib/readable-error"
 import { cn } from "@/lib/utils"
 import { useElementHeight } from "@/hooks/use-element-height"
 import {
@@ -179,6 +180,43 @@ export function updatePendingDraftMarkdown(
   const pendingDraft = pendingDraftRef.current
   if (!enabled || !pendingDraft) return
   pendingDraft.draft = { ...pendingDraft.draft, markdown }
+}
+
+/** Focuses what is written in a part of the drawer. */
+export function focusEditor(part: HTMLElement | null) {
+  part
+    ?.querySelector<HTMLElement>("[data-markdown-editor-input='true']")
+    ?.focus()
+}
+
+export type DrawerActionFailure = { error: unknown; title: string }
+
+/**
+ * The drawer's buttons, under why the last one failed: a toast would lie
+ * over them, where the person tries again.
+ */
+export function DrawerActionBar({
+  children,
+  failure,
+}: {
+  children: React.ReactNode
+  failure?: DrawerActionFailure
+}) {
+  if (!failure) return children
+  return (
+    <div className="flex min-w-0 flex-col items-end gap-2">
+      <div
+        className="pointer-events-auto max-w-md animate-in rounded-xl border border-destructive/30 bg-popover px-3 py-2 text-sm shadow-sm duration-200 fade-in-0 motion-reduce:animate-none"
+        role="alert"
+      >
+        <p className="font-medium text-destructive">{failure.title}</p>
+        <p className="max-h-24 overflow-auto break-words text-muted-foreground">
+          {readableError(failure.error)}
+        </p>
+      </div>
+      {children}
+    </div>
+  )
 }
 
 // What is missing to do it: a story asks something of its agent, and a

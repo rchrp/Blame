@@ -20,6 +20,7 @@ import {
   RefreshCwIcon,
 } from "lucide-react"
 import * as React from "react"
+import { flushSync } from "react-dom"
 import { toast } from "sonner"
 
 import {
@@ -989,8 +990,9 @@ export const UserStoryPreview = React.memo(function UserStoryPreview({
               activeTab !== "preview" && "hidden"
             )}
           >
-            {(!message || source) &&
-              (source || surfaced) &&
+            {/* With no page, only a screen, a terminal or a device shows
+                something of its own. */}
+            {(source || (surfaced && !browserSurface && !message)) &&
               (projectRunWaiting ? null : previewBrowser ? (
                 <PreviewSurface
                   configuration={surfaceConfiguration}
@@ -1572,6 +1574,8 @@ function useRunnerActionsSize() {
     if (!element) return
     const observer = new ResizeObserver(() => {
       const box = element.getBoundingClientRect()
+      // Hidden with its tab: it comes back as large.
+      if (!box.width) return
       const frame = element.parentElement?.getBoundingClientRect()
       const button = element
         .querySelector("[data-runner-start]")
@@ -1589,8 +1593,11 @@ function useRunnerActionsSize() {
             : undefined,
         width: Math.ceil(box.width),
       }
-      setSize((current) =>
-        JSON.stringify(current) === JSON.stringify(next) ? current : next
+      // Before it is painted: what makes room for it does not jump.
+      flushSync(() =>
+        setSize((current) =>
+          JSON.stringify(current) === JSON.stringify(next) ? current : next
+        )
       )
     })
     observer.observe(element)
