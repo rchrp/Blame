@@ -280,81 +280,105 @@ test("a try that recorded nothing goes on from the project's current code", asyn
   assert.deepEqual(branches(), [first.branch]);
 });
 
-test("a worktree Git was stopped filling is made again in its place", async (t) => {
-  const { root, branches, moveOn, worktrees } = await project(t);
-  const tried = story(root, "Add login");
-  const first = await tried.startUnrecorded();
-  // As Git killed, with Blame or the runtime VM, leaves it.
-  const data = git(first.worktree, "rev-parse", "--absolute-git-dir");
-  await rm(join(data, "index"));
-  await writeFile(join(data, "index.lock"), "");
-  await rm(join(first.worktree, "notes.txt"));
-  await rm(join(first.worktree, ".blame"), { recursive: true });
-  await writeFile(join(first.worktree, "app.txt"), "ap");
-  const current = await moveOn();
-  tried.rename("Sign in with a passkey");
-  assert.deepEqual(await tried.start(), first);
-  assertComplete(first.worktree, first.branch);
-  assert.equal(git(first.worktree, "rev-parse", "HEAD"), current);
-  assert.equal(
-    await readFile(join(first.worktree, "notes.txt"), "utf8"),
-    "notes\n",
-  );
-  assert.deepEqual(branches(), [first.branch]);
-  assert.deepEqual(worktrees(), [first.worktree]);
-});
+// Windows has no `ps` (its runtime VM has one), and no groups of processes.
+const posixOnly = { skip: process.platform === "win32" };
 
-// Windows has no `ps`; its runtime VM has one.
+/** A try whose Git fills its worktree, until `finish` or `kill`. */
+async function filling(t: TestContext, root: string) {
+  await writeFile(join(root, ".gitattributes"), "notes.txt filter=slow\n");
+  git(root, "add", "-A");
+  git(root, "commit", "-qm", "slow files");
+  const go = join(root, ".git", "go");
+  git(root, "config", "filter.slow.clean", "cat");
+  git(
+    root,
+    "config",
+    "filter.slow.smudge",
+    // Not for ever: a try that does not wait for it would never end.
+    `n=0; while [ ! -e "${go}" ]; do n=$((n+1)); [ $n -lt 200 ] || exit 1; sleep 0.05; done; cat`,
+  );
+  const branch = "blame/story-US-004-add-login";
+  const worktree = join(
+    process.env.BLAME_CLOUD_WORKTREE_ROOT!,
+    basename(root),
+    "story-US-004-add-login",
+  );
+  git(root, "branch", branch);
+  const making = spawn(
+    "git",
+    [
+      ...["worktree", "add", "--lock", "--reason"],
+      ...[storyWorktreeLock(storyId), worktree, branch],
+    ],
+    { cwd: root, detached: true, stdio: "ignore" },
+  );
+  const ended = once(making, "exit");
+  const finish = async () => {
+    await writeFile(go, "");
+    return ended;
+  };
+  t.after(() => finish().catch(() => undefined));
+  while (!existsSync(join(worktree, "app.txt")))
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  return {
+    branch,
+    worktree,
+    finish,
+    /** Git and all it started, as when Blame or the runtime VM is killed. */
+    async kill() {
+      process.kill(-making.pid!, "SIGKILL");
+      await ended;
+      await writeFile(go, "");
+    },
+  };
+}
+
+test(
+  "a worktree Git was killed filling is made again in its place",
+  posixOnly,
+  async (t) => {
+    const { root, branches, moveOn, worktrees } = await project(t);
+    const first = await filling(t, root);
+    await first.kill();
+    // Not all its files, no index, and the lock of one: Git refuses to go on.
+    const data = git(first.worktree, "rev-parse", "--absolute-git-dir");
+    assert.ok(!existsSync(join(first.worktree, "notes.txt")));
+    assert.ok(!existsSync(join(data, "index")));
+    assert.ok(existsSync(join(data, "index.lock")));
+    const current = await moveOn();
+    const tried = story(root, "Sign in with a passkey");
+    const next = await tried.start();
+    assert.deepEqual(
+      [next.branch, next.worktree],
+      [first.branch, first.worktree],
+    );
+    assertComplete(next.worktree, next.branch);
+    assert.equal(git(next.worktree, "rev-parse", "HEAD"), current);
+    assert.equal(
+      await readFile(join(next.worktree, "notes.txt"), "utf8"),
+      "notes\n",
+    );
+    assert.deepEqual(branches(), [first.branch]);
+    assert.deepEqual(worktrees(), [first.worktree]);
+  },
+);
+
 test(
   "a worktree Git still fills is waited for, never made again",
-  { skip: process.platform === "win32" },
+  posixOnly,
   async (t) => {
     const { root, branches, worktrees } = await project(t);
-    await writeFile(join(root, ".gitattributes"), "app.txt filter=slow\n");
-    git(root, "add", "-A");
-    git(root, "commit", "-qm", "slow files");
-    const go = join(root, ".git", "go");
-    git(root, "config", "filter.slow.clean", "cat");
-    git(
-      root,
-      "config",
-      "filter.slow.smudge",
-      `while [ ! -e "${go}" ]; do sleep 0.05; done; cat`,
-    );
-    const tried = story(root, "Add login");
-    const first = {
-      branch: "blame/story-US-004-add-login",
-      worktree: join(
-        process.env.BLAME_CLOUD_WORKTREE_ROOT!,
-        basename(root),
-        "story-US-004-add-login",
-      ),
-    };
     // A try Blame stopped waiting for, whose Git goes on.
-    git(root, "branch", first.branch);
-    const making = spawn(
-      "git",
-      [
-        ...["worktree", "add", "--lock", "--reason"],
-        ...[storyWorktreeLock(storyId), first.worktree, first.branch],
-      ],
-      { cwd: root, stdio: "ignore" },
-    );
-    const made = once(making, "exit");
-    t.after(async () => {
-      await writeFile(go, "").catch(() => undefined);
-      await made;
-    });
-    while (!existsSync(join(first.worktree, ".gitattributes")))
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    tried.rename("Sign in with a passkey");
+    const first = await filling(t, root);
+    const tried = story(root, "Sign in with a passkey");
     await assert.rejects(tried.start(), /Git is still making/);
     assert.deepEqual(worktrees(), [first.worktree]);
-    await writeFile(go, "");
-    assert.deepEqual(await made, [0, null]);
+    assert.deepEqual(await first.finish(), [0, null]);
     const next = await tried.start();
-    assert.equal(next.branch, first.branch);
-    assert.equal(next.worktree, first.worktree);
+    assert.deepEqual(
+      [next.branch, next.worktree],
+      [first.branch, first.worktree],
+    );
     assertComplete(next.worktree, next.branch);
     assert.deepEqual(branches(), [first.branch]);
   },
@@ -426,23 +450,34 @@ for (const [what, work] of [
 test("a recorded worktree that cannot be used is left as it is", async (t) => {
   const { root } = await project(t);
   const tried = story(root, "Add login");
+  const loseIndex = async ({ worktree }: { worktree: string }) => {
+    await writeFile(join(worktree, "app.txt"), "work\n");
+    await rm(join(git(worktree, "rev-parse", "--absolute-git-dir"), "index"));
+  };
   const first = await tried.start();
-  await writeFile(join(first.worktree, "app.txt"), "work\n");
-  await rm(
-    join(git(first.worktree, "rev-parse", "--absolute-git-dir"), "index"),
-  );
-  tried.rename("Sign in with a passkey");
+  await loseIndex(first);
   const second = await tried.start();
-  assert.notEqual(second.worktree, first.worktree);
+  assert.equal(second.branch, `${first.branch}-2c3d4e5f`);
   assertComplete(second.worktree, second.branch);
-  // Nor is a folder Git no longer knows.
-  await rm(join(root, ".git", "worktrees"), { recursive: true });
-  await writeFile(join(second.worktree, "app.txt"), "work\n");
-  tried.rename("Use a magic link");
+  // Both names its title gives are in use: it says which folder is in the way.
+  await loseIndex(second);
+  await assert.rejects(tried.start(), (error: Error) => {
+    assert.match(error.message, /cannot be used for this story/);
+    assert.ok(error.message.includes(second.worktree));
+    return true;
+  });
+  tried.rename("Sign in with a passkey");
   const third = await tried.start();
-  assert.notEqual(third.worktree, second.worktree);
   assertComplete(third.worktree, third.branch);
-  for (const { worktree } of [first, second])
+  // Nor is a folder Git no longer knows taken, or removed.
+  await rm(join(root, ".git", "worktrees"), { recursive: true });
+  await writeFile(join(third.worktree, "app.txt"), "work\n");
+  tried.rename("Use a magic link");
+  const fourth = await tried.start();
+  assertComplete(fourth.worktree, fourth.branch);
+  const made = [first, second, third, fourth];
+  assert.equal(new Set(made.map(({ worktree }) => worktree)).size, 4);
+  for (const { worktree } of [first, second, third])
     assert.equal(await readFile(join(worktree, "app.txt"), "utf8"), "work\n");
 });
 
