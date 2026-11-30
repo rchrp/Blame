@@ -61,6 +61,7 @@ import { OpenProjectEmptyState } from "@/components/shared/open-project-empty-st
 import { backlogStatusPipStories } from "@/pages/backlog/backlog-status-pip-snapshot"
 import { HostDependenciesDialog } from "@/pages/backlog/host-dependencies-dialog"
 import { currentReviewDiffEmpty } from "@/pages/backlog/review-diff-evidence"
+import { moveStory } from "@/pages/backlog/story-queue-move"
 import { useStoryQueue } from "@/pages/backlog/use-story-queue"
 import { usePreviewRecovery } from "@/pages/backlog/use-preview-recovery"
 import { parseUserStory } from "@/components/backlog/data/backlog-api"
@@ -283,29 +284,19 @@ export function BacklogPage({
   usePreviewRecovery(backlog)
   // Send to Dev Agent: the story service starts it as soon as it can.
   const enqueueStory = useLatestCallback(async (story: UserStory) =>
-    parseUserStory(
-      await requiredEngine(platform).call("storyEnqueue", {
-        storyId: story.id,
-      })
-    )
+    moveStory(requiredEngine(platform), "storyEnqueue", { storyId: story.id })
   )
   // Discarded or back to the backlog: the story service stops its agent
   // and cleans its runtime up.
   const discardStory = useLatestCallback(
     async (story: UserStory, reason: string) =>
-      parseUserStory(
-        await requiredEngine(platform).call("storyDiscard", {
-          storyId: story.id,
-          reason,
-        })
-      )
+      moveStory(requiredEngine(platform), "storyDiscard", {
+        storyId: story.id,
+        reason,
+      })
   )
   const storyToBacklog = useLatestCallback(async (story: UserStory) =>
-    parseUserStory(
-      await requiredEngine(platform).call("storyToBacklog", {
-        storyId: story.id,
-      })
-    )
+    moveStory(requiredEngine(platform), "storyToBacklog", { storyId: story.id })
   )
   const rejectStory = React.useCallback(
     async (story: UserStory, choice: RejectChoice) => {
