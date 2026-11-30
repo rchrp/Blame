@@ -711,3 +711,60 @@ test("a server runs its story in a worktree of its own, never Direct, even with 
     api.restore();
   }
 });
+
+test("a story taken out of the queue, or discarded from it, keeps its branch and worktree", async () => {
+  // What it did before may be there: without them, it would start again.
+  const record = {
+    branch: "blame/story-US-001-story",
+    worktree: "/worktrees/story-US-001-story",
+  };
+  const api = fakeApi([
+    row("story", "a", { ...record, workspaceMode: "local-container" }),
+  ]);
+  const fake = fakeHost();
+  const asked: Array<Record<string, unknown>> = [];
+  let configured = false;
+  Object.assign(fake.host.desktop, {
+    createStoryWorktree: async (input: Record<string, unknown>) => {
+      asked.push(input);
+      return {
+        ...record,
+        targetBranch: "main",
+        workspaceMode: "local-container",
+      };
+    },
+    // Until then, it waits in the queue.
+    gitIdentity: async () => ({ available: true, configured }),
+  });
+  const { service: stories, close } = await service(fake.host);
+  const kept = () => {
+    const { branch, worktree } = api.stories.get("story")!;
+    return { branch, worktree };
+  };
+  try {
+    await sync(stories, [{ id: "a", path: "/a" }]);
+    await settle(() =>
+      stories
+        .queueState()
+        .waiting.some(({ reason }) => reason.kind === "git-identity"),
+    );
+    await stories.toBacklog("story");
+    assert.deepEqual(kept(), record);
+    await stories.enqueue("story");
+    await settle(() => !stories.queueState().starting.length);
+    await stories.discard("story", "Not now");
+    assert.deepEqual(kept(), record);
+    configured = true;
+    await stories.enqueue("story");
+    await settle(() => fake.calls.some(({ method }) => method === "send"));
+    assert.deepEqual(
+      asked.map(({ branch, worktree }) => ({ branch, worktree })),
+      [record],
+    );
+    // Nothing was removed on the way.
+    assert.deepEqual(fake.order, []);
+  } finally {
+    await close();
+    api.restore();
+  }
+});
