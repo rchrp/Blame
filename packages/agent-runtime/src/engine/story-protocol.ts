@@ -113,11 +113,21 @@ export type StoryWaiting = {
   reason: StoryWaitReason;
 };
 
+/**
+ * What a story's start is doing, the same wherever it runs: getting its
+ * machine ready (a cloud sandbox made or woken, a server reached, the Blame
+ * Runtime started), its workspace (its worktree made, or its project sent
+ * there), then its agent, until its first model request.
+ */
+export type StoryStartStep = "machine" | "workspace" | "agent";
+
 /** What the queue does now, for the board. */
 export type StoryQueueState = {
   waiting: StoryWaiting[];
   /** Stories being started now. */
   starting: string[];
+  /** What each start does now, by story id; an older host does not say. */
+  steps?: Record<string, StoryStartStep>;
   /** Local Container stories whose agent works (the runtime waits for them to update). */
   localRunning: number;
 };
