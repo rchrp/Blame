@@ -101,8 +101,8 @@ export function DrawerBody({
   const fixedSectionHeight = useElementHeight(fixedSectionRef, Boolean(fixedSection))
   const topPaddingClassName = headerTabsVisible
     ? headerStacked
-      ? "pt-50 sm:pt-36"
-      : "pt-36"
+      ? "pt-50 sm:pt-40 md:pt-36"
+      : "pt-40 md:pt-36"
     : headerStacked
       ? "pt-42 sm:pt-28"
       : "pt-28"
