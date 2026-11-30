@@ -319,9 +319,9 @@ export default class PreviewSessionService {
       await this.tickets.revokeSession(sessionId)
       await this.artifacts.scheduleSessionDeletion(sessionId)
     }
-    // One that keeps running is sampled as it is read: nothing waits for it.
-    const sampled = this.usage.sample(sessionId, session.profile)
-    if (session.state.host !== 'running') await sampled
+    // What its run used, once it ended. One that runs is sampled as it is
+    // read: here, that would only slow down what comes next.
+    if (session.state.host !== 'running') await this.usage.sample(sessionId, session.profile)
     return this.withUsage(await this.owned(ownerUserId, sessionId))
   }
 
