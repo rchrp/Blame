@@ -11,6 +11,9 @@
 //   state, its services, its files), the servers and their link, and the
 //   queue's waits and steps, replaced where the window asks for them.
 //
+// One server is real, until a scenario scripts them: this computer's own
+// SSH, to a port of this computer that nothing listens to.
+//
 // It checks the texts, that a loading state never turns into an error or an
 // empty list, that the layout does not move, what wakes a sandbox, the
 // timer, the late title and the errors, and takes a screenshot of each main
@@ -74,7 +77,8 @@ class ScriptedModel {
         : tools.includes("submit_title")
           ? "title"
           : "other";
-    this.requests.push({ kind, at: Date.now(), tools });
+    const about = kind === "title" ? JSON.stringify(body.messages) : "";
+    this.requests.push({ kind, at: Date.now(), tools, about });
     if (kind === "commit")
       return {
         tool: "submit_commit_message",
@@ -106,7 +110,7 @@ class ScriptedModel {
         input: {
           title: this.title.text,
           ...(schema.properties.runConfigurationId
-            ? { runConfigurationId: null }
+            ? { runConfigurationId: this.title.configuration ?? null }
             : {}),
         },
       };
@@ -332,6 +336,7 @@ async function drive() {
   await Promise.all([model.start(), account.start()]);
   const debugPort = 9700 + Math.floor(Math.random() * 200);
   const profile = join(scratch, "profile");
+  await offlineServer(scratch, profile);
   const environment = { ...process.env };
   delete environment.ELECTRON_RUN_AS_NODE;
   delete environment.ELECTRON_RENDERER_URL;
@@ -455,6 +460,27 @@ function parseOptions(argv) {
       options.only = new Set(argv[++index].split(","));
   }
   return options;
+}
+
+/**
+ * A server the person added, which is out of reach when the app opens: its
+ * SSH, with a config of its own, is refused before it signs in to anything.
+ */
+async function offlineServer(scratch, profile) {
+  const sshConfig = join(scratch, "ssh_config");
+  await writeFile(
+    sshConfig,
+    ["Host drive-offline", "HostName 127.0.0.1", "Port 1", "IdentityAgent none", "IdentityFile /dev/null", "UserKnownHostsFile /dev/null", ""].join("\n"),
+  );
+  // Where a development build keeps its data.
+  const data = join(profile, "dev.blame.desktop.development");
+  await mkdir(data, { recursive: true });
+  await writeFile(
+    join(data, "servers.json"),
+    JSON.stringify({
+      servers: [{ host: "drive-offline", id: "driveoffline", name: "offline-vps", sshConfig }],
+    }),
+  );
 }
 
 async function prepareProject(directory) {
@@ -648,6 +674,8 @@ const script = {
   servers: undefined,
   /** Added to the queue the engine host tells. */
   queue: { waiting: [], starting: [], steps: {} },
+  /** The windows are told that the Blame Runtime is ready: never the host. */
+  runtimeReady: false,
 };
 
 async function inElectron() {
@@ -706,6 +734,8 @@ async function inElectron() {
       const [event] = args;
       if (channel === "engine:event" && event?.type === "story-queue")
         return send(channel, { ...event, queue: scriptedQueue(event.queue) });
+      if (channel === "story-servers:changed" && script.servers)
+        return send(channel, script.servers);
       return send(channel, ...args);
     };
   });
@@ -714,6 +744,12 @@ async function inElectron() {
     handle(channel, async (event, ...args) => {
       const scripted = await scriptedCall(channel, args);
       if (scripted) return scripted.value;
+      // The main process wakes no sandbox and reaches no server here: it is
+      // told that no story has one, or what is asked of a session would wait.
+      if (channel === "story-servers:place") args[0] = [];
+      // A host told that the runtime is ready would look in its VM.
+      if (channel === "engine:call" && args[0] === "storySync" && script.runtimeReady)
+        args[1] = { ...args[1], preferences: { ...args[1].preferences, runtimePhase: "missing" } };
       const answer = await listener(event, ...args);
       return channel === "engine:call" && args[0] === "storyQueueState"
         ? scriptedQueue(answer)
@@ -729,6 +765,10 @@ async function inElectron() {
     if (message.queue) {
       script.queue = { waiting: [], starting: [], steps: {}, ...message.queue };
       broadcast("engine:event", { type: "story-queue", queue });
+    }
+    if (message.runtimeReady !== undefined) {
+      script.runtimeReady = message.runtimeReady;
+      broadcast("workspace:runtime-power", { state: "running" });
     }
     if (message.event) broadcast("engine:event", message.event);
     if (message.changed)
@@ -801,18 +841,18 @@ async function inElectron() {
 async function scriptedCall(channel, [input, second]) {
   if (channel === "story-servers:list" && script.servers)
     return { value: script.servers };
-  // The main process wakes no sandbox and reaches no server here.
-  if (channel === "story-servers:place") return { value: null };
   if (channel === "engine:call") {
     const answer = script.worktrees[`engine:${input}:${second?.storyId}`];
     return answer ? scriptedAnswer(answer) : undefined;
   }
+  if (channel === "workspace:get-runtime-status" && script.runtimeReady)
+    return { value: { status: "ready" } };
   if (!channel.startsWith("workspace:")) return undefined;
   const path = input?.worktree ?? input?.root ?? input?.cwd;
   if (typeof path !== "string" || !path.startsWith("/drive/")) return undefined;
   const name = channel.slice("workspace:".length);
   console.log(
-    `DRIVE_CALL ${JSON.stringify({ name, path, background: input.background === true, action: input.action, configurationId: input.configurationId, runConfigurations: input.runConfigurations?.length })}`,
+    `DRIVE_CALL ${JSON.stringify({ name, path, background: input.background === true, action: input.action, configurationId: input.configurationId, runConfigurationId: input.runConfigurationId, runConfigurations: input.runConfigurations?.length })}`,
   );
   const worktree = script.worktrees[path] ?? {};
   if (name === "read-file" && !input.path.endsWith("preview-manifest.json"))

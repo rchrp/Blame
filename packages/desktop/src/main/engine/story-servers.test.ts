@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -126,6 +127,116 @@ test("each call goes to the machine that has its story, session or worktree", as
     );
   } finally {
     servers.close();
+    process.env.PATH = path;
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+// Offline when Blame opens, a server is said to be away, with why, and not
+// "connecting" for as long as it stays so; its next tries change nothing
+// until one gets there.
+test("a server that cannot be reached is away from its first try, until it answers", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "blame-story-servers-"));
+  const socket = join(directory, "s");
+  await writeFile(
+    join(directory, "servers.json"),
+    JSON.stringify({ servers: [{ host: "vps", id: "abcdefghijkl" }] }),
+  );
+  // The server's SSH: refused, or a pipe to its gateway, which stays a
+  // while after its link closed (a forward it carries is still open).
+  const pipe = join(directory, "pipe.cjs");
+  await writeFile(
+    pipe,
+    `const link = require("node:net").connect(process.argv[2]);
+process.stdin.pipe(link);
+link.pipe(process.stdout);
+link.on("close", () => {
+  require("node:fs").closeSync(1);
+  setTimeout(() => process.exit(0), 1200);
+});
+setInterval(() => undefined, 1000);
+`,
+  );
+  const bin = join(directory, "bin");
+  await mkdir(bin);
+  const refused = "ssh: connect to host vps port 22: Connection refused";
+  await writeFile(
+    join(bin, "ssh"),
+    `#!/bin/sh
+if [ -S "${socket}" ]; then exec "${process.execPath}" "${pipe}" "${socket}"; fi
+echo "${refused}" >&2
+exit 255
+`,
+  );
+  await chmod(join(bin, "ssh"), 0o755);
+  const path = process.env.PATH;
+  process.env.PATH = `${bin}:${path}`;
+  const gateway = new ServerGateway({
+    info: { version: "test", startedAt: new Date().toISOString() },
+    log: () => undefined,
+  });
+  gateway.serve("server.status", () => ({
+    id: "abcdefghijkl",
+    version: "test",
+    projectsDirectory: "/none",
+  }));
+  gateway.serve("engine.call", (value) =>
+    (value as { method: string }).method === "storyQueueState"
+      ? { waiting: [], starting: [], localRunning: 0 }
+      : null,
+  );
+  const links = new Set<Socket>();
+  const listener = createServer((link) => {
+    links.add(link);
+    gateway.accept(link);
+  });
+  const told: string[] = [];
+  const servers = new StoryServers({
+    file: join(directory, "servers.json"),
+    clientVersion: "test",
+    desktop: {},
+    windowsConnection: () => undefined,
+    localWorkspace: async () => undefined,
+    localCall: async () => undefined,
+    windowSyncs: () => [],
+    route: () => undefined,
+    changed: ([view]) =>
+      void told.push([view!.state, view!.reason ?? ""].join(" ").trim()),
+    log: () => undefined,
+  });
+  const says = async (last: string) => {
+    for (let i = 0; i < 400 && told.at(-1) !== last; i += 1)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(told.at(-1), last, told.join(", "));
+  };
+  try {
+    servers.start();
+    assert.equal(servers.list()[0]?.state, "connecting");
+    await says(`unreachable ${refused}`);
+    // The next tries fail for the same reason: there is nothing new to say.
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    assert.deepEqual(told, [`unreachable ${refused}`]);
+
+    await new Promise<void>((resolve) => listener.listen(socket, resolve));
+    await says("connected");
+    assert.equal(servers.list()[0]?.reason, undefined);
+
+    // Dropped, then back before the first link has said why it ended: what
+    // it says then is not about the one that works.
+    told.length = 0;
+    for (const link of links) link.destroy();
+    await says("connected");
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    assert.equal(
+      told[0],
+      "unreachable The SSH connection to the server is closed.",
+    );
+    assert.deepEqual([...new Set(told.slice(1))], ["connected"]);
+    assert.equal(servers.list()[0]?.state, "connected");
+  } finally {
+    servers.close();
+    for (const link of links) link.destroy();
+    listener.close();
     process.env.PATH = path;
     await rm(directory, { recursive: true, force: true });
   }

@@ -73,14 +73,24 @@ export function storyTransitionKind(storyId: string) {
 // back: its card and its drawer say at once that it was heard.
 const moves = new Map<string, { move: StoryMove; done: Promise<unknown> }>()
 
-/** Shows the move until it is done; asked again meanwhile, it is the same one. */
+/**
+ * Shows the move until it is done. Asked again meanwhile, it is the same one.
+ * One that brings something of its own says with `joined` what it makes of
+ * what the first one did, and is tried itself if that one failed.
+ */
 export function withStoryMove<T>(
   storyId: string,
   move: StoryMove,
-  action: () => Promise<T>
+  action: () => Promise<T>,
+  joined?: (done: T) => T
 ): Promise<T> {
   const current = moves.get(storyId)
-  if (current?.move === move) return current.done as Promise<T>
+  if (current?.move === move) {
+    const done = current.done as Promise<T>
+    return joined
+      ? done.then(joined, () => withStoryMove(storyId, move, action, joined))
+      : done
+  }
   const done = action().finally(() => {
     if (moves.get(storyId)?.done !== done) return
     moves.delete(storyId)

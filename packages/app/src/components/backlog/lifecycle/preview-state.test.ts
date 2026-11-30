@@ -15,7 +15,10 @@ import {
   type StorySetupRead,
 } from "./preview-setup.ts"
 import {
+  previewErrorPlace,
   previewLink,
+  previewPageUrl,
+  previewRuns,
   previewState,
   previewUnknown,
   type PreviewStateInput,
@@ -197,12 +200,80 @@ test("a failure keeps the code of what failed, and no other", () => {
   }
 })
 
-test("a preview with no page of its own is there once it runs", () => {
-  for (const place of places)
+test("a preview with no page of its own is there once it runs, whatever failed before", () => {
+  const running = { lifecycle: lifecycle("ready", "ready"), wanted: true }
+  for (const place of places) {
+    assert.equal(stage(place, running), "ready")
     assert.equal(
-      stage(place, { lifecycle: lifecycle("ready", "ready"), wanted: true }),
+      stage(place, { ...running, error: { message: "Old" } }),
       "ready"
     )
+    // It failed since, or it is not what runs.
+    assert.equal(
+      stage(place, {
+        error: { message: "Old" },
+        lifecycle: lifecycle("failed", "error", "Boom"),
+        wanted: true,
+      }),
+      "failed"
+    )
+    assert.equal(
+      stage(place, {
+        ...running,
+        error: { message: "Refused" },
+        wanted: false,
+      }),
+      "failed"
+    )
+  }
+})
+
+test("what failed is told where it can be tried again, never as a start that was not asked for", () => {
+  const told = (
+    action: "restart" | "start" | "stop",
+    input: { background?: boolean; runs?: boolean } = {}
+  ) => previewErrorPlace({ action, background: false, runs: false, ...input })
+  assert.equal(told("start"), "tab")
+  assert.equal(told("restart"), "tab")
+  assert.equal(told("stop"), "message", "it is still as it was")
+  assert.equal(told("restart", { runs: true }), "message", "over what it shows")
+  assert.equal(told("start", { background: true }), "message")
+
+  const terminal = { lifecycle: lifecycle("ready", "ready") }
+  assert.equal(previewRuns(undefined), false)
+  assert.equal(previewRuns({ ...terminal, desiredStatus: "running" }), true)
+  assert.equal(previewRuns({ ...terminal, desiredStatus: "stopped" }), false)
+  assert.equal(
+    previewRuns({
+      desiredStatus: "running",
+      lifecycle: lifecycle("starting", "pending"),
+    }),
+    false
+  )
+  assert.equal(
+    previewRuns({ desiredStatus: "running", previewUrl: "http://localhost" }),
+    true
+  )
+})
+
+test("a sandbox that moves for its agent alone starts and stops no preview", () => {
+  const off = true
+  for (const phase of ["provisioning", "resuming"] as const) {
+    const input = { lifecycle: lifecycle(phase, "pending") }
+    assert.equal(stage("cloud", { ...input, off }), "not-started", phase)
+    assert.equal(shown("cloud", { ...input, off }).startable, true)
+    assert.equal(stage("cloud", { ...input, off, stopped: true }), "stopped")
+    // Asked for here, it is on its way: each step of it shows.
+    assert.equal(
+      stage("cloud", { ...input, off, pending: "start" }),
+      "starting"
+    )
+    assert.equal(stage("cloud", input), "starting")
+  }
+  const sleeping = { lifecycle: lifecycle("suspending", "pending") }
+  assert.equal(stage("cloud", { ...sleeping, link: "asleep", off }), "asleep")
+  assert.equal(stage("cloud", { ...sleeping, off }), "not-started")
+  assert.equal(stage("cloud", sleeping), "stopping", "with its preview")
 })
 
 test("a preview is never said not to run before it is known", () => {
@@ -304,6 +375,25 @@ test("a machine that is away says so, and a page already there stays", () => {
     shown("cloud", { link: "away" }).title,
     "Blame can't reach the cloud"
   )
+})
+
+test("a page from another day is not there while its machine is out of reach", () => {
+  const page = (
+    link: "connected" | "connecting" | "away" | "asleep",
+    answered = false,
+    current?: string
+  ) =>
+    previewPageUrl({ answered, current, last: "http://127.0.0.1:41000", link })
+  assert.equal(page("connected"), "http://127.0.0.1:41000")
+  for (const link of ["connecting", "away", "asleep"] as const) {
+    assert.equal(page(link), undefined, link)
+    // Told before its link was lost: it stays.
+    assert.equal(
+      page(link, true, "http://127.0.0.1:42000"),
+      "http://127.0.0.1:42000"
+    )
+  }
+  assert.equal(page("connected", true), undefined, "nothing runs")
 })
 
 test("the link to each machine comes from what its mode knows", () => {

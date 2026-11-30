@@ -47,6 +47,7 @@ import {
 import { ServerCallError } from "../../server/server-protocol.ts";
 import type { EngineHostRouter, EngineViewer } from "./engine-host-router.ts";
 import { remoteAppServices } from "./remote-app-services.ts";
+import { connectServerApi, type WindowsApi } from "./story-server-api.ts";
 import { keyForServer, type ServerKeyDeps } from "./story-server-keys.ts";
 import {
   approveCloud,
@@ -484,7 +485,7 @@ export class StoryServers {
   windowsConnected() {
     this.retrySooner();
     for (const server of this.connectedServers())
-      void this.connect(server).catch((error: unknown) =>
+      void connectServerApi(server, this.windowsApi()).catch((error: unknown) =>
         this.deps.log(
           `${server.entry.host}: could not connect its engine: ${String(error)}`,
         ),
@@ -507,7 +508,7 @@ export class StoryServers {
       onRequest: (method, input, signal) =>
         this.serve(server, method, input, signal),
       onFailed: (error) => {
-        if (!entry.cloud) return;
+        if (!entry.cloud) return this.unreached(server, error.message);
         // Woken for one use: tried again at the next one.
         if (!cloudActive(entry.cloud)) return this.release(server);
         server.failure = error.message;
@@ -540,6 +541,16 @@ export class StoryServers {
     this.servers.set(entry.host, server);
     if (!entry.cloud) server.start();
     return server;
+  }
+
+  /** A try to reach the person's server failed: it is away, and this is why. */
+  private unreached(server: StoryServer, reason: string) {
+    // Said a little late, of a link another one replaced since.
+    if (server.client.connected) return;
+    if (server.state === "unreachable" && server.reason === reason) return;
+    server.state = "unreachable";
+    server.reason = reason;
+    this.changed();
   }
 
   /** A Cloud Sandbox story's server, woken while it runs, else on use. */
@@ -669,7 +680,7 @@ export class StoryServers {
       // sandbox's server has its API from the runner.
       for (let attempt = 1; !server.entry.cloud; attempt += 1) {
         try {
-          await this.connect(server);
+          await connectServerApi(server, this.windowsApi());
           break;
         } catch (error) {
           if (attempt >= 3) throw error;
@@ -712,52 +723,8 @@ export class StoryServers {
     }
   }
 
-  /**
-   * The server's engine works for the windows' API with a token minted for
-   * it (never the app's own): this computer's API without an account,
-   * through an SSH tunnel, or the account's, directly. Signed out, it is
-   * told it has none.
-   */
-  private async connect(server: StoryServer) {
-    if (!server.info) return;
-    const api = this.windowsApi();
-    if (!api) {
-      await server.call("connect", { api: null });
-      return;
-    }
-    const minted = await fetch(
-      `${api.url}/account/servers/${encodeURIComponent(server.info.id)}/token`,
-      {
-        method: "POST",
-        headers: {
-          Accept: "application/json",
-          Authorization: `Bearer ${api.token}`,
-        },
-      },
-    );
-    if (!minted.ok)
-      throw new Error(
-        `The API did not give the server a token (${minted.status}).`,
-      );
-    const { token } = (await minted.json()) as { token: string };
-    const url = loopback(api.url)
-      ? await this.tunnel(server, api.url)
-      : api.url;
-    await server.call("connect", { api: { url, token } });
-  }
-
-  /** This computer's API, as the server reaches it: an SSH tunnel and its relay. */
-  private async tunnel(server: StoryServer, url: string) {
-    const port = Number(new URL(url).port);
-    const remote = await server.forwards.reverse(port);
-    const relayed = await server.request<{ url: string }>("server.clientApi", {
-      port: remote,
-    });
-    return relayed.url;
-  }
-
   /** The windows' API connection, local or the account's, when signed in. */
-  private windowsApi() {
+  private windowsApi(): WindowsApi | undefined {
     const api = this.deps.windowsConnection()?.api;
     return api?.url && api.token
       ? { url: api.url.replace(/\/$/, ""), token: api.token }
@@ -978,14 +945,5 @@ export class StoryServers {
       [...this.servers.values()].map((server) => server.entry),
       this.deps.log,
     );
-  }
-}
-
-/** This computer's own API, which a server reaches only through SSH. */
-function loopback(url: string) {
-  try {
-    return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(url).hostname);
-  } catch {
-    return false;
   }
 }

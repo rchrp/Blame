@@ -12,10 +12,20 @@ import {
 const start = Date.parse("2026-11-30T10:00:00.000Z")
 const at = (seconds: number) => start + seconds * 1000
 
-// What the API answers and what is on screen, second after second.
+// What the API answers and what is on screen, second after second. This
+// computer's clock may be `ahead` of the API's, or behind.
 class Screen {
   clock: SandboxClock | undefined
   shown: number[] = []
+  ahead: number
+
+  constructor(ahead = 0) {
+    this.ahead = ahead
+  }
+
+  private now(second: number) {
+    return at(second + this.ahead)
+  }
 
   answer(
     second: number,
@@ -48,7 +58,7 @@ class Screen {
         observedAt: new Date(at(observed)).toISOString(),
       },
       running,
-      at(second)
+      this.now(second)
     )
     return this.show(second)
   }
@@ -64,13 +74,13 @@ class Screen {
         observedAt: new Date(observedAt).toISOString(),
       },
       running,
-      at(second)
+      this.now(second)
     )
     return this.show(second)
   }
 
   show(second: number) {
-    const seconds = sandboxClockSeconds(this.clock!, at(second))
+    const seconds = sandboxClockSeconds(this.clock!, this.now(second))
     this.clock = { ...this.clock!, shown: seconds }
     this.shown.push(seconds)
     return seconds
@@ -137,13 +147,60 @@ test("followed all along, it counts on from a total that is not renewed", () => 
 test("a total from long ago never makes the time run ahead", () => {
   const screen = new Screen()
   // First seen awake, with a total from two hours ago.
-  screen.answerAt(0, 7_200, 754)
-  assert.equal(screen.show(7_200), 754 + 90)
-  assert.equal(screen.answer(7_201, 800), 844, "held")
-  screen.answer(7_230, 829)
-  assert.equal(screen.show(7_244), 844, "until it is caught up with")
-  assert.equal(screen.answer(7_250, 849), 849)
+  assert.equal(screen.answerAt(0, 7_200, 754), 754)
+  assert.equal(screen.show(7_201), 755, "counted from now only")
+  assert.equal(screen.answer(7_202, 800), 800, "then what it really is")
+  assert.equal(screen.show(7_203), 801)
   screen.neverWentBack()
+})
+
+test("a clock ahead of the API's, or behind, adds nothing and holds nothing back", () => {
+  for (const ahead of [300, 40, 3, -3, -40, -300]) {
+    const screen = new Screen(ahead)
+    assert.equal(screen.answer(0, 120), 120)
+    for (let second = 1; second <= 20; second += 1) {
+      assert.equal(screen.show(second), 120 + second, `${ahead}, ${second}`)
+      if (second % 2 === 0) screen.answer(second, 120 + second)
+    }
+    // Its drawer closed, then opened again.
+    assert.equal(screen.answer(600, 720), 720, `${ahead}`)
+    assert.equal(screen.show(603), 723)
+    // An older API, whose total leaves this run out.
+    const older = new Screen(ahead)
+    for (let second = 0; second <= 20; second += 2) older.answer(second, 0)
+    assert.equal(older.show(21), 21, `${ahead}`)
+    screen.neverWentBack()
+    older.neverWentBack()
+  }
+})
+
+test("the time since a total counts, as soon as a fresher one tells the clocks apart", () => {
+  for (const ahead of [300, 0, -300]) {
+    const screen = new Screen(ahead)
+    screen.answer(0, 60)
+    // Counted two seconds before it was read: it is not two seconds late.
+    assert.equal(screen.answerAt(4, 6, 64), 66, `${ahead}`)
+    assert.equal(screen.answerAt(6, 8, 66), 68, `${ahead}`)
+    assert.equal(screen.show(9), 69)
+  }
+})
+
+test("a clock set while its time shows is learned again", () => {
+  for (const change of [300, 12, -12, -300]) {
+    const screen = new Screen()
+    for (let second = 0; second <= 10; second += 2)
+      screen.answer(second, 60 + second)
+    screen.ahead = change
+    for (let second = 12; second <= 40; second += 2)
+      screen.answer(second, 60 + second)
+    const extra = screen.show(41) - 101
+    // At most what was followed when it was set, and never twice.
+    assert.ok(extra >= 0 && extra <= 15, `${change}: ${extra}`)
+    for (let second = 42; second <= 80; second += 2)
+      screen.answer(second, 60 + second)
+    assert.equal(screen.show(81), 141, `${change}`)
+    screen.neverWentBack()
+  }
 })
 
 test("a silent API stops the time rather than let it be guessed", () => {

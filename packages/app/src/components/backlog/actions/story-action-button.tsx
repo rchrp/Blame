@@ -247,7 +247,7 @@ export function StoryAction({
     try {
       await runAction(story, action)
     } catch (error) {
-      reportError(storyActionFailure(action), error)
+      reportError(storyActionFailure(action, error), error)
     } finally {
       setClicked(false)
     }

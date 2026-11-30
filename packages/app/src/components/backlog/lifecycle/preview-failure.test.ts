@@ -69,6 +69,13 @@ test("a setup that is not the cause is never offered a repair", () => {
     ["The Blame server connection closed.", "connection"],
     ["Failed to fetch", "connection"],
     ["The story's cloud sandbox is asleep.", "asleep"],
+    ["Cloud preview request failed (401): Unauthorized access", "account"],
+    ["Cloud preview request failed (429): Too many requests", "provider"],
+    ["Cloud preview request failed (503): <html>", "provider"],
+    [
+      "Cloud preview request failed (500): ENOSPC: no space left on device",
+      "disk",
+    ],
     [
       "Set DATABASE_URL in the Variables tab, then start the preview.",
       "variable",

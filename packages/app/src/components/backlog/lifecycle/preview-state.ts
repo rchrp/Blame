@@ -1,4 +1,7 @@
-import type { PreviewLifecycleState } from "@blame/agent-runtime"
+import type {
+  PreviewLifecycleState,
+  ProjectPreviewRuntimeState,
+} from "@blame/agent-runtime"
 
 import type { PreviewSetup, StorySetupRead } from "./preview-setup.ts"
 import type { StoryPlace, StoryServer } from "./story-place.ts"
@@ -58,6 +61,11 @@ export type PreviewStateInput = {
   lifecycle?: PreviewLifecycleState
   /** It is meant to run: one with no page (a screen, a device) then shows. */
   wanted?: boolean
+  /**
+   * Nothing of it runs, nor is asked to: its sandbox may still be made, wake
+   * or go to sleep, for its agent.
+   */
+  off?: boolean
   /** Asked from here, and not answered yet. */
   pending?: "restart" | "start" | "stop"
   /** The code of the lifecycle's failure, for a managed preview. */
@@ -88,7 +96,7 @@ export function previewState(input: PreviewStateInput): PreviewState {
       ? { ...ready(), away: away.title }
       : state("away", away.title, { description: away.description })
   }
-  if (lifecycle?.status === "pending")
+  if (lifecycle?.status === "pending" && !input.off)
     return leaving(lifecycle) ? stopping() : starting()
   if (lifecycle?.status === "error")
     return failed(
@@ -97,6 +105,8 @@ export function previewState(input: PreviewStateInput): PreviewState {
     )
   if (page)
     return page.answers ? ready() : state("opening", "Opening the preview")
+  // It runs: what failed before is over.
+  if (input.wanted && lifecycle?.status === "ready") return ready()
   if (input.error) return failed(input.error.message, input.error.code)
   if (!input.workspace)
     return state("preparing", "Preparing the story's workspace", {
@@ -122,7 +132,6 @@ export function previewState(input: PreviewStateInput): PreviewState {
     case "ready":
       break
   }
-  if (input.wanted && lifecycle?.status === "ready") return ready()
   if (link === "asleep")
     return state("asleep", "The sandbox is asleep", {
       description:
@@ -147,6 +156,54 @@ export function previewState(input: PreviewStateInput): PreviewState {
       "Start the app with the run controls above: its page opens here.",
     startable: true,
   })
+}
+
+/**
+ * The page's address: what its machine says, and until it did, the one the
+ * story last had. Out of reach, that one leads nowhere: it was never shown
+ * here, unlike a page its machine told before its link was lost.
+ */
+export function previewPageUrl<Url>(input: {
+  /** Its machine said what runs at least once. */
+  answered: boolean
+  current: Url
+  last: Url
+  link: PreviewLink
+}): Url | undefined {
+  if (input.answered) return input.current
+  return input.link === "connected" ? input.last : undefined
+}
+
+/** Whether the preview runs, with a page or without one. */
+export function previewRuns(
+  runtime:
+    | Pick<
+        ProjectPreviewRuntimeState,
+        "desiredStatus" | "lifecycle" | "previewUrl"
+      >
+    | undefined
+) {
+  return (
+    Boolean(runtime?.previewUrl) ||
+    (runtime?.desiredStatus === "running" &&
+      runtime.lifecycle?.status === "ready")
+  )
+}
+
+/**
+ * Where what was asked of the preview and failed is told: in its tab, which
+ * offers what can be done about a start, or in a message. A stop that failed
+ * leaves it as it is, its tab shows one that runs, and nobody may be looking
+ * at one started in the background.
+ */
+export function previewErrorPlace(input: {
+  action: "restart" | "start" | "stop"
+  background: boolean
+  runs: boolean
+}): "message" | "tab" {
+  return input.action === "stop" || input.background || input.runs
+    ? "message"
+    : "tab"
 }
 
 /**
@@ -196,7 +253,7 @@ function awayText({ place, server }: PreviewStateInput) {
     return {
       title: "Blame can't reach the cloud",
       description:
-        "Check your connection. The preview is back here once it answers.",
+        "Check your connection if this lasts. The preview is back here once it answers.",
     }
   return server
     ? {

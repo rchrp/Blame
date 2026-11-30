@@ -67,8 +67,11 @@ import {
 } from "@/components/backlog/drawer/user-story-attachment-files"
 import {
   composerDraftStorageKey,
+  emptyComposerDraft,
   readComposerDraft,
+  type ComposerDraft,
 } from "@/components/backlog/drawer/composer-draft-storage"
+import { giveBackUnsent } from "@/components/backlog/drawer/unsent-drafts"
 import {
   readTitleDraft,
   useDrawerComposerDraft,
@@ -352,6 +355,7 @@ export function UserStoryDrawerPanel({
       commentFileAttachments,
       draftStorageKey,
       mode,
+      onUnsentComment: showCommentDraft,
       summary,
       summaryCodeSelectionAttachments,
       summaryFileAttachments,
@@ -879,7 +883,7 @@ export function UserStoryDrawerPanel({
       // The drawer stays open on the story as it moves on.
     } catch (error) {
       // What the person wrote stays in the drawer, to send again.
-      setFailure({ error, title: storyActionFailure(action) })
+      setFailure({ error, title: storyActionFailure(action, error) })
     } finally {
       setPendingAction(undefined)
     }
@@ -920,21 +924,21 @@ export function UserStoryDrawerPanel({
     const hasCommentAttachments =
       commentCodeSelectionAttachments.length > 0 ||
       commentFileAttachments.length > 0
-    const currentComment = commentValueRef.current
+    const unsent: ComposerDraft = {
+      codeSelectionAttachments: commentCodeSelectionAttachments,
+      fileAttachments: commentFileAttachments,
+      markdown: commentValueRef.current,
+    }
     const body =
-      currentComment.trim() || (hasCommentAttachments ? "Attached files." : "")
+      unsent.markdown.trim() || (hasCommentAttachments ? "Attached files." : "")
     if (!body && !hasCommentAttachments) return
     setPendingAction("Request Changes")
     sendingComment.current = true
     // The message shows in the conversation once the engine has it: the
-    // composer empties now and gets the draft back if it was not sent.
-    clearCommentComposer()
-    const restore = () =>
-      restoreCommentComposer(
-        currentComment,
-        commentCodeSelectionAttachments,
-        commentFileAttachments
-      )
+    // composer empties now, and its story's gets it back if it was not sent.
+    clearComposerDraft()
+    showCommentDraft(emptyComposerDraft)
+    const restore = () => giveBackUnsent(localStorage, draftStorageKey, unsent)
     try {
       // While the agent works, the message joins the running turn (↵), or
       // with ⌘↵ waits for it to end.
@@ -954,35 +958,18 @@ export function UserStoryDrawerPanel({
     }
   }
 
-  function clearCommentComposer() {
-    clearComposerDraft()
-    commentValueRef.current = ""
-    setComment("")
-    setCommentCodeSelectionAttachments([])
-    setCommentFileAttachments([])
-    setCommentEditorKey((key) => key + 1)
-  }
-
-  function restoreCommentComposer(
-    body: string,
-    codeSelectionAttachments: typeof commentCodeSelectionAttachments,
-    fileAttachments: typeof commentFileAttachments
-  ) {
-    commentValueRef.current = body
-    setComment(body)
-    setCommentCodeSelectionAttachments(codeSelectionAttachments)
-    setCommentFileAttachments(fileAttachments)
+  function showCommentDraft(draft: ComposerDraft) {
+    commentValueRef.current = draft.markdown
+    setComment(draft.markdown)
+    setCommentCodeSelectionAttachments(draft.codeSelectionAttachments)
+    setCommentFileAttachments(draft.fileAttachments)
     setCommentEditorKey((key) => key + 1)
   }
 
   async function undoCommentMessage(target: StoryMessageUndo) {
     if (!userStory) return
     await onUndoUserStoryComment(userStory, target.rewind)
-    commentValueRef.current = target.body
-    setComment(target.body)
-    setCommentCodeSelectionAttachments([])
-    setCommentFileAttachments([])
-    setCommentEditorKey((key) => key + 1)
+    showCommentDraft({ ...emptyComposerDraft, markdown: target.body })
     setTab("user-story")
     requestAnimationFrame(() => {
       focusEditor(commentRef.current)

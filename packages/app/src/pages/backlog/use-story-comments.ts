@@ -10,6 +10,7 @@ import type {
 import { parseUserStory } from "@/components/backlog/data/backlog-api"
 import { conversationUltra, storyUltraKey } from "@/lib/conversation-ultra"
 import { usePlatform } from "@/context/platform"
+import { readableError } from "@/lib/readable-error"
 import { useLatestCallback } from "@/lib/use-latest-callback"
 import { withStoryTransition } from "./story-transitions"
 
@@ -63,8 +64,9 @@ export function useStoryComments({
         })
         return parseUserStory(sent)
       } catch (error) {
+        // Another story may be open by then.
         toast.error("Unable to send your message", {
-          description: error instanceof Error ? error.message : String(error),
+          description: `${story.title}: ${readableError(error)}`,
           position: "bottom-right",
         })
         return undefined

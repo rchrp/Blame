@@ -5,6 +5,7 @@ import type { PreviewSessionView } from "@blame/preview-runtime"
 
 import {
   managedPreviewActive,
+  managedPreviewOff,
   managedPreviewReady,
   managedPreviewRuntimeState,
 } from "./managed-preview-runtime-state.ts"
@@ -86,6 +87,33 @@ test("does not keep a managed preview active while it is stopping", () => {
   value.desired.services = "stopped"
 
   assert.equal(managedPreviewActive(value), false)
+})
+
+test("a preview is off once nothing of it runs or is asked to, whatever its sandbox does", () => {
+  const off = (
+    engine: PreviewSessionView["state"]["engine"],
+    preview: PreviewSessionView["state"]["preview"],
+    services: "running" | "stopped" = "stopped"
+  ) => {
+    const value = session({ engine, preview })
+    value.desired.services = services
+    const answers = (["resuming", "suspending", "running"] as const).map(
+      (host) => {
+        value.state.host = host
+        return managedPreviewOff(value)
+      }
+    )
+    assert.equal(new Set(answers).size, 1)
+    return answers[0]
+  }
+  assert.equal(managedPreviewOff(undefined), false)
+  assert.equal(off("idle", "closed"), true)
+  assert.equal(off("stopped", "closed"), true)
+  assert.equal(off("stopped", "closed", "running"), false, "asked to run")
+  assert.equal(off("stopping", "closing"), false, "stopped just now")
+  assert.equal(off("stopping", "closed"), false, "its services still go")
+  assert.equal(off("running", "ready"), false)
+  assert.equal(off("stopped", "closing"), false)
 })
 
 test("reports a running managed preview as active", () => {

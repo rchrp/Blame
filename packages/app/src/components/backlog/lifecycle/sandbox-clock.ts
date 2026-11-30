@@ -6,19 +6,27 @@ import type { PreviewSessionView } from "@blame/preview-runtime"
 // the API is silent, it may have slept. What was shown never goes back: an
 // answer that comes out a little lower holds it until the real total catches
 // up, so nothing is ever counted twice.
+//
+// `observedAt` is the API's clock, which this computer's may be minutes away
+// from: one is never taken for the other. What sets them apart is learned
+// from the answers, the freshest one telling it best.
 
 // An answer is read every few seconds while the time shows.
 const followedMs = 15_000
-// The most that is added to a total read while nothing was followed yet: it
-// may come from before the sandbox slept.
+// The API counts anew when it is read, unless it did a moment before.
+const answerAgeMs = 5_000
+// The most that is added to a total that is the same once its time shows
+// again: the sandbox may have slept.
 const unfollowedMs = 90_000
 
 type SandboxUsage = NonNullable<PreviewSessionView["usage"]>
 
 export type SandboxClock = {
-  /** The total, at `at`. */
+  /** The total, at `at`, as this computer's clock says it. */
   seconds: number
   at: number
+  /** How far this computer's clock is ahead of the API's, at most. */
+  ahead: number
   running: boolean
   costUsd: number
   /** The most that was shown. */
@@ -40,11 +48,13 @@ export function nextSandboxClock(
   const observedAt = Date.parse(usage.observedAt)
   if (!Number.isFinite(observedAt)) return previous
   const answer = { activeSeconds: usage.activeSeconds, observedAt }
-  const unfollowed = Math.max(observedAt, now - unfollowedMs)
+  // How old the answer is, and how far apart the clocks are.
+  const lag = now - observedAt
   if (!previous)
     return {
+      ahead: lag,
       answer,
-      at: unfollowed,
+      at: now,
       costUsd: usage.estimatedCostUsd,
       leavesOutRun: false,
       readAt: now,
@@ -64,14 +74,23 @@ export function nextSandboxClock(
   if (same && running)
     return {
       ...previous,
-      at: followed ? previous.at : Math.max(previous.at, unfollowed),
+      at: followed ? previous.at : Math.max(previous.at, now - unfollowedMs),
       readAt: now,
     }
+  // Not followed since, or older than it can be: one of the clocks was set
+  // meanwhile, and what sets them apart is learned again.
+  const known = Math.min(previous.ahead, lag)
+  const ahead =
+    followed && observedAt + known >= previous.readAt - answerAgeMs
+      ? known
+      : lag
+  const at = observedAt + ahead
   const bothRunning = previous.running && running
   const leavesOutRun = apiLeavesOutRun(previous, answer, bothRunning)
   return {
+    ahead,
     answer,
-    at: followed ? observedAt : unfollowed,
+    at,
     costUsd: Math.max(previous.costUsd, usage.estimatedCostUsd),
     leavesOutRun,
     readAt: now,
@@ -80,7 +99,7 @@ export function nextSandboxClock(
       ? Math.max(
           answer.activeSeconds,
           previous.seconds +
-            (bothRunning ? Math.max(0, observedAt - previous.at) / 1000 : 0)
+            (bothRunning ? Math.max(0, at - previous.at) / 1000 : 0)
         )
       : answer.activeSeconds,
     shown: previous.shown,

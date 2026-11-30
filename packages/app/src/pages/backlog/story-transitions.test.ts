@@ -48,6 +48,44 @@ test("shows what the person asked for until it is done, once for two clicks", as
   assert.equal(storyMove("m1"), undefined)
 })
 
+test("one that brings its own sees what the first one did, and is tried if it failed", async () => {
+  const sent: string[] = []
+  let first: { resolve(value: string): void; reject(error: Error): void }
+  const send = (id: string, text: string, waits = false) =>
+    withStoryMove(
+      id,
+      "queue",
+      () => {
+        sent.push(text)
+        if (!waits) return Promise.resolve(text)
+        return new Promise<string>((resolve, reject) => { first = { resolve, reject } })
+      },
+      (done) => {
+        if (done !== text) throw new Error(`Sent without ${text}`)
+        return done
+      }
+    )
+  // Its changes are never dropped in silence.
+  const one = send("m5", "one", true)
+  const two = send("m5", "two")
+  const again = send("m5", "one")
+  const refused = assert.rejects(two, /Sent without two/)
+  first!.resolve("one")
+  assert.deepEqual(await Promise.all([one, again]), ["one", "one"])
+  await refused
+  assert.deepEqual(sent, ["one"])
+
+  // The first one failed: nothing was sent, and the second one can be.
+  const failing = send("m6", "one", true)
+  const next = send("m6", "two")
+  const failed = assert.rejects(failing, /offline/)
+  first!.reject(new Error("offline"))
+  await failed
+  assert.equal(await next, "two")
+  assert.deepEqual(sent, ["one", "one", "two"])
+  assert.equal(storyMove("m6"), undefined)
+})
+
 test("a newer move replaces the one shown, and a failed one goes", async () => {
   let release: () => void = () => undefined
   const first = withStoryMove("m3", "queue", () => new Promise<void>((resolve) => { release = resolve }))

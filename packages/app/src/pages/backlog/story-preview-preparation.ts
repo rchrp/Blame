@@ -16,12 +16,16 @@ import { useProjects } from "@/context/projects"
 import { readableError } from "@/lib/readable-error"
 import { readStoryPreviewAutoStart } from "@/lib/story-preview-auto-start"
 import { storyPreviewStartsAutomatically } from "@/lib/story-preview-auto-start-decision"
+import { chosenRunConfiguration, keptStoryTitles } from "./kept-story-titles"
+import { usesBlameRuntime } from "./preview-recovery-stories"
 import { syncPreviewEnvironment } from "./preview-environment-sync"
+import { preparedRunConfiguration } from "./queued-story-title"
 
 // A story's worktree gets its preview setup from the project's preview
-// environment once that is checked against the latest commits. Until then
-// its preview pane waits; its agent works meanwhile. A story is prepared
-// when it starts, and again after the app quit in the middle of it.
+// environment once that is checked against the latest commits, with the run
+// configuration its request needs, which may still be being chosen. Until
+// then its preview pane waits; its agent works meanwhile. A story is
+// prepared when it starts, and again after the app quit in the middle of it.
 
 type Preparation = {
   auth: ReturnType<typeof useCloudAuth>
@@ -73,7 +77,7 @@ export function useStoryPreviewPreparation(
   const project = useProjects().activeProject
   // The model of the setup agents, as for a merge.
   const selection = useModelSelection({ role: "alternative" })
-  // Local Container worktrees live in the Blame Runtime.
+  // Local Container worktrees of this computer live in the Blame Runtime.
   const { phase: runtimePhase, start: startRuntime } = useBlameRuntime()
   const runtimeStopped = runtimePhase === "stopped"
   const runtimeReady =
@@ -103,7 +107,7 @@ export function useStoryPreviewPreparation(
       const key = worktreeKey(story)
       const start = startingStories.get(story.id)
       if (preparing.has(key) || (!start && !interrupted.has(key))) continue
-      if (story.workspaceMode === "local-container" && !runtimeReady) {
+      if (usesBlameRuntime(story) && !runtimeReady) {
         // It starts for this preparation, which runs once it is ready.
         if (runtimeStopped) void startRuntime()
         continue
@@ -124,8 +128,10 @@ async function prepareStoryPreview(
   writeInterrupted(key, true)
   setStoryPreviewWaiting(story.id, true)
   try {
+    const choosing = chosenRunConfiguration(keptStoryTitles, story.id)
     const environment =
       (await checkedEnvironment(current(), story)) ?? start?.environment
+    const chosen = await choosing
     // Still active on this worktree: not stopped, discarded or merged.
     const fresh = current().backlog.stories.find(({ id }) => id === story.id)
     const workspace = current().platform.workspace
@@ -134,13 +140,18 @@ async function prepareStoryPreview(
       return
     if (!workspace || (await fileExists(workspace, story, previewRepairPath)))
       return
+    const runConfigurationId = preparedRunConfiguration(
+      fresh,
+      chosen,
+      environment.runConfigurations ?? []
+    )
     await workspace.prepareProjectPreview({
       // Not worth waking a sandbox for: its own server writes its setup.
       ...(inSandbox(story) ? { background: true } : {}),
       worktree: story.worktree,
       previewManifest: environment.previewManifest,
       runConfigurations: environment.runConfigurations,
-      runConfigurationId: fresh.runConfigurationId,
+      runConfigurationId,
       hostDependenciesChecked: true,
       runtimeProfile:
         story.workspaceMode === "cloud-mirror"
@@ -150,7 +161,10 @@ async function prepareStoryPreview(
     })
     setStoryPreviewWaiting(story.id, false)
     // A start that fails explains itself in the preview pane.
-    void startRequestedPreview(current(), fresh).catch(() => undefined)
+    void startRequestedPreview(current(), {
+      ...fresh,
+      runConfigurationId,
+    }).catch(() => undefined)
   } catch (error) {
     const reason = readableError(error)
     if (storySetupFailure(reason).status !== "asleep")
