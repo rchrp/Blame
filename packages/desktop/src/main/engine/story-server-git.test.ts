@@ -164,11 +164,18 @@ async function pushFixture(t: { after(fn: () => Promise<void>): void }) {
   const sshLog = join(directory, "ssh.log");
   const ssh = join(directory, "ssh");
   const sshDelay = join(directory, "delay");
+  const sshRefusal = join(directory, "refusal");
   await writeFile(sshLog, "");
   await writeFile(sshDelay, "0");
+  await writeFile(sshRefusal, "");
   await writeFile(
     ssh,
-    `#!/bin/bash\necho run >>'${sshLog}'\nsleep "$(cat '${sshDelay}')"\nexec sh -c "\${@: -1}"\n`,
+    `#!/bin/bash
+echo run >>'${sshLog}'
+sleep "$(cat '${sshDelay}')"
+if [ -s '${sshRefusal}' ]; then cat '${sshRefusal}' >&2; exit 255; fi
+exec sh -c "\${@: -1}"
+`,
   );
   await chmod(ssh, 0o755);
   const project = join(directory, "project");
@@ -211,7 +218,7 @@ async function pushFixture(t: { after(fn: () => Promise<void>): void }) {
     call: async () => undefined,
   };
   const here: GitHere = {
-    projectPath: () => project,
+    projectPath: (projectId) => (projectId === "p1" ? project : undefined),
     api: () => undefined,
     log: () => undefined,
     localCall: async () => undefined,
@@ -259,9 +266,13 @@ async function pushFixture(t: { after(fn: () => Promise<void>): void }) {
     requests,
     commit,
     push,
+    pushOther: () =>
+      pushProject(server, here, { projectId: "p2", targetBranches: [] }),
     start,
     during,
     copyHasIt,
+    /** SSH says this and fails; nothing: it works again. */
+    refuseSsh: (reason: string) => writeFile(sshRefusal, reason),
     slowSsh: (seconds: number) => writeFile(sshDelay, String(seconds)),
   };
 }
@@ -347,6 +358,47 @@ test("a start ends after its push, even when the variables fail", async (t) => {
   hooks.variables = undefined;
   await commit("three");
   assert.deepEqual(await start(), pushed);
+});
+
+test("a push that fails says why, leaves the copy as it was, and works at the next try", async (t) => {
+  const { push, start, commit, copy, refuseSsh } = await pushFixture(t);
+  await start();
+  const before = git(copy, "rev-parse", "HEAD");
+  await commit("two");
+  const refusal = "ssh: connect to host vps port 22: Connection refused";
+  await refuseSsh(`${refusal}\n`);
+  await assert.rejects(push(), (error: Error) => {
+    assert.ok(
+      error.message.startsWith(
+        `The project could not be sent to vps: ${refusal}\n`,
+      ),
+      error.message,
+    );
+    // It says what Git said, not the command Blame ran.
+    assert.doesNotMatch(error.message, /Command failed/);
+    return true;
+  });
+  assert.equal(git(copy, "rev-parse", "HEAD"), before);
+  await refuseSsh("");
+  assert.deepEqual(await start(), pushed);
+});
+
+// A server asks another app, or uses its copy as it is.
+test("a project that is not on this computer is left to another app", async (t) => {
+  const { project, push, pushOther, during } = await pushFixture(t);
+  const notHere = {
+    code: "unknown_method",
+    message: "The project is not open on this computer.",
+  };
+  assert.deepEqual(
+    await during(async () => {
+      await assert.rejects(pushOther(), notHere);
+      // Still in a window's list, its folder gone.
+      await rm(project, { recursive: true });
+      await assert.rejects(push(), notHere);
+    }),
+    nothing,
+  );
 });
 
 // Git refuses a push to the branch a copy is on while its files are in the

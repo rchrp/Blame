@@ -123,6 +123,8 @@ export class StoryServers {
   // Until a window said which stories are on servers, a call about a
   // session waits: on the wrong host, reading a session ends its turn.
   private placed = false;
+  // The last window's projects, once it closed.
+  private closedSyncs: StorySync[] = [];
   private readonly waitingForPlacements: Array<() => void> = [];
 
   constructor(deps: StoryServersDeps) {
@@ -463,6 +465,8 @@ export class StoryServers {
 
   /** A window closed: each server lets its projects and follows go. */
   windowClosed(viewerId: number) {
+    const syncs = this.deps.windowSyncs();
+    if (syncs.length) this.closedSyncs = syncs;
     for (const server of this.servers.values()) {
       // Nothing to tell a sleeping sandbox, which a call would wake.
       if (server.entry.cloud && !server.client.connected) {
@@ -787,7 +791,15 @@ export class StoryServers {
       // A cloud sandbox has its project from S3, once (cloud-story-sandbox.ts).
       if (server.entry.cloud) return null;
       const { projectId } = input as { projectId: string };
-      return pushProject(this.git(server), this.here(), {
+      // With no window left the app runs on, and each server's queue with
+      // the last one's projects (StoryWindows): they are still sent.
+      const syncs = this.deps.windowSyncs();
+      const here = {
+        ...this.here(),
+        projectPath: (id: string) =>
+          this.projectPath(id, syncs.length ? syncs : this.closedSyncs),
+      };
+      return pushProject(this.git(server), here, {
         projectId,
         targetBranches: [...this.stories.values()].flatMap((story) =>
           story.projectId === projectId && story.targetBranch
@@ -861,8 +873,8 @@ export class StoryServers {
     };
   }
 
-  private projectPath(projectId: string) {
-    for (const sync of this.deps.windowSyncs())
+  private projectPath(projectId: string, syncs = this.deps.windowSyncs()) {
+    for (const sync of syncs)
       for (const project of sync.projects)
         if (project.id === projectId) return project.path;
     return undefined;

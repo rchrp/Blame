@@ -9,6 +9,7 @@
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,6 +24,7 @@ import {
   type SshTarget,
 } from "../../server/server-dial.ts";
 import type { MirrorContent } from "../../server/project-mirrors.ts";
+import { ServerCallError } from "../../server/server-protocol.ts";
 import { readGitIdentity } from "../git-identity.ts";
 import { hostGitCommand } from "../host-git.ts";
 import { previewVariablesStore } from "../preview-environment/variables-store.ts";
@@ -56,7 +58,7 @@ export type ApproveInput = EngineHostInput<"storyApprove">;
 export type PullRequestInput = EngineHostInput<"openPullRequest">;
 
 // The last sync of each copy. One at a time: Git locks the copy while it
-// changes, and a start that finds it locked would go on without the push.
+// changes, and a push that finds it locked fails.
 const syncs = new Map<string, Promise<unknown>>();
 
 type PushInput = { projectId: string; targetBranches: Iterable<string> };
@@ -65,7 +67,8 @@ type PushInput = { projectId: string; targetBranches: Iterable<string> };
  * Before a story starts on a server: the project folder's branch, and the
  * branches stories placed there start from, pushed to its copy there with
  * the identity this computer commits with, unless the copy has them, then
- * its preview variables, which the server seals with its own key.
+ * its preview variables, which the server seals with its own key. It fails
+ * with why, for the person: the story waits for a sync that works.
  */
 export function pushProject(
   server: GitServer,
@@ -75,7 +78,22 @@ export function pushProject(
   const copy = `${server.host}\0${input.projectId}`;
   const sync = (syncs.get(copy) ?? Promise.resolve())
     .catch(() => undefined)
-    .then(() => syncProject(server, here, input));
+    .then(() => {
+      const path = here.projectPath(input.projectId);
+      // Nothing to send from here: left to another app that has it, as
+      // what this one does not serve, else the server's copy as it is.
+      if (!path || !existsSync(path))
+        throw new ServerCallError({
+          message: "The project is not open on this computer.",
+          code: "unknown_method",
+        });
+      return syncProject(server, here, input, path).catch((error: unknown) => {
+        throw new Error(
+          `The project could not be sent to ${server.host}: ${failureText(error)}`,
+          { cause: error },
+        );
+      });
+    });
   syncs.set(copy, sync);
   const done = () => {
     if (syncs.get(copy) === sync) syncs.delete(copy);
@@ -84,9 +102,21 @@ export function pushProject(
   return sync;
 }
 
-async function syncProject(server: GitServer, here: GitHere, input: PushInput) {
-  const path = here.projectPath(input.projectId);
-  if (!path) throw new Error("The project is not open on this computer.");
+/** What Git said (its message alone repeats the command), else the error. */
+function failureText(error: unknown) {
+  const said = (error as { stderr?: unknown } | null)?.stderr;
+  return (
+    (typeof said === "string" && said.trim()) ||
+    (error instanceof Error ? error.message : String(error))
+  );
+}
+
+async function syncProject(
+  server: GitServer,
+  here: GitHere,
+  input: PushInput,
+  path: string,
+) {
   const targetBranches = [...input.targetBranches];
   const [before, identity] = await Promise.all([
     currentBranch(path),
