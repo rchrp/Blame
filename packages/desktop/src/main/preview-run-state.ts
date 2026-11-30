@@ -67,6 +67,30 @@ export function preparedPreviewRuntimeSelection(
   };
 }
 
+/**
+ * What a repair that starts nothing leaves the preview as: prepared again,
+ * on the run configuration it has. One that was not prepared yet gets its
+ * story's. While that is still to be chosen, none is selected: the default
+ * would pass for a choice, which the next repair would start and keep.
+ */
+export function repairedPreviewRuntimeSelection(
+  configurations: ProjectRunConfiguration[],
+  requestedId: string | null | undefined,
+  before: PreviewRuntimeSelectionState,
+): PreviewRuntimeSelectionState {
+  const repaired = preparedPreviewRuntimeSelection(
+    configurations,
+    before.selectedConfigurationId ?? requestedId,
+    before,
+  );
+  const chosen =
+    Boolean(before.selectedConfigurationId) ||
+    configurations.length === 1 ||
+    configurations.some(({ id }) => id === requestedId);
+  if (!chosen) delete repaired.selectedConfigurationId;
+  return repaired;
+}
+
 function idlePreview(since: string): PreviewLifecycleState {
   return { phase: "idle", since, status: "idle" };
 }

@@ -374,6 +374,8 @@ export type ApplyPreviewInitializationInput = {
   previewManifest: PreviewManifest;
   reason: string;
   repairSessionId: string;
+  // The story's own, for a preview that was not prepared yet.
+  runConfigurationId?: string;
   runConfigurations: ProjectRunConfiguration[];
   storyId: string;
   worktree: string;

@@ -13,6 +13,7 @@ import {
 import {
   initialPreviewRuntimeSelection,
   preparedPreviewRuntimeSelection,
+  repairedPreviewRuntimeSelection,
   type PreviewRuntimeSelectionState,
 } from "../../preview-run-state.ts";
 import {
@@ -79,6 +80,8 @@ export function localPreviewPaths(worktree: string) {
 export type LocalPreviewInitializationOptions = {
   /** The run configuration is selected, and nothing asks for it to run. */
   selectOnly?: boolean;
+  /** A repair, which may come before the story's configuration is known. */
+  repair?: boolean;
 };
 
 export async function writeLocalPreviewInitialization(
@@ -87,7 +90,10 @@ export async function writeLocalPreviewInitialization(
   runConfigurations: ProjectRunConfiguration[],
   runConfigurationId?: string | null,
   databaseMode?: ProjectInitializationDatabaseMode | null,
-  { selectOnly = false }: LocalPreviewInitializationOptions = {},
+  {
+    selectOnly = false,
+    repair = false,
+  }: LocalPreviewInitializationOptions = {},
 ) {
   const paths = localPreviewPaths(worktree);
   const initialization = dirnameWorkspacePath(paths.manifest);
@@ -103,11 +109,14 @@ export async function writeLocalPreviewInitialization(
     paths.runConfigurations,
     `${JSON.stringify(runConfigurations, null, 2)}\n`,
   );
+  const select = repair
+    ? repairedPreviewRuntimeSelection
+    : preparedPreviewRuntimeSelection;
   await writeLocalRuntimeState(
     worktree,
     // Read last: the preview may be started or stopped meanwhile.
     selectOnly
-      ? preparedPreviewRuntimeSelection(
+      ? select(
           runConfigurations,
           runConfigurationId,
           await readLocalRuntimeState(worktree),
