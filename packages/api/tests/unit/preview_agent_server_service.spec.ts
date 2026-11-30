@@ -56,10 +56,14 @@ function harness(
         return {
           storyId: input.storyId,
           branch: input.branch,
-          targetBranch: input.targetBranch,
+          targetBranch: input.targetBranch ?? 'trunk',
           head: 'abc',
           imported: true,
         }
+      },
+      keepAgentSandbox: async (runtime) => {
+        calls.push(['keep', (runtime as unknown as { sandboxName: string }).sandboxName])
+        return true
       },
       agentServerStatus: async () => ({ running: options.running ?? false }),
       startAgentServer: async (runtime, input) => {
@@ -97,7 +101,9 @@ function harness(
         }) as never,
       getRuntimeHandle: async () => handle,
       latestForUserStory: async (_owner, story) =>
-        story === storyId ? ({ id: sessionId } as never) : undefined,
+        story === storyId
+          ? ({ id: sessionId, state: { host: options.host ?? 'running' } } as never)
+          : undefined,
       setRuntimeHandle: async () => undefined,
       save: async (record) => {
         calls.push(['save', { sync: record.state.sync, source: record.sourceRevision }])
@@ -111,6 +117,12 @@ function harness(
     },
     owner: async (id) => ({ id }) as never,
     story: async (_owner, id) => (id === storyId ? { projectId: 'project-1' } : undefined),
+    recordTargetBranch: async (id, targetBranch) => {
+      calls.push(['target', { id, targetBranch }])
+    },
+    github: {
+      issueAgentToken: async () => ({ repository: 'me/shop', token: 'ghs_token' }) as never,
+    },
     apiUrl: () => 'https://api.blame.so/api/v1',
   })
   return { calls, handle, service }
@@ -204,6 +216,11 @@ test.group('Cloud Sandbox agent server', () => {
       branch: 'blame/story-US-001-greeting',
     })
     assert.isTrue(imported.imported)
+    // Told before its agent starts: where the story merges back.
+    assert.deepEqual(
+      calls.find(([kind]) => kind === 'target'),
+      ['target', { id: storyId, targetBranch: 'main' }]
+    )
     assert.deepEqual(
       calls.find(([kind]) => kind === 'save'),
       ['save', { sync: 'agent', source: 'agent:abc' }]
@@ -216,6 +233,21 @@ test.group('Cloud Sandbox agent server', () => {
           size: 1,
         }),
       /unavailable/
+    )
+  })
+
+  test('with no branch chosen, a project from GitHub comes on its default branch, which the story merges into', async ({
+    assert,
+  }) => {
+    const { calls, service } = harness()
+    await service.importProjectFromGithub('user-1', sessionId, {
+      projectId: 'project-1',
+      branch: 'blame/story-US-001',
+    })
+    assert.notProperty(calls.find(([kind]) => kind === 'import')?.[1] as object, 'targetBranch')
+    assert.deepEqual(
+      calls.find(([kind]) => kind === 'target'),
+      ['target', { id: storyId, targetBranch: 'trunk' }]
     )
   })
 
@@ -296,7 +328,14 @@ test.group('Cloud Sandbox agent server', () => {
   test('its server keeps the sandbox awake by story, and stops', async ({ assert }) => {
     const { calls, service } = harness()
     assert.deepEqual(await service.keepAwake('user-1', storyId), { sessionId })
-    assert.deepEqual(calls.at(-1), ['lease', sessionId])
+    // Its lease, and the provider's own time limit.
+    assert.deepEqual(calls.slice(-2), [
+      ['lease', sessionId],
+      ['keep', 'blame-x'],
+    ])
+    const asleep = harness({ host: 'suspended' })
+    await asleep.service.keepAwake('user-1', storyId)
+    assert.isUndefined(asleep.calls.find(([kind]) => kind === 'keep'))
     await assert.rejects(() => service.keepAwake('user-1', 'another-story'), /no cloud sandbox/)
     assert.deepEqual(await service.stop('user-1', sessionId), { stopped: true })
     assert.deepEqual(calls.at(-1), ['stop', 9])

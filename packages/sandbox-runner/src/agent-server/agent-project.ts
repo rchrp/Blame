@@ -29,7 +29,8 @@ export type AgentProjectImport = {
   size?: number;
   github?: { repository: string; token: string };
   storyId: string;
-  targetBranch: string;
+  /** None from GitHub: the repository's default branch. */
+  targetBranch?: string;
   branch: string;
 };
 
@@ -110,14 +111,16 @@ export async function importAgentProject(
         "clone",
         "--quiet",
         "--no-hardlinks",
-        "--branch",
-        request.targetBranch,
+        ...(request.targetBranch ? ["--branch", request.targetBranch] : []),
         "--single-branch",
         source.url,
         next,
       ],
       source.secret,
     );
+    const targetBranch =
+      request.targetBranch ??
+      (await git(["-C", next, "symbolic-ref", "--short", "HEAD"])).trim();
     await git(["-C", next, "checkout", "--quiet", "-B", request.branch]);
     // Neither the bundle nor the token stays: the agent pushes to the
     // project's remote with a token of its own.
@@ -136,7 +139,7 @@ export async function importAgentProject(
     const state: AgentProjectState = {
       storyId: request.storyId,
       branch: request.branch,
-      targetBranch: request.targetBranch,
+      targetBranch,
       head,
     };
     await writeFile(paths.marker, `${JSON.stringify(state)}\n`, {
@@ -263,8 +266,9 @@ function githubSource(github: { repository: string; token: string }) {
 function validate(request: AgentProjectImport) {
   if (!/^[A-Za-z0-9_-]{1,64}$/.test(String(request.storyId)))
     throw runnerError("INVALID_AGENT_PROJECT", "The story is invalid.");
-  for (const branch of [request.targetBranch, request.branch])
-    validateBranch(branch);
+  validateBranch(request.branch);
+  if (request.targetBranch !== undefined || !request.github)
+    validateBranch(request.targetBranch);
   if (request.github) {
     if (
       // GitHub's own rules: an owner starts with a letter or digit, and a

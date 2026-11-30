@@ -35,6 +35,7 @@ type Driver = Pick<
   | 'agentServerStatus'
   | 'exportAgentProject'
   | 'importAgentProject'
+  | 'keepAgentSandbox'
   | 'uploadAgentProjectExport'
   | 'startAgentServer'
   | 'stopAgentServer'
@@ -56,6 +57,7 @@ export type PreviewAgentServerDependencies = {
   owner?: (ownerUserId: string) => Promise<User>
   apiUrl?: () => string
   story?: (ownerUserId: string, storyId: string) => Promise<{ projectId: string } | undefined>
+  recordTargetBranch?: (storyId: string, targetBranch: string) => Promise<void>
   github?: Pick<ProjectGithubService, 'issueAgentToken'>
 }
 
@@ -90,6 +92,7 @@ export default class PreviewAgentServerService {
     ownerUserId: string,
     storyId: string
   ) => Promise<{ projectId: string } | undefined>
+  private readonly recordTargetBranch: (storyId: string, targetBranch: string) => Promise<void>
 
   constructor(dependencies: PreviewAgentServerDependencies = {}) {
     this.artifacts = dependencies.artifacts ?? new WorkspaceArtifactService()
@@ -102,6 +105,7 @@ export default class PreviewAgentServerService {
     this.owner = dependencies.owner ?? ((id) => User.findOrFail(id))
     this.apiUrl = dependencies.apiUrl ?? publicApiUrl
     this.story = dependencies.story ?? ownedStory
+    this.recordTargetBranch = dependencies.recordTargetBranch ?? recordStoryTargetBranch
     this.github = dependencies.github ?? new ProjectGithubService()
   }
 
@@ -190,7 +194,7 @@ export default class PreviewAgentServerService {
   async importProjectFromGithub(
     ownerUserId: string,
     sessionId: string,
-    input: { projectId: string; targetBranch: string; branch: string }
+    input: { projectId: string; targetBranch?: string; branch: string }
   ) {
     return this.lock.withLock(sessionId, async ({ fencingToken }) => {
       const { handle, storyId } = await this.runningHandle(ownerUserId, sessionId)
@@ -200,7 +204,7 @@ export default class PreviewAgentServerService {
       const imported = await this.driver.importAgentProject(handle, {
         github: { repository: issued.repository, token: issued.token },
         storyId,
-        targetBranch: input.targetBranch,
+        ...(input.targetBranch ? { targetBranch: input.targetBranch } : {}),
         branch: input.branch,
       })
       return this.imported(ownerUserId, sessionId, imported)
@@ -209,11 +213,12 @@ export default class PreviewAgentServerService {
 
   // The workspace is the agent's from now: never sent back, never replaced
   // by a preview's source.
-  private async imported<Imported extends { head: string }>(
-    ownerUserId: string,
-    sessionId: string,
-    imported: Imported
-  ) {
+  private async imported<
+    Imported extends { head: string; storyId: string; targetBranch: string },
+  >(ownerUserId: string, sessionId: string, imported: Imported) {
+    // Before its agent starts, which reads where its story merges back: in
+    // the sandbox, the branch checked out is the story's own.
+    await this.recordTargetBranch(imported.storyId, imported.targetBranch)
     const session = await this.repository.get(sessionId)
     if (session && (session.state.sync !== 'agent' || !session.sourceRevision)) {
       session.state.sync = 'agent'
@@ -292,6 +297,9 @@ export default class PreviewAgentServerService {
     const session = await this.repository.latestForUserStory(ownerUserId, storyId, 'vercel-compose')
     if (!session) throw denied('This story has no cloud sandbox.')
     await this.lease.renew(session.id, ownerUserId)
+    // The provider ends a sandbox at its own time limit, whatever its lease.
+    const handle = await this.repository.getRuntimeHandle(session.id)
+    if (handle && session.state.host === 'running') await this.driver.keepAgentSandbox(handle)
     return { sessionId: session.id }
   }
 
@@ -358,8 +366,17 @@ export function agentServerRouteId(sessionId: string) {
   return opaqueRouteId(sessionId, agentServerSandbox.serviceId, agentServerSandbox.endpointId)
 }
 
+// The sandbox reaches this API over the internet, with its token.
 function publicApiUrl() {
-  return `${env.get('APP_URL').replace(/\/$/, '')}/api/v1`
+  const url = env.get('APP_URL').replace(/\/$/, '')
+  if (!url.startsWith('https://')) {
+    throw new PreviewRuntimeError({
+      code: 'UNSUPPORTED_CAPABILITY',
+      message: 'APP_URL must be the public HTTPS address of this API for Cloud Sandbox.',
+      retryable: false,
+    })
+  }
+  return `${url}/api/v1`
 }
 
 async function ownedStory(ownerUserId: string, storyId: string) {
@@ -368,6 +385,11 @@ async function ownedStory(ownerUserId: string, storyId: string) {
     .whereIn('projectId', Project.query().select('id').where('userId', ownerUserId))
     .first()
   return story ? { projectId: story.projectId } : undefined
+}
+
+// Where a story with no branch chosen started from, so it merges back there.
+async function recordStoryTargetBranch(storyId: string, targetBranch: string) {
+  await UserStory.query().where('id', storyId).whereNull('targetBranch').update({ targetBranch })
 }
 
 function githubDenied(message: string) {

@@ -141,7 +141,7 @@ export type RunnerRequest = (
       size?: number;
       github?: { repository: string; token: string };
       storyId: string;
-      targetBranch: string;
+      targetBranch?: string;
       branch: string;
     }
   | { operation: "agent-project-status" }

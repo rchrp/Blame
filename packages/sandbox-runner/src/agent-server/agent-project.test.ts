@@ -130,6 +130,11 @@ test("a bundle that does not match, or a bad branch, leaves the workspace as it 
   try {
     await mkdir(paths.workspace);
     await writeFile(join(paths.workspace, "kept"), "x");
+    // A bundle says its branch; only GitHub has a default one to take.
+    await assert.rejects(
+      importAgentProject({ ...request, targetBranch: undefined }, dependencies),
+      { runnerCode: "INVALID_AGENT_PROJECT" },
+    );
     await assert.rejects(
       importAgentProject({ ...request, sha256: "0".repeat(64) }, dependencies),
       { runnerCode: "AGENT_PROJECT_HASH_MISMATCH" },
