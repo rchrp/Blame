@@ -123,11 +123,19 @@ export async function storyPlace(
   };
   const gitWorks = () => registeredWorktrees(repositoryRoot, mode);
 
+  const others = new Set(locked.map(({ path }) => path));
   const recorded = recordedPlace(input, base, placeOf);
   const taken = recorded && at(recorded.worktree);
   if (recorded && taken) {
     const first = await ours(recorded);
     if (first) return first;
+    if (!ofAnotherStory(taken, lock)) {
+      // It is left only once a second look agrees, with Git at work between.
+      await gitWorks();
+      const again = await ours(recorded);
+      if (again) return again;
+      others.add(taken.path);
+    }
   } else if (recorded) {
     // All that may be left of it is its branch, to make its worktree on.
     const user = worktrees.find(({ branch }) => branch === recorded.branch);
@@ -135,12 +143,13 @@ export async function storyPlace(
     // worktree may have it all the same: the one of another run mode.
     if (user && user.lock !== lock)
       throw new Error(
-        `This story's branch, ${recorded.branch}, is checked out in ${user.path}. To start the story, check out another branch there or, if that folder is gone, run "git worktree prune" in the project.`,
+        `This story's branch, ${recorded.branch}, is checked out in ${user.path}. To start the story, check out another branch there. If that folder is gone, run "git worktree unlock" with its path, then "git worktree prune", in the project.`,
       );
-    if (
+    const free = await isFree(recorded.worktree, mode);
+    if (!free) others.add(`${recorded.worktree} (branch ${recorded.branch})`);
+    else if (
       !user &&
-      (await branchExists(repositoryRoot, recorded.branch, mode)) &&
-      (await isFree(recorded.worktree, mode))
+      (await branchExists(repositoryRoot, recorded.branch, mode))
     )
       return recorded;
   }
@@ -164,27 +173,30 @@ export async function storyPlace(
     recordedBranch: taken ? null : input.branch,
     storyId,
   });
-  const others = new Set(locked.map(({ path }) => path));
-  if (taken && !ofAnotherStory(taken, lock)) others.add(taken.path);
+  const inTheWay: string[] = [];
   for (const branch of new Set([named, own, ...copies.map((n) => own + n)])) {
     const place = placeOf(branch);
     if (at(place.worktree)) {
       const found = await clearAnswer(() => ours(place), gitWorks);
       if (found && notTaken.get(found.worktree) !== "unreadable") return found;
-    } else if (!(await isFree(place.worktree, mode))) {
-      if (branch === recorded?.branch) others.add(place.worktree);
-    } else if (!worktrees.some((other) => other.branch === branch))
+    } else if (
+      (await isFree(place.worktree, mode)) &&
+      !worktrees.some((other) => other.branch === branch)
+    )
       return { ...place, others: [...others] };
+    inTheWay.push(place.worktree);
   }
   throw new Error(
-    `This story cannot start: none of its worktrees can be used (${[...others].join(", ")}).`,
+    `This story cannot start: no worktree can be made or used in ${inTheWay.join(", ")}. They stay as they are: rename the story to start it in another one.`,
   );
 }
 
 // Without `ps`, Linux says it all the same. A system with neither says
-// nothing: a worktree Git still fills has no index, and is never used.
-const commandsScript = `if test -d /proc/self; then
-  cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' ' '
+// nothing: a worktree Git still fills has no index, and is never used. The
+// runtime VM's agent only gives text: any process may have bytes that are
+// not, in what it was run with.
+export const commandsScript = `if test -d /proc/self; then
+  cat /proc/[0-9]*/cmdline 2>/dev/null | LC_ALL=C tr '\\000\\200-\\377' ' '
 elif command -v ps > /dev/null; then ps -A -ww -o args=
 fi`;
 
@@ -200,7 +212,9 @@ export async function assertNotBeingMade(lock: string, mode: WorkspaceMode) {
     mode,
   });
   if (commands.includes(lock))
-    throw new Error("Git is still making this story's worktree.");
+    throw new Error(
+      "Git is still making this story's worktree. If it never ends, stop it, or the Git hook it runs, to start the story.",
+    );
 }
 
 /**
@@ -290,14 +304,31 @@ async function sameFolder(left: string, right: string, mode: WorkspaceMode) {
   return printed === "same";
 }
 
-// `test -e` also says no where it may not look: then nothing is told. What
-// Git needs, whatever else is there: the branch or commit it is on, and
-// where its objects are. A power cut may leave a file empty, or of zeroes.
-const lookingScript = `gone() {
-  test ! -e "$1" || return 1
-  up=$1
-  while test ! -e "$up"; do up=$(dirname "$up"); done
-  test ! -d "$up" || test -x "$up" || exit 1
+// `test` also says no when it cannot look: a file is gone only when its
+// folder, listed, has none of that name, and empty only once read. What Git
+// needs, whatever else is there: the branch or commit it is on, and where
+// its objects are. A power cut may leave a file empty, or of anything.
+const lookingScript = `export LC_ALL=C
+gone() {
+  if test -e "$1" || test -L "$1"; then return 1; fi
+  # Nothing is in a file.
+  if test -f "\${1%/*}"; then return 0; fi
+  if test ! -d "\${1%/*}/"; then
+    gone "\${1%/*}"
+    return
+  fi
+  # One that may only be gone through cannot be listed.
+  if test ! -r "\${1%/*}/" && test -x "\${1%/*}/"; then return 0; fi
+  names=$(ls -a "\${1%/*}/") || exit
+  case "
+$names
+" in *"
+\${1##*/}
+"*) exit 1 ;; esac
+}
+empty() {
+  size=$(wc -c < "$1") || exit
+  test "$size" -eq 0
 }
 useless() {
   if gone "$1/HEAD"; then return 0; fi
@@ -310,7 +341,11 @@ useless() {
 }
 `;
 
-export const linkScript = `${lookingScript}if gone "$1" && test ! -L "$1"; then echo no-folder
+// A disk that is not there may come back, with the work that is on it.
+export const linkScript = `${lookingScript}if test -L "$1" && test ! -e "$1"; then
+  echo "It is a link to a place that is not there." >&2
+  exit 1
+elif gone "$1"; then echo no-folder
 elif gone "$1/.git"; then echo no-link
 else
   link=$1/.git
@@ -346,7 +381,7 @@ async function isFree(path: string, mode: WorkspaceMode) {
 
 /** Whether what Git keeps of a worktree has all it needs, and an index. */
 async function isWhole(data: string, mode: WorkspaceMode) {
-  const text = `${lookingScript}if gone "$1/index" || test ! -s "$1/index" || useless "$1"; then :
+  const text = `${lookingScript}if gone "$1/index" || empty "$1/index" || useless "$1"; then :
 else echo whole
 fi`;
   const failure = `What Git keeps in ${data} could not be read.`;
