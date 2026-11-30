@@ -279,9 +279,8 @@ export function BacklogPage({
   const queue = useStoryQueue(backlog)
   usePreviewRecovery(backlog)
   const titles = useQueuedStoryTitles({
+    backlog,
     selection: alternativeSelection,
-    stories: backlog.stories,
-    update: backlog.update,
   })
   // Its agent reads its description only: one with none asks its title, or
   // its files.

@@ -14,6 +14,29 @@ import {
 } from "./stories-fakes.test.js";
 
 type Fake = ReturnType<typeof fakeHost>;
+type FirstTurn = { projectInitialization?: { runConfigurationId?: string } };
+
+/** The project has a preview environment, until the API's `restore`. */
+function withInitialization(runConfigurations: unknown[]) {
+  const answer = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init?: RequestInit) =>
+    /\/initialization$/.test(String(url))
+      ? new Response(
+          JSON.stringify({
+            data: {
+              initialization: {
+                status: "done",
+                previewManifest: { services: [] },
+                runConfigurations,
+                createdAt: "2026-11-30T00:00:00.000Z",
+                updatedAt: null,
+              },
+              practices: [],
+            },
+          }),
+        )
+      : answer(url, init)) as typeof fetch;
+}
 
 /** What the windows were told a story's start did, each change once. */
 function told(fake: Fake, storyId: string) {
@@ -57,24 +80,7 @@ for (const [mode, runner, runMode, steps] of [
         ...(runner?.startsWith("server:") ? { runnerId: runner } : {}),
       }),
     ]);
-    const answer = globalThis.fetch;
-    globalThis.fetch = (async (url: string, init?: RequestInit) =>
-      /\/initialization$/.test(String(url))
-        ? new Response(
-            JSON.stringify({
-              data: {
-                initialization: {
-                  status: "done",
-                  previewManifest: { services: [] },
-                  runConfigurations: [],
-                  createdAt: "2026-11-30T00:00:00.000Z",
-                  updatedAt: null,
-                },
-                practices: [],
-              },
-            }),
-          )
-        : answer(url, init)) as typeof fetch;
+    withInitialization([]);
     const fake = fakeHost();
     const { service: stories, close } = await service(
       Object.assign(fake.host, runner ? { runner } : {}),
@@ -92,7 +98,53 @@ for (const [mode, runner, runMode, steps] of [
       assert.deepEqual(stories.queueState().steps, {});
     } finally {
       await close();
-      globalThis.fetch = answer;
+      api.restore();
+    }
+  });
+
+// Chosen next to the start, a story's run configuration may come during it,
+// or after: its preview tools are listed once, for its first turn.
+for (const [when, saved, expected] of [
+  ["saved during the start is its first turn's", "web", "web"],
+  ["still to come leaves what the request names", null, "desktop"],
+] as const)
+  test(`a run configuration ${when}`, async () => {
+    const api = fakeApi([
+      row("story", "a", {
+        runConfigurationId: null,
+        summary: "The Desktop app crashes",
+      }),
+    ]);
+    withInitialization([
+      { id: "web", name: "Web app", default: true, cwd: ".", scopes: ["web"] },
+      { id: "desktop", name: "Desktop app", cwd: ".", scopes: ["desktop"] },
+    ]);
+    const fake = fakeHost();
+    // The last thing it asks before the story is in progress.
+    fake.host.desktop.gitIdentity = async () => {
+      if (saved) api.stories.get("story")!.runConfigurationId = saved;
+      return { available: true, configured: true };
+    };
+    const { service: stories, close } = await service(fake.host);
+    try {
+      await sync(stories, [{ id: "a", path: "/a" }]);
+      await settle(() => fake.calls.some(({ method }) => method === "send"));
+      const turns = fake.calls.flatMap(({ input, method }) =>
+        method === "createSession" || method === "send"
+          ? [input as { settings: FirstTurn | { settings: FirstTurn } }]
+          : [],
+      );
+      assert.deepEqual(
+        turns.map(({ settings }) => {
+          const turn = "settings" in settings ? settings.settings : settings;
+          return turn.projectInitialization?.runConfigurationId;
+        }),
+        [expected, expected],
+      );
+      // It only says what the first turn has: the story keeps its own.
+      assert.equal(api.stories.get("story")!.runConfigurationId, saved);
+    } finally {
+      await close();
       api.restore();
     }
   });

@@ -24,6 +24,7 @@ import type {
   StoryWaitReason,
 } from "../story-protocol.js";
 import type { StoryApi } from "./api.js";
+import { firstRunConfiguration } from "./first-configuration.js";
 import { initializationDecision, runtimeWait } from "./queue.js";
 import {
   storyPersonalization,
@@ -231,8 +232,15 @@ export async function startStory(
         storyLocation(worktree.workspaceMode),
       ),
     );
+    const started = { ...story, ...working };
     const settings = storySessionSettings({
-      story: { ...story, ...working },
+      story: {
+        ...started,
+        runConfigurationId: firstRunConfiguration(
+          started,
+          snapshot.initialization?.runConfigurations ?? [],
+        ),
+      },
       projectPath,
       snapshot,
       model: turn.model,
