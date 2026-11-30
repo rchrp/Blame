@@ -81,12 +81,17 @@ const { restoreScript } = await import("./workspaces/story-worktree-repair.ts");
 
 test.after(() => rm(scratch, { recursive: true, force: true }));
 
-// Each run has its own: another one's Git would name the same stories. Their
-// end is what names their branches.
-const run = randomUUID().slice(0, -12);
-const storyId = `${run}0a1b2c3d4e5f`;
-const otherStoryId = `${run}9f8e7d6c5b4a`;
-const thirdStoryId = `${run}00000000abcd`;
+// Each test has its own stories: what another one left running, as when it
+// failed, would name the same ones. Their end is what names their branches.
+let storyId = "";
+let otherStoryId = "";
+let thirdStoryId = "";
+test.beforeEach(() => {
+  const start = randomUUID().slice(0, -12);
+  storyId = `${start}0a1b2c3d4e5f`;
+  otherStoryId = `${start}9f8e7d6c5b4a`;
+  thirdStoryId = `${start}00000000abcd`;
+});
 
 function git(cwd: string, ...args: string[]) {
   return execFileSync("git", args, {
