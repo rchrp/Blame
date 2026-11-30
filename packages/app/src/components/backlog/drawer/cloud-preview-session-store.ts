@@ -1,6 +1,10 @@
 import type { PreviewSessionView } from "@blame/preview-runtime"
 
 import type { ProjectRunnerPendingOperation } from "@/components/backlog/board/project-runner-types"
+import {
+  nextSandboxClock,
+  type SandboxClock,
+} from "../lifecycle/sandbox-clock.ts"
 
 type SessionListener = (session: PreviewSessionView | undefined) => void
 type PendingOperationListener = (
@@ -15,6 +19,9 @@ const pendingOperationListeners = new Map<
   Set<PendingOperationListener>
 >()
 const controlOperations = new Map<string, Promise<void>>()
+// How long each session's sandbox has run: kept when its drawer closes.
+const clocks = new Map<string, SandboxClock>()
+const clockListeners = new Set<() => void>()
 
 export type CloudPreviewControlLease =
   | { acquired: false; completed: Promise<void> }
@@ -71,15 +78,53 @@ export function publishCloudPreviewSession(
   session: PreviewSessionView
 ) {
   const previous = sessions.get(storageId)
-  const current = mergeCloudPreviewUsage(previous, session)
-  // A poll that brings nothing new keeps the session its listeners have.
-  if (previous && JSON.stringify(previous) === JSON.stringify(current)) {
-    return previous
+  publishSandboxClock(session)
+  // A poll that brings nothing new, but for the time its sandbox has run,
+  // keeps the session its listeners have.
+  if (previous && sameSession(previous, session)) return previous
+  sessions.set(storageId, session)
+  if (previous?.id !== session.id) storage.setItem(storageId, session.id)
+  listeners.get(storageId)?.forEach((listener) => listener(session))
+  return session
+}
+
+export function sandboxClock(sessionId: string | undefined) {
+  return sessionId ? clocks.get(sessionId) : undefined
+}
+
+export function subscribeSandboxClocks(listener: () => void) {
+  clockListeners.add(listener)
+  return () => {
+    clockListeners.delete(listener)
   }
-  sessions.set(storageId, current)
-  if (previous?.id !== current.id) storage.setItem(storageId, current.id)
-  listeners.get(storageId)?.forEach((listener) => listener(current))
-  return current
+}
+
+/** What is on screen: the time shown never goes back from it. */
+export function noteSandboxClockShown(sessionId: string, seconds: number) {
+  const clock = clocks.get(sessionId)
+  // Not told: what shows it is what says it.
+  if (clock && seconds > clock.shown) clock.shown = seconds
+}
+
+function publishSandboxClock(session: PreviewSessionView) {
+  if (!session.usage) return
+  const previous = clocks.get(session.id)
+  const next = nextSandboxClock(
+    previous,
+    session.usage,
+    session.state.host === "running",
+    Date.now()
+  )
+  if (!next || next === previous) return
+  clocks.set(session.id, next)
+  clockListeners.forEach((listener) => listener())
+}
+
+function sameSession(left: PreviewSessionView, right: PreviewSessionView) {
+  return (
+    JSON.stringify({ ...left, usage: undefined }) ===
+    JSON.stringify({ ...right, usage: undefined })
+  )
 }
 
 export function clearCloudPreviewSession(
@@ -104,10 +149,8 @@ export function subscribeCloudPreviewSession(
   listeners.set(storageId, current)
   return () => {
     current.delete(listener)
-    if (!current.size) {
-      listeners.delete(storageId)
-      sessions.delete(storageId)
-    }
+    // The session itself stays: opened again, its preview shows as it was.
+    if (!current.size) listeners.delete(storageId)
   }
 }
 
@@ -140,50 +183,5 @@ export function subscribeCloudPreviewPendingOperation(
   return () => {
     current.delete(listener)
     if (!current.size) pendingOperationListeners.delete(storageId)
-  }
-}
-
-function mergeCloudPreviewUsage(
-  previous: PreviewSessionView | undefined,
-  current: PreviewSessionView
-) {
-  if (previous?.id !== current.id || !previous.usage || !current.usage) {
-    return current
-  }
-  const previousObservedAt = Date.parse(previous.usage.observedAt)
-  const currentObservedAt = Date.parse(current.usage.observedAt)
-  const observedAt = Math.max(previousObservedAt, currentObservedAt)
-  const elapsedSeconds =
-    previous.state.host === "running" &&
-    current.state.host === "running" &&
-    Number.isFinite(previousObservedAt) &&
-    Number.isFinite(currentObservedAt) &&
-    currentObservedAt > previousObservedAt
-      ? Math.floor((currentObservedAt - previousObservedAt) / 1000)
-      : 0
-  const activeSeconds = Math.max(
-    current.usage.activeSeconds,
-    previous.usage.activeSeconds + elapsedSeconds
-  )
-  const estimatedCostUsd = Math.max(
-    current.usage.estimatedCostUsd,
-    previous.usage.estimatedCostUsd
-  )
-  if (
-    activeSeconds === current.usage.activeSeconds &&
-    estimatedCostUsd === current.usage.estimatedCostUsd &&
-    observedAt === currentObservedAt
-  ) {
-    return current
-  }
-  return {
-    ...current,
-    usage: {
-      activeSeconds,
-      estimatedCostUsd,
-      observedAt: Number.isFinite(observedAt)
-        ? new Date(observedAt).toISOString()
-        : current.usage.observedAt,
-    },
   }
 }

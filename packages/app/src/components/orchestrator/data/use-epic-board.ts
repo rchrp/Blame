@@ -1,10 +1,8 @@
 import * as React from "react"
 
 import { useBacklogSelector } from "@/components/backlog/data/backlog-store"
-import {
-  storyWaitText,
-  useStoryWaits,
-} from "@/components/backlog/data/story-queue-waits"
+import { useStoryWaits } from "@/components/backlog/data/story-queue-store"
+import { storyWaitText } from "@/components/backlog/data/story-wait-text"
 import {
   epicActivity,
   epicBoard,

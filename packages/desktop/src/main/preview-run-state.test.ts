@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { PreviewManifest } from "@blame/agent-runtime";
+import type {
+  PreviewLifecycleState,
+  PreviewManifest,
+} from "@blame/agent-runtime";
 
 import {
   initialPreviewRuntimeSelection,
+  preparedPreviewRuntimeSelection,
   previewRunConfigurationStatus,
   previewRunConfigurationServiceIds,
   selectedPreviewRuntimeServiceIds,
   selectedPreviewRunConfiguration,
   shouldStartBrowserPreview,
+  type PreviewRuntimeSelectionState,
 } from "./preview-run-state.ts";
 
 const configurations = [
@@ -78,6 +83,75 @@ test("keeps preview stopped when no run configuration was requested", () => {
       },
     );
   }
+});
+
+test("a prepared preview only has its configuration selected, or stays as it was used", () => {
+  const prepared = (
+    before: PreviewRuntimeSelectionState,
+    requestedId: string | null = "app",
+  ) => preparedPreviewRuntimeSelection(configurations, requestedId, before);
+  const lifecycle = (
+    phase: PreviewLifecycleState["phase"],
+    status: PreviewLifecycleState["status"],
+  ) => ({ phase, since: "2026-11-30T10:00:00.000Z", status });
+  const selected = { desiredStatus: "stopped", selectedConfigurationId: "app" };
+  assert.deepEqual(prepared({ desiredStatus: "stopped" }), selected);
+  // Meant to run by an older Blame, with no start.
+  assert.deepEqual(prepared({ desiredStatus: "running" }), selected);
+
+  // Started: preparing it again changes nothing.
+  for (const state of [
+    lifecycle("starting", "pending"),
+    lifecycle("ready", "ready"),
+  ])
+    for (const requested of ["app", "marketing", null]) {
+      const before = {
+        desiredStatus: "running",
+        lifecycle: state,
+        selectedConfigurationId: "app",
+      } as const;
+      assert.deepEqual(prepared(before, requested), before);
+      assert.deepEqual(prepared(prepared(before, requested)), before);
+    }
+  // What failed is over: its new setup may fix it.
+  for (const desiredStatus of ["running", "stopped"] as const) {
+    const failed = prepared({
+      desiredStatus,
+      lifecycle: lifecycle("failed", "error"),
+      selectedConfigurationId: "app",
+    });
+    assert.deepEqual(failed, {
+      desiredStatus,
+      lifecycle: lifecycle("idle", "idle"),
+      selectedConfigurationId: "app",
+    });
+    assert.deepEqual(prepared(failed), failed);
+  }
+  // On a configuration its new setup no longer has.
+  assert.deepEqual(
+    prepared({
+      desiredStatus: "running",
+      lifecycle: lifecycle("ready", "ready"),
+      selectedConfigurationId: "gone",
+    }),
+    {
+      desiredStatus: "running",
+      lifecycle: lifecycle("ready", "ready"),
+      selectedConfigurationId: "app",
+    },
+  );
+
+  // Asleep, it wakes on what it ran. Stopped by the person, it stays so.
+  const asleep = {
+    desiredStatus: "stopped",
+    lifecycle: lifecycle("suspended", "idle"),
+    selectedConfigurationId: "marketing",
+  } as const;
+  assert.deepEqual(prepared(asleep), asleep);
+  assert.deepEqual(
+    prepared({ ...asleep, lifecycle: lifecycle("idle", "idle") }),
+    { ...selected, lifecycle: lifecycle("idle", "idle") },
+  );
 });
 
 test("reports a selected configuration as running from its target service", () => {

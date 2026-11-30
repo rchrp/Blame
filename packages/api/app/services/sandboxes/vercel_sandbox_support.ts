@@ -70,6 +70,14 @@ export function hasAgentServer(handle: Pick<VercelRuntimeHandle, 'gatewayPorts'>
   return handle.gatewayPorts.includes(agentServerSandbox.gatewayPort)
 }
 
+/** Its provider stopped a sandbox the account has as running. */
+export const sandboxStoppedProviderCode = 'sandbox_stopped'
+
+/** The same, as the provider says: what a sandbox with no handle publishes. */
+export function publishesAgentServer(sandbox: { routes?: Array<{ port?: number }> }) {
+  return Boolean(sandbox.routes?.some(({ port }) => port === agentServerSandbox.gatewayPort))
+}
+
 /**
  * Why a sandbox's runner cannot be used, if it cannot. A sandbox that keeps
  * its story's work is woken with the runner it was made with, whatever the
@@ -130,6 +138,32 @@ export function inactiveObservation(
   engine: RuntimeObservation['engine']
 ): RuntimeObservation {
   return { host, engine, generation, services: [] }
+}
+
+/**
+ * How long a sandbox has run in all, up to `now`. The provider's total has
+ * its runs that ended, sleeps left out; the one it is in is added while the
+ * provider says it runs (its total has it once it ends). What CPU and
+ * traffic the run uses is only known then.
+ */
+export function sandboxRunMs(
+  sandbox: {
+    status: string
+    totalDurationMs?: number
+    currentSession(): { startedAt?: Date; requestedAt?: Date; stoppedAt?: Date }
+  },
+  now: number
+) {
+  const ended = Math.max(0, sandbox.totalDurationMs ?? 0)
+  if (sandbox.status !== 'running') return ended
+  try {
+    const run = sandbox.currentSession()
+    const startedAt = (run.startedAt ?? run.requestedAt)?.getTime()
+    if (run.stoppedAt || !startedAt || !Number.isFinite(startedAt)) return ended
+    return ended + Math.max(0, now - startedAt)
+  } catch {
+    return ended
+  }
 }
 
 export function sandboxNameFor(sessionId: string) {

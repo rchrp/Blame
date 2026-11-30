@@ -1,9 +1,13 @@
 import { serverTokenAbility } from '#lib/server_token_scope'
 import User from '#models/user'
 import db from '@adonisjs/lucid/services/db'
+import { DateTime } from 'luxon'
 
 export const serverTokenPrefix = 'server:'
 const serverIdPattern = /^[A-Za-z0-9_-]{1,64}$/
+// A server uses its token as it starts: one offered earlier than this and
+// never used is no server's.
+const unusedOfferMinutes = 10
 
 /**
  * The tokens of the Blame servers a person added: one per server, named
@@ -25,6 +29,36 @@ export default class ServerTokensService {
       name: `${serverTokenPrefix}${serverId}`,
     })
     return token.value!.release()
+  }
+
+  /**
+   * A new token next to the one the server has, for one that may run or not:
+   * `used` once a server started with it, which replaces the others; else
+   * `unused`, which leaves a running server its own. Neither when what
+   * became of it is unknown: a later offer lets it go if nothing used it.
+   */
+  async offer(user: User, serverId: string) {
+    await db
+      .from('auth_access_tokens')
+      .where('tokenable_id', user.id)
+      .where('name', `${serverTokenPrefix}${serverId}`)
+      .whereNull('last_used_at')
+      .where('created_at', '<', DateTime.utc().minus({ minutes: unusedOfferMinutes }).toJSDate())
+      .delete()
+    const created = await User.accessTokens.create(user, [serverTokenAbility], {
+      name: `${serverTokenPrefix}${serverId}`,
+    })
+    const tokens = () =>
+      db
+        .from('auth_access_tokens')
+        .where('tokenable_id', user.id)
+        .where('name', `${serverTokenPrefix}${serverId}`)
+    const id = String(created.identifier)
+    return {
+      token: created.value!.release(),
+      used: async () => void (await tokens().whereNot('id', id).delete()),
+      unused: async () => void (await tokens().where('id', id).delete()),
+    }
   }
 
   async revoke(user: User, serverId: string) {

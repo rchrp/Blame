@@ -65,11 +65,6 @@ import { moveStory } from "@/pages/backlog/story-queue-move"
 import { useStoryQueue } from "@/pages/backlog/use-story-queue"
 import { usePreviewRecovery } from "@/pages/backlog/use-preview-recovery"
 import { parseUserStory } from "@/components/backlog/data/backlog-api"
-import {
-  queuedUserStoryTitleRequest,
-  runQueuedStoryTitleGeneration,
-  titleGenerationStoryIds,
-} from "./backlog-title-generation"
 import { shouldCloseDrawerAfterDelete } from "./drawer-delete"
 import { afterStoryMerged } from "./story-post-merge"
 import { deleteUserStory } from "./story-deletion"
@@ -82,7 +77,16 @@ import { useStoryPullRequestSync } from "./use-story-pull-request-sync"
 import { replaceStoryAfterUndo } from "./story-checkpoint-undo"
 import { useStoryComments } from "./use-story-comments"
 import { useNewUserStoryExcerpts } from "./use-new-story-excerpts"
-import { withStoryTransition } from "./story-transitions"
+import { withStoryMove, withStoryTransition } from "./story-transitions"
+import { missingUserStoryTitle } from "./queued-story-title"
+import {
+  emptyStoryRequest,
+  LateChangesError,
+  sendsMore,
+  storyRequest,
+} from "./story-request"
+import { useQueuedStoryTitles } from "./use-queued-story-titles"
+import { reportError } from "@/lib/report-error"
 export function BacklogPage({
   active = true,
   drawerShown = active,
@@ -110,9 +114,6 @@ export function BacklogPage({
     : drawerShown &&
       Boolean(selectedStoryId) &&
       drawerTarget?.userStory?.id === selectedStoryId
-  const [titleGeneratingStoryIds, setTitleGeneratingStoryIds] = React.useState(
-    () => new Set<string>()
-  )
   const projectInitialization = useProjectInitialization()
   const queueInitializing = projectInitialization?.availability === "running"
   const userStoryDiffStats = useProjectDiffStats()
@@ -282,21 +283,72 @@ export function BacklogPage({
   )
   const queue = useStoryQueue(backlog)
   usePreviewRecovery(backlog)
-  // Send to Dev Agent: the story service starts it as soon as it can.
-  const enqueueStory = useLatestCallback(async (story: UserStory) =>
-    moveStory(requiredEngine(platform), "storyEnqueue", { storyId: story.id })
+  const titles = useQueuedStoryTitles({
+    backlog,
+    selection: alternativeSelection,
+  })
+  // Its agent reads its description only: one with none asks its title, or
+  // its files.
+  const withStoryRequest = async (story: UserStory) => {
+    if (story.summary.trim()) return story
+    const detailed = await detailedStory(story, backlog)
+    const summary = storyRequest({
+      attachments: Boolean(
+        detailed.fileAttachments?.length ||
+          detailed.codeSelectionAttachments?.length
+      ),
+      summary: detailed.summary,
+      title: detailed.title,
+      untitled: missingUserStoryTitle(detailed.title),
+    })
+    if (!summary) throw new Error(emptyStoryRequest)
+    return summary === detailed.summary
+      ? detailed
+      : updateStory(detailed, { summary })
+  }
+  // Send to Dev Agent: the story joins the queue, after its last edits, and
+  // the story service starts it as soon as it can; a title it lacks comes
+  // meanwhile. Sent again while it is, its new edits come too late.
+  const enqueueStory = useLatestCallback(
+    (story: UserStory, edits?: UserStoryUpdate) =>
+      withStoryMove(
+        story.id,
+        "queue",
+        async () => {
+          const edited = edits ? await updateStory(story, edits) : story
+          const asked = await withStoryRequest(edited)
+          const queued = await moveStory(
+            requiredEngine(platform),
+            "storyEnqueue",
+            { storyId: asked.id }
+          )
+          titles.write(queued)
+          return queued
+        },
+        edits &&
+          ((sent) => {
+            if (sendsMore(activeStory(sent, storiesRef.current), edits))
+              throw new LateChangesError()
+            return sent
+          })
+      )
   )
   // Discarded or back to the backlog: the story service stops its agent
   // and cleans its runtime up.
-  const discardStory = useLatestCallback(
-    async (story: UserStory, reason: string) =>
+  const discardStory = useLatestCallback((story: UserStory, reason: string) =>
+    withStoryMove(story.id, "discard", async () =>
       moveStory(requiredEngine(platform), "storyDiscard", {
         storyId: story.id,
         reason,
       })
+    )
   )
-  const storyToBacklog = useLatestCallback(async (story: UserStory) =>
-    moveStory(requiredEngine(platform), "storyToBacklog", { storyId: story.id })
+  const storyToBacklog = useLatestCallback((story: UserStory) =>
+    withStoryMove(story.id, "backlog", async () =>
+      moveStory(requiredEngine(platform), "storyToBacklog", {
+        storyId: story.id,
+      })
+    )
   )
   const rejectStory = React.useCallback(
     async (story: UserStory, choice: RejectChoice) => {
@@ -560,62 +612,20 @@ export function BacklogPage({
       projects.activeProject?.path,
     ]
   )
-  const storyTitleGenerating = React.useCallback(
-    (story: UserStory) => titleGeneratingStoryIds.has(story.id),
-    [titleGeneratingStoryIds]
-  )
-  const setStoryTitleGenerating = React.useCallback(
-    (storyId: string, generating: boolean) => {
-      setTitleGeneratingStoryIds((current) =>
-        titleGenerationStoryIds(current, storyId, generating)
-      )
-    },
-    []
-  )
-  const generateQueuedStoryTitle = React.useCallback(
-    async (story: UserStory, beforeQueue = false) => {
-      const request = queuedUserStoryTitleRequest({
-        auth,
-        model: alternativeSelection.currentModel,
-        platform,
-        projectPath: projects.activeProject?.path,
-        reasoningEffort: alternativeSelection.currentVariant,
-        runConfigurations:
-          projectInitialization?.initialization?.runConfigurations ?? [],
-        story: beforeQueue ? { ...story, status: "ready" } : story,
-        updateStory,
-      })
-      if (!request) return
-      return runQueuedStoryTitleGeneration(request, (generating) =>
-        setStoryTitleGenerating(story.id, generating)
-      )
-    },
-    [
-      auth,
-      alternativeSelection.currentModel,
-      alternativeSelection.currentVariant,
-      platform,
-      projects.activeProject?.path,
-      projectInitialization?.initialization?.runConfigurations,
-      setStoryTitleGenerating,
-      updateStory,
-    ]
+  const deleteStory = useLatestCallback((story: UserStory) =>
+    withStoryMove(story.id, "delete", async () => {
+      await deleteUserStory(story, backlog.remove)
+      closeDrawerIfDeleted(story.id)
+    })
   )
   const runStoryAction = React.useCallback(
     async (story: UserStory, action: BacklogAction) => {
       const currentStory = await detailedStoryForAction(story, action, backlog)
       if (action === "Delete Permanently") {
-        await deleteUserStory(currentStory, backlog.remove)
-        closeDrawerIfDeleted(currentStory.id)
+        await deleteStory(currentStory)
         return
       }
-      if (action === "Send to Dev Agent") {
-        const generatedStory = await generateQueuedStoryTitle(
-          currentStory,
-          true
-        )
-        return enqueueStory(generatedStory ?? currentStory)
-      }
+      if (action === "Send to Dev Agent") return enqueueStory(currentStory)
       if (action === "Discard")
         return discardStory(currentStory, "Discarded from backlog")
       if (action === "Dequeue" || action === "Rework")
@@ -629,11 +639,10 @@ export function BacklogPage({
       if (action === "Open PR") return openPullRequestForStory(currentStory)
     },
     [
-      closeDrawerIfDeleted,
       completeReviewStory,
+      deleteStory,
       discardStory,
       enqueueStory,
-      generateQueuedStoryTitle,
       backlog,
       openCreateDrawerWithDraft,
       openPullRequestForStory,
@@ -710,10 +719,6 @@ export function BacklogPage({
   }, [platform.backlogStatusPip])
   const columnAction = useLatestCallback(runStoryAction)
   const columnCheckPullRequest = useLatestCallback(checkPullRequest)
-  const deleteStory = useLatestCallback(async (story: UserStory) => {
-    await deleteUserStory(story, backlog.remove)
-    closeDrawerIfDeleted(story.id)
-  })
   const columnDeleteStory = deleteStory
   const columnOpenDrawer = useLatestCallback(openDrawer)
   const columnOpenWorktree = useLatestCallback(openWorktree)
@@ -723,7 +728,7 @@ export function BacklogPage({
   const createDrawerStory = useLatestCallback(
     async (input: Omit<UserStoryDraft, "projectId">, contextLimit?: number) => {
       const story = await backlog.create(input, contextLimit)
-      void generateQueuedStoryTitle(story)
+      if (story.status === "ready") titles.write(story)
       // The drawer stays open on the new story.
       setDrawerTarget({
         userStory: story,
@@ -746,20 +751,14 @@ export function BacklogPage({
       } = input
       void _
       void __
-      const edited = Object.keys(edits).length
-        ? await updateStory(story, edits)
-        : story
+      const changed = Object.keys(edits).length > 0
       if (status === "ready")
-        return enqueueStory(
-          (await generateQueuedStoryTitle(edited, true)) ?? edited
-        )
+        return enqueueStory(story, changed ? edits : undefined)
+      const edited = changed ? await updateStory(story, edits) : story
       if (status === "backlog") return storyToBacklog(edited)
       if (status === "discarded")
         return discardStory(edited, discardedReason ?? "Discarded")
-      if (!Object.keys(edits).length) return edited
-      const nextStory = edited
-      void generateQueuedStoryTitle(nextStory)
-      return nextStory
+      return edited
     }
   )
   const drawerOpenDrawer = useLatestCallback(openDrawer)
@@ -815,8 +814,7 @@ export function BacklogPage({
             queueInitializing={column.id === "ready" && queueInitializing}
             queueNotice={column.id === "ready" ? queue.queueNotice : undefined}
             storyCleanup={backlog.storyCleanup}
-            storySetupInitializing={backlog.storySetupInitializing}
-            storyTitleGenerating={storyTitleGenerating}
+            storyTitleGenerating={titles.isWriting}
             stories={backlog.storiesForColumn(column.id)}
             loading={backlog.loading}
           />
@@ -854,9 +852,8 @@ export function BacklogPage({
         }
         onStopAgent={drawerStopAgent}
         onUndoUserStoryComment={drawerUndoComment}
-        setupInitializing={backlog.storySetupInitializing(drawerUserStory)}
         titleGenerating={
-          drawerUserStory ? storyTitleGenerating(drawerUserStory) : false
+          drawerUserStory ? titles.isWriting(drawerUserStory) : false
         }
       />
       </WhileShown>
@@ -960,11 +957,7 @@ function requiredEngine(platform: ReturnType<typeof usePlatform>) {
 }
 
 function reportStatusPipRequestError(error: unknown) {
-  toast.error("Unable to run picture in picture action", {
-    description:
-      error instanceof Error ? error.message : "An unexpected error occurred.",
-    position: "bottom-right",
-  })
+  reportError("Couldn't update the story", error)
 }
 
 function errorMessage(error: unknown) {

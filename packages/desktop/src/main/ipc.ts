@@ -199,6 +199,7 @@ export function registerDesktopIpcHandlers(options: DesktopIpcOptions) {
   registerPreviewRuntimeIpcHandlers({
     isAppWindow: options.isAppWindow,
     service: previews,
+    woken: (storyId) => storyServers()?.woken(storyId),
   });
   registerDeployIpcHandlers({
     isAppWindow: options.isAppWindow,

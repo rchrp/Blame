@@ -7,7 +7,7 @@ import {
   Trash2Icon,
   XIcon,
 } from "lucide-react"
-import { toast } from "sonner"
+import { reportError } from "@/lib/report-error"
 
 import type { UserStory } from "@/components/backlog/data/backlog-data"
 import type { OpenDrawer } from "@/components/backlog/shared/backlog-types"
@@ -111,11 +111,7 @@ export function DeleteUserStoryDialog({
       await onDeleteUserStory(story)
       setOpen(false)
     } catch (error) {
-      toast.error("Unable to delete user story", {
-        description:
-          error instanceof Error ? error.message : "An unexpected error occurred.",
-        position: "bottom-right",
-      })
+      reportError("Couldn't delete the story", error)
     } finally {
       setDeleting(false)
     }
@@ -217,10 +213,7 @@ export function StopAgentDialog({
     try {
       return await onStopAgent(story, choice)
     } catch (error) {
-      toast.error("Couldn't stop the agent", {
-        description: error instanceof Error ? error.message : "Please try again.",
-        position: "bottom-right",
-      })
+      reportError("Couldn't stop the agent", error)
       return undefined
     } finally {
       setStopping(undefined)
@@ -303,6 +296,9 @@ export function RejectDialog({
     setRejecting(choice)
     try {
       return await onReject(story, choice)
+    } catch (error) {
+      reportError("Couldn't discard the story", error)
+      return undefined
     } finally {
       setRejecting(undefined)
     }

@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { navigate } from "@/components/navigation/navigation"
 import { PreviewFailurePanel } from "../preview-failure-panel"
+import { previewFailureReport } from "@/components/backlog/lifecycle/preview-failure"
 import { SurfaceUnavailable } from "./surface-unavailable"
 
 const unavailable: Record<string, string> = {
@@ -417,7 +418,10 @@ export function DeviceSurfaceView({
       )}
       {state.status === "failed" && !logs ? (
         <PreviewFailurePanel
-          message={state.message}
+          report={previewFailureReport(
+            { message: state.message },
+            { place: "local" }
+          )}
           onRestart={build}
           onOpenLogs={() => showLogs(true)}
         />

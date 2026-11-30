@@ -13,9 +13,12 @@ import {
   clearCloudPreviewSession,
   cloudPreviewSessionStorageId,
   publishCloudPreviewPendingOperation,
+  noteSandboxClockShown,
   publishCloudPreviewSession,
+  sandboxClock,
   subscribeCloudPreviewPendingOperation,
   subscribeCloudPreviewSession,
+  subscribeSandboxClocks,
 } from "./cloud-preview-session-store.ts"
 
 test("serializes cloud controls across concurrently mounted runners", async () => {
@@ -128,25 +131,70 @@ test("clears stale persisted and in-memory session state", () => {
   unsubscribe()
 })
 
-test("keeps the displayed Vercel duration monotonic between usage samples", () => {
+test("keeps the sandbox's time when its drawer closes and opens again", () => {
   const storage = new Map<string, string>()
   const storageId = cloudPreviewSessionStorageId("usage", "vercel-compose")
-  const first = usageSession("2026-08-10T10:00:00.000Z", 0)
-  const delayed = usageSession("2026-08-10T10:00:02.200Z", 0)
+  const writer = {
+    setItem: (key: string, item: string) => storage.set(key, item),
+  }
+  let told = 0
+  const stopClock = subscribeSandboxClocks(() => {
+    told += 1
+  })
+  const first = usageSession("2026-08-10T10:00:00.000Z", 40)
+  const close = subscribeCloudPreviewSession(storageId, () => undefined)
+  publishCloudPreviewSession(writer, storageId, first)
+  noteSandboxClockShown(first.id, 43)
+  close()
 
+  assert.equal(
+    cachedCloudPreviewSession(storageId),
+    first,
+    "opened again, its preview shows as it was"
+  )
   publishCloudPreviewSession(
-    { setItem: (key, item) => storage.set(key, item) },
+    writer,
     storageId,
-    first
+    usageSession("2026-08-10T10:00:02.000Z", 42)
   )
-  const current = publishCloudPreviewSession(
-    { setItem: (key, item) => storage.set(key, item) },
+  const clock = sandboxClock(first.id)!
+  assert.equal(clock.seconds, 42, "the API's total, with nothing added")
+  assert.equal(clock.shown, 43, "what was shown does not go back")
+  assert.equal(told, 2)
+  // One that comes late changes nothing of it.
+  publishCloudPreviewSession(
+    writer,
     storageId,
-    delayed
+    usageSession("2026-08-10T10:00:01.000Z", 41)
   )
+  assert.equal(sandboxClock(first.id)?.seconds, 42)
+  assert.equal(sandboxClock("another"), undefined)
+  stopClock()
+})
 
-  assert.equal(current.usage?.activeSeconds, 2)
-  assert.equal(cachedCloudPreviewSession(storageId)?.usage?.activeSeconds, 2)
+test("a poll that only brings time renders no preview again", () => {
+  const storage = new Map<string, string>()
+  const storageId = cloudPreviewSessionStorageId("time", "vercel-compose")
+  const received: Array<PreviewSessionView | undefined> = []
+  const unsubscribe = subscribeCloudPreviewSession(storageId, (session) =>
+    received.push(session)
+  )
+  const writer = {
+    setItem: (key: string, item: string) => storage.set(key, item),
+  }
+  for (const second of [0, 2, 4])
+    publishCloudPreviewSession(
+      writer,
+      storageId,
+      usageSession(`2026-08-10T11:00:0${second}.000Z`, 100 + second)
+    )
+  assert.equal(received.length, 1)
+  publishCloudPreviewSession(writer, storageId, {
+    ...usageSession("2026-08-10T11:00:06.000Z", 106),
+    state: { host: "suspended" },
+  } as PreviewSessionView)
+  assert.equal(received.length, 2)
+  unsubscribe()
 })
 
 test("keeps the published session when a poll brings nothing new", () => {

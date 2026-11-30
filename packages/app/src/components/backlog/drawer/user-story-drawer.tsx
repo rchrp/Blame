@@ -67,7 +67,6 @@ export type UserStoryDrawerProps = {
     story: UserStory,
     input: UserStoryUpdate
   ) => Promise<UserStory>
-  setupInitializing?: boolean
   titleGenerating?: boolean
 }
 
@@ -93,7 +92,6 @@ export const UserStoryDrawer = React.memo(function UserStoryDrawer({
   onStopAgent,
   onUndoUserStoryComment,
   onUpdateUserStory,
-  setupInitializing,
   titleGenerating,
 }: UserStoryDrawerProps) {
   // The page lets go of its story as soon as the drawer closes: while it
@@ -105,7 +103,6 @@ export const UserStoryDrawer = React.memo(function UserStoryDrawer({
     initialDraft,
     initialTab,
     mode,
-    setupInitializing,
     titleGenerating,
     userStory,
   }
@@ -156,7 +153,6 @@ export const UserStoryDrawer = React.memo(function UserStoryDrawer({
           onStopAgent={onStopAgent}
           onUndoUserStoryComment={onUndoUserStoryComment}
           onUpdateUserStory={onUpdateUserStory}
-          setupInitializing={view.setupInitializing}
           status={status}
           titleGenerating={view.titleGenerating}
           userStory={view.userStory}
@@ -172,7 +168,6 @@ type DrawerView = Pick<
   | "focusComment"
   | "initialDraft"
   | "mode"
-  | "setupInitializing"
   | "titleGenerating"
   | "userStory"
 > & {

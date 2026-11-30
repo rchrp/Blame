@@ -1,6 +1,6 @@
 import * as React from "react"
 import type { PullRequestAvailability } from "@blame/agent-runtime"
-import { LoaderCircleIcon, ShieldCheckIcon } from "lucide-react"
+import { ShieldCheckIcon } from "lucide-react"
 
 import {
   type BacklogAction,
@@ -11,10 +11,7 @@ import type {
   RejectChoice,
   StopAgentChoice,
 } from "@/components/backlog/actions/story-action-dialogs"
-import {
-  storyDetail,
-  storyStatus,
-} from "@/components/backlog/shared/backlog-helpers"
+import { storyDetail } from "@/components/backlog/shared/backlog-helpers"
 import type { UserStoryDiffStats } from "@/components/backlog/development/user-story-diff-stats"
 import { StoryStatusBadge } from "@/components/backlog/shared/backlog-status-badge"
 import { UserStoryTitleCloud } from "@/components/backlog/shared/user-story-title-cloud"
@@ -23,11 +20,8 @@ import { equalUserStoryCardStory } from "@/components/backlog/board/user-story-c
 import { StoryActions } from "@/components/backlog/actions/story-actions"
 import { StoryContributors } from "@/components/backlog/shared/story-contributors"
 import { StoryRunModeIcon } from "@/components/backlog/shared/story-run-mode-icon"
-import { storyStartFailure } from "@/components/backlog/shared/story-start-failure"
-import {
-  storyWaitText,
-  useStoryWait,
-} from "@/components/backlog/data/story-queue-waits"
+import { StoryProgressLine } from "@/components/backlog/lifecycle/story-progress-view"
+import { useStoryProgress } from "@/components/backlog/lifecycle/use-story-progress"
 import { PlanProgressLine } from "@/components/chat/plan/plan-progress-line"
 import { usePlanProgress } from "@/components/chat/plan/plan-progress-store"
 import { Button } from "@/components/ui/button"
@@ -49,7 +43,6 @@ type UserStoryCardBodyProps = {
   cleanup?: boolean
   interactive?: boolean
   onOpenDrawer?: OpenDrawer
-  setupInitializing?: boolean
   story: UserStory
   titleGenerating?: boolean
 }
@@ -72,7 +65,6 @@ type UserStoryCardProps = {
   onStopAgent: (story: UserStory, choice: StopAgentChoice) => Promise<UserStory>
   onUnpauseAgent: (story: UserStory) => Promise<UserStory>
   reviewDiffEmpty?: boolean
-  setupInitializing?: boolean
   story: UserStory
   titleGenerating?: boolean
 }
@@ -89,7 +81,6 @@ export const UserStoryCard = React.memo(function UserStoryCard({
   onStopAgent,
   onUnpauseAgent,
   cleanup,
-  setupInitializing,
   story,
   titleGenerating,
 }: UserStoryCardProps) {
@@ -106,7 +97,6 @@ export const UserStoryCard = React.memo(function UserStoryCard({
         <UserStoryCardBody
           cleanup={cleanup}
           onOpenDrawer={onOpenDrawer}
-          setupInitializing={setupInitializing}
           story={story}
           titleGenerating={titleGenerating}
         />
@@ -172,10 +162,10 @@ function UserStoryCardBody({
   cleanup,
   interactive = true,
   onOpenDrawer,
-  setupInitializing,
   story,
   titleGenerating,
 }: UserStoryCardBodyProps) {
+  const progress = useStoryProgress(story, { cleaning: cleanup })
   return (
     <>
       <CardHeader className="gap-y-1.5 has-data-[slot=card-action]:grid-cols-[minmax(0,1fr)_auto]">
@@ -189,10 +179,6 @@ function UserStoryCardBody({
             </span>
           ) : null}
         </p>
-        {setupInitializing && (
-          <StoryProgressLabel label="Initializing story setup" />
-        )}
-        {cleanup && <StoryProgressLabel label="Removing story worktree" />}
         <CardTitle className="min-w-0 text-base leading-snug">
           {interactive && onOpenDrawer ? (
             <Button
@@ -219,9 +205,9 @@ function UserStoryCardBody({
             </UserStoryTitleCloud>
           )}
         </CardTitle>
-        {storyStatus(story) && (
+        {progress.badge && (
           <CardAction>
-            <StoryStatusBadge status={storyStatus(story)} />
+            <StoryStatusBadge status={progress.badge} />
           </CardAction>
         )}
       </CardHeader>
@@ -233,7 +219,11 @@ function UserStoryCardBody({
         </CardContent>
       )}
       <StoryPlanProgress story={story} />
-      <StoryStartFailure story={story} />
+      {(progress.text || progress.error) && (
+        <CardContent>
+          <StoryProgressLine progress={progress} />
+        </CardContent>
+      )}
     </>
   )
 }
@@ -252,47 +242,6 @@ function StoryPlanProgress({ story }: { story: UserStory }) {
     <CardContent>
       <PlanProgressLine progress={progress} step />
     </CardContent>
-  )
-}
-
-function StoryStartFailure({ story }: { story: UserStory }) {
-  const failure = storyStartFailure(story)
-  if (!failure) return <StoryQueueWait story={story} />
-  return (
-    <CardContent>
-      <p
-        className="line-clamp-3 text-xs font-medium break-words text-destructive"
-        title={failure}
-      >
-        {failure}
-      </p>
-    </CardContent>
-  )
-}
-
-// Why a queued story does not start yet, as the story service says it.
-function StoryQueueWait({ story }: { story: UserStory }) {
-  const wait = useStoryWait(story.id)
-  if (story.status !== "ready" || !wait) return null
-  const text = storyWaitText(wait)
-  return (
-    <CardContent>
-      <p
-        className="line-clamp-3 text-xs font-medium break-words text-muted-foreground"
-        title={text}
-      >
-        {text}
-      </p>
-    </CardContent>
-  )
-}
-
-function StoryProgressLabel({ label }: { label: string }) {
-  return (
-    <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-      <LoaderCircleIcon className="size-3 animate-spin" />
-      {label}
-    </div>
   )
 }
 

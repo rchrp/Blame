@@ -1,8 +1,10 @@
 import type {
+  PreviewLifecycleState,
   PreviewManifest,
   ProjectRunConfiguration,
 } from "@blame/agent-runtime"
 
+import { configurationStatus } from "../lifecycle/preview-state.ts"
 import type { ProjectRunnerControlStatus } from "./project-runner-types"
 
 // One tab of a run's logs: a preview's service, or one of the project's
@@ -45,6 +47,7 @@ export function previewServiceStatuses(
   runtime:
     | {
         configurations: ProjectRunConfiguration[]
+        lifecycle?: PreviewLifecycleState
         statuses: Record<string, ProjectRunnerControlStatus>
       }
     | undefined,
@@ -55,7 +58,7 @@ export function previewServiceStatuses(
   const statuses: Record<string, ProjectRunnerControlStatus> = {}
   for (const service of services) statuses[service] = "stopped"
   for (const configuration of runtime.configurations) {
-    const status = runtime.statuses[configuration.id] ?? "stopped"
+    const status = configurationStatus(runtime, configuration.id)
     if (status === "stopped") continue
     for (const service of configurationServices(configuration, manifest)) {
       const current = statuses[service]

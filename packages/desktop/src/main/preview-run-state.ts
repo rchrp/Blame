@@ -19,6 +19,10 @@ export type PreviewRuntimeContainerState = {
   status?: string;
 };
 
+/**
+ * The run configuration asked for, which is also meant to run, else the
+ * project's default.
+ */
 export function initialPreviewRuntimeSelection(
   configurations: ProjectRunConfiguration[],
   requestedId: string | null | undefined,
@@ -32,6 +36,39 @@ export function initialPreviewRuntimeSelection(
     desiredStatus: requested ? "running" : "stopped",
     ...(selected ? { selectedConfigurationId: selected.id } : {}),
   };
+}
+
+/**
+ * What a preview that is only prepared is left as: its run configuration is
+ * selected, and nothing asks for it to run, which preview recovery would
+ * take for a start. One that was started, stopped or put to sleep before
+ * stays so (its lifecycle says it was); in use or asleep, on what it ran.
+ * What failed may be what its new setup fixes: it waits for a start.
+ */
+export function preparedPreviewRuntimeSelection(
+  configurations: ProjectRunConfiguration[],
+  requestedId: string | null | undefined,
+  before: PreviewRuntimeSelectionState,
+): PreviewRuntimeSelectionState {
+  const lifecycle =
+    before.lifecycle?.status === "error"
+      ? idlePreview(before.lifecycle.since)
+      : before.lifecycle;
+  const started = before.desiredStatus === "running" && Boolean(lifecycle);
+  const kept =
+    started || lifecycle?.phase === "suspended"
+      ? configurations.find(({ id }) => id === before.selectedConfigurationId)
+      : undefined;
+  return {
+    ...initialPreviewRuntimeSelection(configurations, requestedId),
+    ...(kept ? { selectedConfigurationId: kept.id } : {}),
+    ...(lifecycle ? { lifecycle } : {}),
+    desiredStatus: started ? "running" : "stopped",
+  };
+}
+
+function idlePreview(since: string): PreviewLifecycleState {
+  return { phase: "idle", since, status: "idle" };
 }
 
 export function selectedPreviewRunConfiguration(

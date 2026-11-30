@@ -19,6 +19,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { Skeleton } from "@/components/ui/skeleton"
+import { readableError } from "@/lib/readable-error"
 
 export function DevelopmentCodePanel({
   fallbackToProjectRoot,
@@ -73,9 +74,7 @@ export function DevelopmentCodePanel({
       })
       .catch((error) => {
         if (!cancelled) {
-          setDiffError(
-            error instanceof Error ? error.message : "Unable to load changes"
-          )
+          setDiffError(readableError(error))
         }
       })
       .finally(() => {

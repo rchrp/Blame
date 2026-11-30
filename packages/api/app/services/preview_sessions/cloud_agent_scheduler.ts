@@ -100,6 +100,7 @@ export default class CloudAgentScheduler {
           profile: 'vercel-compose',
           previewManifest: manifest as never,
           cloudUploadConsentAt: consentAt,
+          agentServer: true,
         },
         randomUUID()
       )

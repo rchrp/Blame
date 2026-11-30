@@ -116,7 +116,13 @@ test(
       await devtools.dispose().catch(() => undefined);
       await browser.close();
       preview.close();
-      await rm(scratch, { recursive: true, force: true });
+      // Chrome, asked to stop, still writes to its profile for a moment.
+      await rm(scratch, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 100,
+      });
     }
   },
 );

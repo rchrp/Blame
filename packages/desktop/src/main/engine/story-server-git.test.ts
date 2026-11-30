@@ -155,6 +155,222 @@ test("a server's story leaves with its work, and joins the project here", async 
   }
 });
 
+// A project, its copy on a server, and SSH as a fake that runs Git's command
+// on this computer after `delay` seconds and counts each run.
+async function pushFixture(t: { after(fn: () => Promise<void>): void }) {
+  const directory = await mkdtemp(join(tmpdir(), "blame-story-push-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const sshLog = join(directory, "ssh.log");
+  const ssh = join(directory, "ssh");
+  const sshDelay = join(directory, "delay");
+  await writeFile(sshLog, "");
+  await writeFile(sshDelay, "0");
+  await writeFile(
+    ssh,
+    `#!/bin/bash\necho run >>'${sshLog}'\nsleep "$(cat '${sshDelay}')"\nexec sh -c "\${@: -1}"\n`,
+  );
+  await chmod(ssh, 0o755);
+  const project = join(directory, "project");
+  await mkdir(project);
+  git(project, "init", "-q", "-b", "main");
+  git(project, "config", "user.name", "Me");
+  git(project, "config", "user.email", "me@example.com");
+  const commit = async (value: string) => {
+    await writeFile(join(project, "shop.js"), `${value}\n`);
+    git(project, "add", "-A");
+    git(project, "commit", "-qm", value);
+  };
+  await commit("one");
+
+  const mirrors = projectMirrors(join(directory, "server"));
+  const copy = mirrors.pathOf("p1");
+  const requests: string[] = [];
+  const hooks = {
+    /** A server of before only says where the copy is. */
+    silent: false,
+    mirror: undefined as (() => Promise<void>) | undefined,
+    variables: undefined as (() => Promise<void>) | undefined,
+  };
+  const server: GitServer = {
+    host: "vps",
+    target: { host: "vps", controlPath: join(directory, "control"), ssh },
+    projectsDirectory: mirrors.directory,
+    async request<Result>(method: string, input: unknown) {
+      requests.push(method);
+      if (method === "server.projectMirror") {
+        const prepared = await mirrors.prepare(input as never);
+        await hooks.mirror?.();
+        return (hooks.silent ? { path: prepared.path } : prepared) as Result;
+      }
+      if (method === "server.projectMirrorCheckout")
+        return (await mirrors.checkout(input as never)) as Result;
+      await hooks.variables?.();
+      return null as Result;
+    },
+    call: async () => undefined,
+  };
+  const here: GitHere = {
+    projectPath: () => project,
+    api: () => undefined,
+    log: () => undefined,
+    localCall: async () => undefined,
+  };
+  const push = (targetBranches: string[] = ["main"]) =>
+    pushProject(server, here, { projectId: "p1", targetBranches });
+  const copyHasIt = async (targetBranches: string[] = ["main"]) => {
+    assert.equal(
+      git(copy, "rev-parse", "HEAD"),
+      git(project, "rev-parse", "HEAD"),
+    );
+    assert.equal(
+      await readFile(join(copy, "shop.js"), "utf8"),
+      await readFile(join(project, "shop.js"), "utf8"),
+    );
+    for (const branch of targetBranches)
+      assert.equal(
+        git(copy, "rev-parse", `refs/heads/${branch}`),
+        git(project, "rev-parse", `refs/heads/${branch}`),
+      );
+  };
+  /** The pushes and checkouts of what `action` started. */
+  const during = async (action: () => Promise<unknown>) => {
+    await writeFile(sshLog, "");
+    requests.length = 0;
+    await action();
+    return {
+      pushes: (await readFile(sshLog, "utf8")).split("run").length - 1,
+      checkouts: requests.filter(
+        (method) => method === "server.projectMirrorCheckout",
+      ).length,
+    };
+  };
+  /** A start, after which the copy has all it needs. */
+  const start = (targetBranches: string[] = ["main"]) =>
+    during(async () => {
+      await push(targetBranches);
+      await copyHasIt(targetBranches);
+    });
+  return {
+    project,
+    copy,
+    mirrors,
+    hooks,
+    requests,
+    commit,
+    push,
+    start,
+    during,
+    copyHasIt,
+    slowSsh: (seconds: number) => writeFile(sshDelay, String(seconds)),
+  };
+}
+
+const pushed = { pushes: 1, checkouts: 1 };
+const nothing = { pushes: 0, checkouts: 0 };
+
+test("a project is pushed to its copy only when the copy lacks something", async (t) => {
+  const fixture = await pushFixture(t);
+  const { project, copy, start, commit, requests, hooks } = fixture;
+  assert.deepEqual(await start(), pushed, "a first start");
+  assert.deepEqual(await start(), nothing, "the same commit");
+  assert.ok(
+    requests.includes("server.projectVariables"),
+    "the variables go each time",
+  );
+  assert.deepEqual(await start([]), nothing);
+
+  await commit("two");
+  assert.deepEqual(await start(), pushed, "a new commit");
+  assert.deepEqual(await start(), nothing);
+
+  // A branch a story starts from, which the copy has not, then has.
+  git(project, "branch", "release");
+  assert.deepEqual(await start(["release"]), pushed, "another branch");
+  assert.deepEqual(await start(["release"]), nothing);
+
+  // The project folder on another branch: so is the copy.
+  git(project, "switch", "-q", "release");
+  assert.deepEqual(await start(), pushed, "the folder's own branch");
+  assert.equal(git(copy, "branch", "--show-current"), "release");
+  assert.deepEqual(await start(), nothing);
+
+  // Files of the copy that are not its branch's, then commits only it has.
+  await writeFile(join(copy, "shop.js"), "changed\n");
+  assert.deepEqual(await start(), pushed, "changed files");
+  git(copy, "config", "user.name", "x");
+  git(copy, "config", "user.email", "x@example.com");
+  git(copy, "commit", "-q", "--allow-empty", "-m", "ahead");
+  assert.deepEqual(await start(), pushed, "ahead of the project");
+  assert.deepEqual(await start(), nothing);
+
+  hooks.silent = true;
+  assert.deepEqual(await start(), pushed, "a server that does not say");
+});
+
+test("what changes while the server answers is pushed", async (t) => {
+  const { project, copy, start, commit, hooks } = await pushFixture(t);
+  await start();
+  hooks.mirror = async () => {
+    hooks.mirror = undefined;
+    await commit("meanwhile");
+  };
+  assert.deepEqual(await start(), pushed);
+
+  // So is the branch the project folder is switched to.
+  git(project, "branch", "release");
+  hooks.mirror = async () => {
+    hooks.mirror = undefined;
+    git(project, "switch", "-q", "release");
+  };
+  assert.deepEqual(await start(), pushed);
+  assert.equal(git(copy, "branch", "--show-current"), "release");
+});
+
+test("a start ends after its push, even when the variables fail", async (t) => {
+  const fixture = await pushFixture(t);
+  const { push, start, during, commit, copyHasIt, hooks, slowSsh } = fixture;
+  await start();
+  await commit("two");
+  await slowSsh(0.5);
+  hooks.variables = async () => {
+    throw new Error("the server's key changed");
+  };
+  const failed = await during(async () => {
+    await assert.rejects(push(), /the server's key changed/);
+    // What the story's worktree would be made from now.
+    await copyHasIt();
+  });
+  assert.deepEqual(failed, pushed);
+
+  // It does not stop the next one.
+  hooks.variables = undefined;
+  await commit("three");
+  assert.deepEqual(await start(), pushed);
+});
+
+test("two starts of a project at once push one after the other", async (t) => {
+  const fixture = await pushFixture(t);
+  const { push, start, during, commit, copyHasIt, hooks, slowSsh, mirrors } =
+    fixture;
+  await start();
+  await commit("two");
+  await slowSsh(0.3);
+  let syncing = 0;
+  let most = 0;
+  hooks.mirror = async () => void (most = Math.max(most, ++syncing));
+  hooks.variables = async () => {
+    await new Promise((done) => setTimeout(done, 50));
+    syncing -= 1;
+  };
+  const both = await during(async () => {
+    await Promise.all([push(), push()]);
+    await copyHasIt();
+  });
+  assert.deepEqual(both, pushed, "the second finds what the first pushed");
+  assert.equal(most, 1);
+  assert.equal((await mirrors.prepare({ projectId: "p1" })).branch, "main");
+});
+
 test("a Cloud Sandbox story's branch comes from its bundle, checked, into the project here", async () => {
   const { execFileSync } = await import("node:child_process");
   const { createHash } = await import("node:crypto");

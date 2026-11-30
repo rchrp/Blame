@@ -11,7 +11,7 @@ import {
   type DockerHost,
   type HostCommandOptions,
 } from "./docker-host.js";
-import { selectedSetupTasks } from "./service-selection.js";
+import { selectedSetupTasks, withDependencies } from "./service-selection.js";
 import {
   setupServiceDigests,
   sharedSetupFor,
@@ -86,6 +86,8 @@ type PreparedProject = {
   sharedVolumes?: string[];
   /** Digest of each setup container's environment, for shared setup. */
   setupDigests?: Record<string, string>;
+  /** With rootless Docker, the host's user owns the shared volumes. */
+  userOwnsVolumes?: boolean;
 };
 
 const ownershipImage = "busybox:1.37.0";
@@ -131,6 +133,10 @@ export class ComposeEngine {
           .map(({ name }) => name),
         ...(this.options.sharedSetup
           ? { setupDigests: setupServiceDigests(rendered.yaml) }
+          : {}),
+        // The containers' root, who owns them, is the host's user.
+        ...(rendered.remapsUsers && owner.uid === 0
+          ? { userOwnsVolumes: true }
           : {}),
       };
       await this.writeJson("project.json", project);
@@ -288,20 +294,25 @@ export class ComposeEngine {
   }
 
   /**
-   * Prepares a later start without running anything that stays up: pulls
-   * or builds every image and runs the setup tasks that need no service,
-   * such as dependency installs. Tasks that need a service, such as
-   * migrations, wait for the real start.
+   * Prepares a later start of these services without running anything that
+   * stays up: pulls or builds the images it uses and runs the setup tasks
+   * that need no service, such as dependency installs. Tasks that need a
+   * service, such as migrations, wait for the real start, which waits for
+   * this: an image it has no use for would only hold it back.
    */
   async prefetch(
     plan: PreviewExecutionPlan,
+    serviceIds: string[],
     fingerprints: WorkspaceFingerprints,
   ) {
+    if (!serviceIds.length) return;
     await this.prepareImages(
       plan,
       [
-        ...plan.setup.map(({ id }) => setupServiceId(id)),
-        ...plan.services.map(({ id }) => id),
+        ...selectedSetupTasks(plan, serviceIds).map(({ id }) =>
+          setupServiceId(id),
+        ),
+        ...withDependencies(plan, serviceIds),
       ],
       fingerprints,
     );
@@ -559,12 +570,15 @@ export class ComposeEngine {
       (id) => !current.get(id) || stamps[id] !== current.get(id),
     );
     if (!pending.length) return;
-    await this.measure("compose.pull", () =>
-      this.compose(
+    await this.measure("compose.pull", async () => {
+      // A new story mostly needs images another one already pulled.
+      if (await this.hasImages(pending.flatMap((id) => itemImage(plan, id))))
+        return;
+      await this.compose(
         ["pull", "--policy", "missing", "--ignore-buildable", ...pending],
         { onOutput: this.options.log },
-      ),
-    );
+      );
+    });
     const buildable = pending.filter(
       (id) => imageItem(plan, id)?.container.build,
     );
@@ -583,26 +597,63 @@ export class ComposeEngine {
     await this.writeJson("image-fingerprints.json", stamps);
   }
 
+  /**
+   * Whether Compose would find every image here and pull none. Asking
+   * Docker takes a fraction of `compose pull`, which starts Compose to find
+   * that nothing is missing. Anything else is for Compose to pull.
+   */
+  private async hasImages(images: string[]) {
+    const names = [...new Set(images)];
+    if (!names.length) return true;
+    if (!names.every(fixedImage)) return false;
+    const result = await this.options.host
+      .run("docker", ["image", "inspect", "--format", "{{.Id}}", ...names], {
+        timeoutMs: 15_000,
+      })
+      .catch(() => undefined);
+    return (
+      result?.exitCode === 0 &&
+      result.stdout.split("\n").filter(Boolean).length === names.length
+    );
+  }
+
   // One host command creates the missing volumes, gives each to its owner
-  // and reports when every volume was created. The owner applies at
-  // creation only: an image such as Postgres then takes over its own data
-  // directory. Without root on the Docker host, a throwaway container
-  // changes the owner.
+  // and reports when every volume was created. The owner is a container
+  // user and applies at creation only: an image such as Postgres then takes
+  // over its own data directory. Without root on the Docker host, a
+  // throwaway container changes the owner; the containers' root, the
+  // project user of rootless Docker, owns a new volume already.
+  //
+  // A shared cache that rootless Docker's project user does not own was
+  // filled by a Blame that ran project code as another user: it is given
+  // back once. Package managers run as root keep the owner of the files
+  // they copy from it, which would reach the worktree.
   private async ensureVolumes(rendered: RenderedCompose, owner: EngineOwner) {
     if (!rendered.volumes.length) return {} as Record<string, string>;
     const script = rendered.volumes
-      .map(({ name, owner: kind, shared }) => {
+      .map(({ name, owner: kind, shared, user, reclaimed }) => {
         const labels = `--label blame.preview=true${shared ? " --label blame.shared=true" : ""}`;
         const volume = shellQuote(name);
-        const identity = `${owner.uid}:${owner.gid}`;
+        const identity = user ?? `${owner.uid}:${owner.gid}`;
         const chown =
-          kind === "project"
+          kind === "project" && identity !== "0:0"
             ? `if [ "$(id -u)" = 0 ]; then chown ${identity} "$(docker volume inspect --format '{{.Mountpoint}}' ${volume})"; else docker run --rm --network none --user 0:0 -v ${volume}:/v ${ownershipImage} chown ${identity} /v; fi`
             : ":";
         return [
           `if ! docker volume inspect ${volume} >/dev/null 2>&1; then`,
           `  docker volume create ${labels} ${volume} >/dev/null`,
           `  ${chown}`,
+          ...(reclaimed && identity === "0:0"
+            ? [
+                `elif [ "$(id -u)" != 0 ]; then`,
+                // On the host, the containers' root is the user of this
+                // command. One whose owner cannot be read stays as it is.
+                `  owner="$(stat -c %u "$(docker volume inspect --format '{{.Mountpoint}}' ${volume})" 2>/dev/null || true)"`,
+                `  if [ -n "$owner" ] && [ "$owner" != "$(id -u)" ]; then`,
+                `    docker run --rm --network none --user 0:0 -v ${volume}:/v ${ownershipImage} chown -R 0:0 /v >/dev/null 2>&1 || true`,
+                `  fi`,
+              ]
+            : []),
           `fi`,
           `printf '%s\\t%s\\n' ${volume} "$(docker volume inspect --format '{{.CreatedAt}}' ${volume})"`,
         ].join("\n");
@@ -686,6 +737,22 @@ async function imageFingerprint(
   const contextHash = context ? await fingerprints.buildContext?.(context) : "";
   if (contextHash === undefined) return undefined;
   return sha256(JSON.stringify(item.container), contextHash);
+}
+
+/**
+ * An image Compose keeps once it is here. It pulls `latest`, named or
+ * implied, at each start, as it may have changed.
+ */
+function fixedImage(image: string) {
+  if (image.includes("@")) return true;
+  const tag = /:([^/:]+)$/.exec(image)?.[1];
+  return tag !== undefined && tag !== "latest";
+}
+
+/** The image an item runs, unless it is built from the worktree. */
+function itemImage(plan: PreviewExecutionPlan, id: string) {
+  const container = imageItem(plan, id)?.container;
+  return container?.image ? [container.image] : [];
 }
 
 function imageItem(plan: PreviewExecutionPlan, id: string) {

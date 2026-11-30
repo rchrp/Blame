@@ -1,51 +1,11 @@
-import * as React from "react"
 import type {
   StoryDependency,
   StoryWaitReason,
-  StoryWaiting,
 } from "@blame/agent-runtime/engine-protocol"
 
-// Why each queued story waits, as the story service in the engine host says
-// it: its card in Agent Queue reads it.
+import { readableError } from "../../../lib/readable-error.ts"
 
-let waits = new Map<string, StoryWaitReason>()
-const listeners = new Set<() => void>()
-
-export function publishStoryWaits(waiting: readonly StoryWaiting[]) {
-  const next = new Map(waiting.map((wait) => [wait.storyId, wait.reason]))
-  const same =
-    next.size === waits.size &&
-    [...next].every(
-      ([id, reason]) => JSON.stringify(waits.get(id)) === JSON.stringify(reason)
-    )
-  if (same) return
-  waits = next
-  for (const listener of listeners) listener()
-}
-
-function subscribe(listener: () => void) {
-  listeners.add(listener)
-  return () => {
-    listeners.delete(listener)
-  }
-}
-
-export function useStoryWait(storyId: string) {
-  return React.useSyncExternalStore(
-    subscribe,
-    () => waits.get(storyId),
-    () => undefined
-  )
-}
-
-/** Every queued story's wait: a new map each time one changes. */
-export function useStoryWaits(): ReadonlyMap<string, StoryWaitReason> {
-  return React.useSyncExternalStore(
-    subscribe,
-    () => waits,
-    () => waits
-  )
-}
+// Why a queued story waits, in a person's words.
 
 /** The reason in a few words for its card. */
 export function storyWaitText(reason: StoryWaitReason): string {
@@ -71,13 +31,13 @@ export function storyWaitText(reason: StoryWaitReason): string {
     case "cloud-without-premium":
       return "Cloud Sandbox needs Blame Cloud"
     case "cloud-sandbox":
-      return "Starting its cloud sandbox"
+      return "Starting its sandbox"
     case "host-dependencies":
       return "A tool it needs is missing on this computer"
     case "git-identity":
       return "Git needs your name and email"
     case "error":
-      return `Could not start: ${reason.message}`
+      return `Couldn't start: ${readableError(reason.message)}`
     case "epic":
       switch (reason.hold) {
         case "paused":

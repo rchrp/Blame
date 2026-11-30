@@ -371,6 +371,7 @@ async function openStory(app, options, name, { variant } = {}) {
       hostDependenciesChecked: true,
       runtimeProfile: "local-container",
       databaseMode: null,
+      startsNext: true,
     }),
   );
   if (prepared.result.error) {

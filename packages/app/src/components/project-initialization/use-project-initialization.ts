@@ -7,6 +7,7 @@ import type {
 import { useCloudAuth } from "@/context/cloud-auth"
 import { useProjects } from "@/context/projects"
 import { createCloudApi } from "@/lib/cloud-api"
+import { Readings, type Reading } from "@/lib/readings"
 import { subscribeProjectInitializationUpdated } from "@/components/project-initialization/project-initialization-events"
 import {
   initializationRunningHere,
@@ -14,66 +15,82 @@ import {
   subscribeInitializationRunning,
 } from "@/components/project-initialization/project-initialization-availability"
 
+type Initialization = CloudProjectInitialization | null
+
+// Each project's preview environment, as its account has it: read once for
+// everything that shows it, kept, and read again until it answers.
+const initializations = new Readings<Initialization>()
+
+/** The active project's preview environment, once it is known. */
 export function useProjectInitialization() {
+  const { projectId, reading } = useInitializationReading()
+  const availability = useInitializationAvailability(projectId, reading)
+  if (reading.status !== "read" || !projectId) return undefined
+  return {
+    availability,
+    initialization: reading.value ?? undefined,
+    projectId,
+    status: (reading.value?.status ??
+      "pending") as CloudProjectInitializationStatus,
+  }
+}
+
+/** The same, with what tells a wait from a failure. */
+export function useProjectInitializationReading() {
+  const { projectId, reading } = useInitializationReading()
+  const availability = useInitializationAvailability(projectId, reading)
+  return { availability, reading }
+}
+
+function useInitializationReading(): {
+  projectId?: string
+  reading: Reading<Initialization>
+} {
   const auth = useCloudAuth()
-  const projects = useProjects()
-  const [snapshot, setSnapshot] =
-    React.useState<ProjectInitializationStatusSnapshot>()
-  const activeProjectId = projects.activeProject?.id
-  const runningHere = React.useSyncExternalStore(
-    subscribeInitializationRunning,
-    () => Boolean(activeProjectId && initializationRunningHere(activeProjectId))
+  const projectId = useProjects().activeProject?.id
+  const connection = auth.apiConnection
+  const signedIn = auth.status === "authenticated"
+  const key =
+    projectId && signedIn ? `${connection.url}\n${projectId}` : undefined
+  const reading = React.useSyncExternalStore(
+    initializations.subscribe,
+    () => initializations.get(key),
+    () => initializations.get(undefined)
   )
-  const currentSnapshot =
-    auth.status === "authenticated" &&
-    snapshot &&
-    snapshot.projectId === activeProjectId
-      ? {
-          ...snapshot,
-          availability: projectInitializationAvailability(
-            snapshot.initialization,
-            { runningHere }
-          ),
-        }
-      : undefined
 
   React.useEffect(() => {
-    const activeProject = projects.activeProject
-    if (!activeProject || auth.status !== "authenticated") return
-    let cancelled = false
-    const cloud = createCloudApi(auth.apiConnection)
-    const refresh = async () => {
-      const snapshot = await cloud.projectInitialization(activeProject.id)
-      if (cancelled) return
-      const status = snapshot.initialization?.status ?? "pending"
-      setSnapshot({
-        initialization: snapshot.initialization ?? undefined,
-        projectId: activeProject.id,
-        status,
-      })
-    }
-    void refresh().catch(() => {
-      if (!cancelled) setSnapshot(undefined)
+    if (!projectId || !key) return
+    const cloud = createCloudApi(connection)
+    const stop = initializations.watch(key, async () => {
+      const { initialization } = await cloud.projectInitialization(projectId)
+      return initialization ?? null
     })
+    const refresh = () => initializations.refresh(key)
     const unsubscribe = subscribeProjectInitializationUpdated(
-      activeProject.id,
-      () => void refresh().catch(() => undefined)
+      projectId,
+      refresh
     )
-    const unsubscribeRunning = subscribeInitializationRunning(
-      () => void refresh().catch(() => undefined)
-    )
+    const unsubscribeRunning = subscribeInitializationRunning(refresh)
     return () => {
-      cancelled = true
+      stop()
       unsubscribe()
       unsubscribeRunning()
     }
-  }, [auth, projects.activeProject])
+  }, [connection, key, projectId])
 
-  return currentSnapshot
+  return { ...(key ? { projectId } : {}), reading }
 }
 
-type ProjectInitializationStatusSnapshot = {
-  initialization?: CloudProjectInitialization
-  projectId: string
-  status: CloudProjectInitializationStatus
+function useInitializationAvailability(
+  projectId: string | undefined,
+  reading: Reading<Initialization>
+) {
+  const runningHere = React.useSyncExternalStore(
+    subscribeInitializationRunning,
+    () => Boolean(projectId && initializationRunningHere(projectId))
+  )
+  return projectInitializationAvailability(
+    reading.status === "read" ? reading.value : undefined,
+    { runningHere }
+  )
 }

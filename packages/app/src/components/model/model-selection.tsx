@@ -1,5 +1,7 @@
 import * as React from "react"
 import { toast } from "sonner"
+
+import { reportError } from "@/lib/report-error"
 import {
   type CloudAiModelPreference,
   type SaveAiPreferencesInput,
@@ -157,8 +159,13 @@ export function useModelSelection(options: ModelSelectionOptions = {}) {
     const request = preferenceSaveQueue.current.then(() =>
       saveRolePreference(providerState, role, nextPreference)
     )
-    preferenceSaveQueue.current = request.catch(() => undefined)
-    return request.finally(() => {
+    // The picker goes back to the last choice saved: it says why.
+    const saved = request.then(
+      () => undefined,
+      (error: unknown) => reportError("Couldn't save this model choice", error)
+    )
+    preferenceSaveQueue.current = saved
+    return saved.finally(() => {
       setOptimisticPreference((current) =>
         sameModelPreference(current, nextPreference) ? undefined : current
       )

@@ -8,6 +8,8 @@ import type {
 // The Blame servers a story can run on, as the desktop app knows them: one
 // list for every component, read once and kept up to date by its events.
 let servers: StoryServerView[] = []
+// Whether they were told: until then, a server not listed may well be one.
+let told = false
 let watching: StoryServersClient | undefined
 const listeners = new Set<() => void>()
 
@@ -15,6 +17,7 @@ function watch(client: StoryServersClient | undefined) {
   if (!client || watching === client) return
   watching = client
   const set = (next: StoryServerView[]) => {
+    told = true
     servers = next
     for (const listener of listeners) listener()
   }
@@ -31,6 +34,18 @@ export function useStoryServers(client: StoryServersClient | undefined) {
     },
     () => servers,
     () => servers
+  )
+}
+
+/** Whether this window was told the servers (read with `useStoryServers`). */
+export function useStoryServersKnown() {
+  return React.useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    () => told,
+    () => false
   )
 }
 

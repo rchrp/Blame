@@ -1,4 +1,5 @@
 import type {
+  AgentProjectSandboxSource,
   ComponentPreviewSandboxCursor,
   PreviewEnvironmentSecrets,
   PreviewExecutionPlan,
@@ -126,6 +127,18 @@ export type RunnerRequest = (
       routeId: string;
       // A story's agent starts before any preview: the sandbox's session
       // and its gateway's key come with it.
+      sessionId: string;
+      generation: number;
+      capabilityPublicKey: string;
+    }
+  | {
+      // `agent-project-import`, when the workspace has no project yet, then
+      // `agent-server-start`.
+      operation: "agent-launch";
+      project?: AgentProjectSandboxSource;
+      api: { url: string; token: string };
+      storyId: string;
+      routeId: string;
       sessionId: string;
       generation: number;
       capabilityPublicKey: string;

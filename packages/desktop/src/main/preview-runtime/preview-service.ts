@@ -46,7 +46,11 @@ export class PreviewService {
   }
 
   async create(input: ManagedPreviewCreateInput) {
-    const sourceMetadata = await this.sync.prepareInitial(input.localPath);
+    // Its files are read, checked and packed to be sent: a story whose agent
+    // runs in its sandbox gets its project as a Git bundle instead.
+    const sourceMetadata = input.agentServer
+      ? undefined
+      : await this.sync.prepareInitial(input.localPath);
     const { localPath, accountSetup, ...cloudInput } = input;
     // Without a readable setup, the preview starts with the manifest alone.
     const environment = await cloudPreviewEnvironment(
@@ -61,7 +65,7 @@ export class PreviewService {
     });
     const session = await this.cloudClient().create({
       ...cloudInput,
-      sourceMetadata,
+      ...(sourceMetadata ? { sourceMetadata } : {}),
       ...(environment ? { environment } : {}),
     });
     this.started.add(session.id);

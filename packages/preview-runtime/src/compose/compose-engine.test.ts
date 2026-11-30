@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { delimiter, join } from "node:path";
 import test from "node:test";
 import type { PreviewExecutionPlan } from "../domain/execution-plan.js";
 import { ComposeEngine } from "./compose-engine.js";
@@ -13,6 +17,8 @@ class FakeHost implements DockerHost {
   readonly files = new Map<string, string>();
   readonly volumes = new Map<string, string>();
   databaseContainer = "db-1";
+  /** The images this host already has. */
+  readonly images = new Set<string>();
   // One running row per service, as Docker reports it once `up` returned.
   containers: string[] = [
     "web\tFalse\trunning\t0\t",
@@ -41,6 +47,14 @@ class FakeHost implements DockerHost {
           })
           .join(""),
       );
+    }
+    if (args[0] === "image") {
+      const ids = args.slice(args.indexOf("{{.Id}}") + 1);
+      const found = ids.filter((image) => this.images.has(image));
+      const stdout = found.map((image) => `sha256:${image}\n`).join("");
+      return found.length === ids.length
+        ? ok(stdout)
+        : { exitCode: 1, stdout, stderr: "No such image" };
     }
     if (args.includes("ps") && args.includes("--quiet")) {
       return ok(`${this.databaseContainer}\n`);
@@ -74,6 +88,63 @@ test("writes the Compose file once and prepares owned volumes", async () => {
   assert.match(volumeScript[2]!, /blame_node_modules_abc123/);
   assert.equal(host.files.get("/state/story-a/compose.yaml"), rendered.yaml);
 });
+
+// The script that prepares the volumes, run by a real shell against stand-ins
+// of `docker`, `stat` and `id`: a host whose user is 1000, outside root.
+test(
+  "gives back, once, the shared caches another user filled, and never a story's own volume",
+  { skip: process.platform === "win32" && "needs a POSIX shell" },
+  async () => {
+    const script = async (
+      options: { projectUser: string; dependencyUser?: string },
+      owner: { uid: number; gid: number },
+    ) => {
+      const host = new FakeHost();
+      const rendered = renderCompose(plan(), {
+        ...target("story-a"),
+        ...options,
+      });
+      await engineFor(host, "story-a").prepare(rendered, owner);
+      return host.commands.find(([command]) => command === "sh")![2]!;
+    };
+    const root = { uid: 0, gid: 0 };
+    const rootless = await script(
+      { projectUser: "0:0", dependencyUser: "1000:1000" },
+      root,
+    );
+    const chowns = ["blame_node_modules_abc123"].map(
+      (name) =>
+        `run --rm --network none --user 0:0 -v ${name}:/v busybox:1.37.0 chown -R 0:0 /v`,
+    );
+    const filled = runVolumeScript(rootless, { owner: "100999" });
+    assert.equal(filled.status, 0, filled.stderr);
+    assert.deepEqual(filled.runs, chowns, "not the database's volume");
+    // Given back, it belongs to the host's user: nothing more to do.
+    assert.deepEqual(runVolumeScript(rootless, { owner: "1000" }).runs, []);
+    // Nothing is known of its owner, or it cannot be given back.
+    assert.deepEqual(runVolumeScript(rootless, { owner: "" }).runs, []);
+    const refused = runVolumeScript(rootless, { owner: "100999", fail: true });
+    assert.equal(refused.status, 0, "its root reads it as it is");
+    assert.match(refused.stdout, /^blame_node_modules_abc123\t2026$/m);
+    // A new shared volume belongs to the containers' root already; the
+    // story's own goes to who it always had, such as a database's user.
+    assert.deepEqual(
+      runVolumeScript(rootless, { owner: "100999", missing: true }).runs,
+      [
+        "run --rm --network none --user 0:0 -v blame_storya_cache-postgres_data:/v busybox:1.37.0 chown 1000:1000 /v",
+      ],
+    );
+    // Regular Docker leaves existing volumes as they are, root's included.
+    for (const [options, owner] of [
+      [{ projectUser: "1001:1001" }, { uid: 1001, gid: 1001 }],
+      [{ projectUser: "0:0" }, root],
+    ] as const)
+      assert.deepEqual(
+        runVolumeScript(await script(options, owner), { owner: "100999" }).runs,
+        [],
+      );
+  },
+);
 
 test("reruns the install when its node_modules volume is recreated", async () => {
   const host = new FakeHost();
@@ -120,11 +191,11 @@ test("reruns a setup task when its dependency is recreated", async () => {
   assert.deepEqual(host.composeRuns(), ["setup-migrate"]);
 });
 
-test("prefetch pulls every image and installs without starting a service", async () => {
+test("prefetch pulls a start's images and installs without starting a service", async () => {
   const host = new FakeHost();
   const engine = engineFor(host, "story-a");
   await engine.prepare(renderCompose(plan(), target("story-a")), owner);
-  await engine.prefetch(plan(), fingerprints);
+  await engine.prefetch(plan(), ["web", "db"], fingerprints);
   const pull = host.commands.find((command) => command.includes("pull"))!;
   assert.deepEqual(pull.slice(pull.indexOf("--ignore-buildable") + 1).sort(), [
     "db",
@@ -139,6 +210,99 @@ test("prefetch pulls every image and installs without starting a service", async
   assert.deepEqual(host.composeRuns(), ["setup-migrate"], "install is done");
 });
 
+test("prefetch has what its services depend on, and leaves the others", async () => {
+  const prefetched = async (serviceIds: string[]) => {
+    const host = new FakeHost();
+    const engine = engineFor(host, "story-a");
+    await engine.prepare(renderCompose(plan(), target("story-a")), owner);
+    host.commands.length = 0;
+    await engine.prefetch(plan(), serviceIds, fingerprints);
+    const pull = host.commands.find((command) => command.includes("pull"));
+    return pull?.slice(pull.indexOf("--ignore-buildable") + 1).sort();
+  };
+  // Compose starts the database with the app, listed or not, as it does a
+  // display's own container. Its task is the start's only when it is listed.
+  assert.deepEqual(await prefetched(["web"]), ["db", "setup-install", "web"]);
+  assert.deepEqual(await prefetched(["db"]), [
+    "db",
+    "setup-install",
+    "setup-migrate",
+  ]);
+  assert.equal(await prefetched([]), undefined);
+});
+
+test("the host's user owns the shared volumes only as the containers' root of a remapped Docker", async () => {
+  const owned = async (
+    options: Partial<LocalComposeTarget>,
+    identity: { uid: number; gid: number },
+  ) => {
+    const host = new FakeHost();
+    await engineFor(host, "story-a").prepare(
+      renderCompose(plan(), { ...target("story-a"), ...options }),
+      identity,
+    );
+    const project = JSON.parse(host.files.get("/state/story-a/project.json")!);
+    return (project as { userOwnsVolumes?: boolean }).userOwnsVolumes;
+  };
+  const root = { uid: 0, gid: 0 };
+  assert.equal(
+    await owned({ projectUser: "0:0", dependencyUser: "1000:1000" }, root),
+    true,
+  );
+  // userns-remap over another id, and regular Docker, root included.
+  assert.equal(
+    await owned(
+      { projectUser: "24:24", dependencyUser: "1000:1000" },
+      { uid: 24, gid: 24 },
+    ),
+    undefined,
+  );
+  assert.equal(await owned({}, owner), undefined);
+  assert.equal(await owned({ projectUser: "0:0" }, root), undefined);
+});
+
+test("pulls only when Docker lacks an image the services need", async () => {
+  const pulls = async (images: string[]) => {
+    const host = new FakeHost();
+    for (const image of images) host.images.add(image);
+    const engine = engineFor(host, "story-a");
+    await engine.prepare(renderCompose(plan(), target("story-a")), owner);
+    await engine.start(plan(), ["web", "db"], fingerprints);
+    return host.commands.filter((command) => command.includes("pull")).length;
+  };
+  assert.equal(await pulls(["node:24", "postgres:17"]), 0);
+  // One is missing: Compose pulls for whatever needs it, as before.
+  assert.ok((await pulls(["node:24"])) > 0);
+  assert.ok((await pulls([])) > 0);
+});
+
+test("leaves to Compose the images it pulls again at each start", async () => {
+  const pulls = async (image: string) => {
+    const host = new FakeHost();
+    host.images.add(image).add("node:24");
+    const engine = engineFor(host, "story-a");
+    const withImage = plan();
+    for (const service of withImage.services)
+      if (service.id === "db") service.container = { image };
+    await engine.prepare(renderCompose(withImage, target("story-a")), owner);
+    await engine.start(withImage, ["db"], fingerprints);
+    return host.commands.filter((command) => command.includes("pull")).length;
+  };
+  for (const image of [
+    "postgres:17",
+    "localhost:5000/team/postgres:17",
+    "postgres@sha256:0123",
+    "postgres:latest@sha256:0123",
+  ])
+    assert.equal(await pulls(image), 0, image);
+  for (const image of [
+    "minio/minio",
+    "minio/minio:latest",
+    "localhost:5000/minio",
+  ])
+    assert.equal(await pulls(image), 1, image);
+});
+
 test("stops without removing containers unless asked", async () => {
   const host = new FakeHost();
   const engine = engineFor(host, "story-a");
@@ -151,6 +315,42 @@ test("stops without removing containers unless asked", async () => {
   assert.ok(stop!.includes("stop"));
   assert.ok(down!.includes("down"));
 });
+
+function runVolumeScript(
+  script: string,
+  volumes: { owner: string; missing?: boolean; fail?: boolean },
+) {
+  const directory = mkdtempSync(join(tmpdir(), "blame-volumes-"));
+  const log = join(directory, "runs");
+  const executable = (name: string, body: string) =>
+    writeFileSync(join(directory, name), `#!/bin/sh\n${body}\n`, {
+      mode: 0o755,
+    });
+  try {
+    writeFileSync(log, "");
+    executable("id", "echo 1000");
+    executable("stat", `echo '${volumes.owner}'`);
+    executable(
+      "docker",
+      `case "$1 $2" in
+"volume inspect")
+  case "$*" in *Mountpoint*) echo /volume ;; *CreatedAt*) echo 2026 ;; *) exit ${volumes.missing ? 1 : 0} ;; esac ;;
+"run --rm") echo "$*" >>"${log}"; exit ${volumes.fail ? 1 : 0} ;;
+esac`,
+    );
+    const result = spawnSync("sh", ["-c", script], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PATH: `${directory}${delimiter}${process.env.PATH}`,
+      },
+    });
+    const runs = readFileSync(log, "utf8").split("\n").filter(Boolean);
+    return { ...result, runs };
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
 
 const owner = { uid: 1001, gid: 1001 };
 const fingerprints = { lockfiles: async () => "lock-1" };

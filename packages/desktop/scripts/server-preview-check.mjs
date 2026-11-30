@@ -175,6 +175,7 @@ try {
     hostDependenciesChecked: true,
     runtimeProfile: "local-container",
     databaseMode: null,
+    startsNext: true,
   });
   const startedAt = Date.now();
   void call("workspace:control-project-preview", {

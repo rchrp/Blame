@@ -65,6 +65,18 @@ export function managedPreviewActive(session: PreviewSessionView | undefined) {
   )
 }
 
+/**
+ * Nothing of the preview runs, nor is asked to. Its sandbox may be made, wake
+ * or go to sleep all the same: its agent works there too.
+ */
+export function managedPreviewOff(session: PreviewSessionView | undefined) {
+  return Boolean(
+    session?.desired.services === "stopped" &&
+    ["idle", "stopped"].includes(session.state.engine) &&
+    session.state.preview === "closed"
+  )
+}
+
 function managedPreviewConfigurationStatus(
   session: PreviewSessionView
 ): "error" | "running" | "starting" | "stopped" {

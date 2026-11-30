@@ -1,6 +1,8 @@
 import PreviewSessionService from '#services/preview_sessions/preview_session_service'
 import PreviewComponentPreviewService from '#services/preview_sessions/preview_component_preview_service'
-import PreviewAgentServerService from '#services/preview_sessions/preview_agent_server_service'
+import PreviewAgentServerService, {
+  type UploadedProject,
+} from '#services/preview_sessions/preview_agent_server_service'
 import { serverMayReadStory, serverTokenAbility } from '#lib/server_token_scope'
 import PremiumService, { previewCommandRequiresPremium } from '#services/premium_service'
 import {
@@ -60,6 +62,7 @@ export default class PreviewSessionsController {
               : previewSourceMetadata(body.sourceMetadata),
           resourceSize: resourceSize(body.resourceSize),
           environment: previewEnvironment(body.environment),
+          agentServer: body.agentServer === true,
         },
         requiredString(body.operationId ?? context.request.header('idempotency-key'), 'operationId')
       )
@@ -152,6 +155,16 @@ export default class PreviewSessionsController {
               ? body.githubAccess
               : 'off'
           )
+        case 'launch':
+          return await agentServers.launch(ownerUserId, sessionId, {
+            githubAccess:
+              body.githubAccess === 'read' || body.githubAccess === 'write'
+                ? body.githubAccess
+                : 'off',
+            ...(body.project === undefined
+              ? {}
+              : { project: uploadedProject(objectBody(body.project)) }),
+          })
         case 'stop':
           return await agentServers.stop(ownerUserId, sessionId)
         case 'project-status':
@@ -168,14 +181,7 @@ export default class PreviewSessionsController {
             size: positiveInteger(body.size, 'size'),
           })
         case 'project-import':
-          return await agentServers.importProject(ownerUserId, sessionId, {
-            artifactId: requiredString(body.artifactId, 'artifactId'),
-            targetBranch: requiredString(body.targetBranch, 'targetBranch'),
-            branch: requiredString(body.branch, 'branch'),
-            ...(typeof body.gitName === 'string' && typeof body.gitEmail === 'string'
-              ? { gitName: body.gitName.slice(0, 200), gitEmail: body.gitEmail.slice(0, 200) }
-              : {}),
-          })
+          return await agentServers.importProject(ownerUserId, sessionId, uploadedProject(body))
         default:
           throw invalidRequest('action is invalid.')
       }
@@ -291,6 +297,17 @@ async function streamEvents(
   } catch (error) {
     if (!context.response.response.headersSent) return runtimeErrorResponse(context, error)
     context.response.response.end()
+  }
+}
+
+function uploadedProject(body: Record<string, unknown>): UploadedProject {
+  return {
+    artifactId: requiredString(body.artifactId, 'artifactId'),
+    targetBranch: requiredString(body.targetBranch, 'targetBranch'),
+    branch: requiredString(body.branch, 'branch'),
+    ...(typeof body.gitName === 'string' && typeof body.gitEmail === 'string'
+      ? { gitName: body.gitName.slice(0, 200), gitEmail: body.gitEmail.slice(0, 200) }
+      : {}),
   }
 }
 

@@ -3,7 +3,7 @@ import {
   beginUserStoryPreviewDeletion,
   cancelUserStoryPreviewDeletion,
   clearUserStoryPreviewState,
-} from "@/components/backlog/drawer/use-user-story-preview-runner"
+} from "@/components/backlog/drawer/use-cloud-preview-runtime"
 
 // Delete Permanently: the story service stops the story's agent and
 // runtime, removes its worktree and deletes it; this window forgets its

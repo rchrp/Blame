@@ -42,6 +42,21 @@ export function normalizeRuntimeSelection(
   };
 }
 
+/** The services and all they depend on, which Compose starts with them. */
+export function withDependencies(
+  plan: Pick<PreviewExecutionPlan, "services">,
+  serviceIds: string[],
+) {
+  const services = new Map(
+    plan.services.map((service) => [service.id, service]),
+  );
+  const all = new Set(serviceIds);
+  for (const id of all)
+    for (const dependency of services.get(id)?.dependsOn ?? [])
+      if (services.has(dependency)) all.add(dependency);
+  return [...all];
+}
+
 function assertPrimaryRoute(
   plan: PreviewExecutionPlan,
   selected: Set<string>,

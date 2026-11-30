@@ -14,6 +14,7 @@ import {
 } from "@/components/backlog/shared/user-story-title-cloud"
 import { Input } from "@/components/ui/input"
 import * as React from "react"
+import { readableError } from "@/lib/readable-error"
 import { cn } from "@/lib/utils"
 import { useElementHeight } from "@/hooks/use-element-height"
 import {
@@ -23,6 +24,12 @@ import {
   MessageScrollerProvider,
   MessageScrollerViewport,
 } from "@/components/ui/message-scroller"
+import { missingUserStoryTitle } from "@/pages/backlog/queued-story-title"
+import {
+  emptyStoryDraft,
+  emptyStoryRequest,
+  storyRequest,
+} from "@/pages/backlog/story-request"
 import type { ComposerDraft } from "@/components/backlog/drawer/composer-draft-storage"
 import type {
   PendingCodeSelectionAttachment,
@@ -94,8 +101,8 @@ export function DrawerBody({
   const fixedSectionHeight = useElementHeight(fixedSectionRef, Boolean(fixedSection))
   const topPaddingClassName = headerTabsVisible
     ? headerStacked
-      ? "pt-50 sm:pt-36"
-      : "pt-36"
+      ? "pt-50 sm:pt-40 md:pt-36"
+      : "pt-40 md:pt-36"
     : headerStacked
       ? "pt-42 sm:pt-28"
       : "pt-28"
@@ -175,6 +182,57 @@ export function updatePendingDraftMarkdown(
   pendingDraft.draft = { ...pendingDraft.draft, markdown }
 }
 
+/** Focuses what is written in a part of the drawer. */
+export function focusEditor(part: HTMLElement | null) {
+  part
+    ?.querySelector<HTMLElement>("[data-markdown-editor-input='true']")
+    ?.focus()
+}
+
+export type DrawerActionFailure = { error: unknown; title: string }
+
+/**
+ * The drawer's buttons, under why the last one failed: a toast would lie
+ * over them, where the person tries again.
+ */
+export function DrawerActionBar({
+  children,
+  failure,
+}: {
+  children: React.ReactNode
+  failure?: DrawerActionFailure
+}) {
+  if (!failure) return children
+  return (
+    <div className="flex min-w-0 flex-col items-end gap-2">
+      <div
+        className="pointer-events-auto max-w-md animate-in rounded-xl border border-destructive/30 bg-popover px-3 py-2 text-sm shadow-sm duration-200 fade-in-0 motion-reduce:animate-none"
+        role="alert"
+      >
+        <p className="font-medium text-destructive">{failure.title}</p>
+        <p className="max-h-24 overflow-auto break-words text-muted-foreground">
+          {readableError(failure.error)}
+        </p>
+      </div>
+      {children}
+    </div>
+  )
+}
+
+// What is missing to do it: a story asks something of its agent, and a
+// draft holds something to come back to.
+export function storyRequestProblem(
+  action: DrawerAction,
+  story: { attachments: boolean; summary: string; title: string }
+) {
+  const sends = action === "Send to Dev Agent"
+  const saves = action === "Save as Draft"
+  if (!sends && !saves) return undefined
+  const untitled = missingUserStoryTitle(story.title)
+  if (storyRequest({ ...story, untitled })) return undefined
+  return sends ? emptyStoryRequest : emptyStoryDraft
+}
+
 export function createInput(
   action: DrawerAction,
   title: string,
@@ -182,11 +240,23 @@ export function createInput(
   codeSelectionAttachments: PendingCodeSelectionAttachment[],
   fileAttachments: UserStoryFileAttachment[] = []
 ): Omit<UserStoryDraft, "projectId"> {
+  const queued = action === "Send to Dev Agent"
+  // A queued story's agent reads its description only.
+  const request = queued
+    ? storyRequest({
+        attachments: Boolean(
+          codeSelectionAttachments.length || fileAttachments.length
+        ),
+        summary,
+        title,
+        untitled: missingUserStoryTitle(title),
+      })
+    : undefined
   return {
     codeSelectionAttachments,
     fileAttachments,
-    status: action === "Send to Dev Agent" ? "ready" : "backlog",
-    summary,
+    status: queued ? "ready" : "backlog",
+    summary: request ?? summary,
     title: title.trim() || "Untitled user story",
   }
 }

@@ -7,6 +7,8 @@ import { isCloudPreviewSessionId } from "../preview-runtime/cloud-preview-client
 export function registerPreviewRuntimeIpcHandlers(input: {
   isAppWindow(sender: WebContents): boolean;
   service: PreviewService;
+  /** A window asked for a story's cloud sandbox to run. */
+  woken(storyId: string): void;
 }) {
   const subscriptions = new Map<string, AbortController>();
   const owner = (event: Electron.IpcMainInvokeEvent) => {
@@ -86,14 +88,18 @@ export function registerPreviewRuntimeIpcHandlers(input: {
       optionalString(body.routeId, "routeId", 128),
     );
   });
-  ipcMain.handle("preview-runtime:command", (event, value) => {
+  ipcMain.handle("preview-runtime:command", async (event, value) => {
     owner(event);
     const body = record(value);
-    return input.service.command(
+    const command = previewCommand(body.command);
+    const session = await input.service.command(
       requiredSessionId(body.sessionId),
-      previewCommand(body.command),
+      command,
       requiredString(body.operationId, "operationId", 128),
     );
+    if (command.type === "resume-host" || command.type === "start-services")
+      input.woken(session.userStoryId);
+    return session;
   });
   ipcMain.handle("preview-runtime:sync-in", (event, value) => {
     owner(event);

@@ -43,7 +43,7 @@ const options = { skip: !gnuFind || process.platform === "win32" };
 const nodeModules = "blame_node_modules_abc123";
 const storyCache = "blame_abcabcabcabc_cache-data";
 
-async function fixture(root = "0") {
+async function fixture(root = "0", project: Partial<SharedSetupProject> = {}) {
   const base = await realpath(await mkdtemp(join(tmpdir(), "shared-setup-")));
   const workspace = join(base, "worktree");
   const volumes = join(base, "volumes");
@@ -93,6 +93,7 @@ async function fixture(root = "0") {
       volumeCreatedAt: { [nodeModules]: "2026-11-22T10:00:00Z" },
       sharedVolumes: [nodeModules],
       setupDigests: { "setup-install": "digest" },
+      ...project,
     },
     fingerprint: "fingerprint",
     inputs: "inputs",
@@ -286,6 +287,46 @@ test(
     // and never calls finish, no stamp is left.
     await mkdir(context.volume("added-by-an-agent"));
     assert.equal(await context.shared.claim(), "run");
+    assert.equal(await context.shared.done(), false);
+  },
+);
+
+test(
+  "with rootless Docker, the user who owns the volumes shares them without being root",
+  options,
+  async (t) => {
+    const context = await fixture("1000", { userOwnsVolumes: true });
+    t.after(() => rm(context.base, { recursive: true, force: true }));
+    assert.equal(await context.shared.done(), false);
+    assert.equal(await run(context, () => installPackage(context)), "");
+    assert.equal(await context.shared.done(), true);
+    assert.equal(await context.shared.claim(), "done");
+    // The rules are the same: a changed volume is installed again.
+    await mkdir(context.volume("added-by-an-agent"));
+    assert.equal(await context.shared.done(), false);
+  },
+);
+
+test(
+  "with rootless Docker, an install that may have written a volume the user cannot read is not shared",
+  {
+    skip:
+      options.skip || process.getuid?.() === 0
+        ? "needs GNU find, not root"
+        : false,
+  },
+  async (t) => {
+    // A database's, its own user's.
+    const context = await fixture("1000", { userOwnsVolumes: true });
+    t.after(async () => {
+      await chmod(context.storyCache, 0o700);
+      await rm(context.base, { recursive: true, force: true });
+    });
+    await chmod(context.storyCache, 0o000);
+    assert.match(
+      await run(context, () => installPackage(context)),
+      /could not be recorded/,
+    );
     assert.equal(await context.shared.done(), false);
   },
 );

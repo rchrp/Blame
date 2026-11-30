@@ -1,6 +1,11 @@
 import Project from '#models/project'
+import User from '#models/user'
+import ServerTokensService from '#services/server_tokens_service'
+import { Secret } from '@adonisjs/core/helpers'
 import testUtils from '@adonisjs/core/services/test_utils'
+import db from '@adonisjs/lucid/services/db'
 import { test } from '@japa/runner'
+import { DateTime } from 'luxon'
 import { createLicensedUser as createUser } from '../helpers/create_licensed_user.js'
 
 // A Blame server's token, as the app mints it with its own token: in the
@@ -39,6 +44,42 @@ test.group('server tokens', (group) => {
         .bearerToken(cloud)
         .json({ providerId: 'chatgpt' })
     ).assertStatus(403)
+  })
+
+  test('a token offered to a server that may run replaces its own only once used', async ({
+    assert,
+  }) => {
+    const user = await createUser()
+    const tokens = new ServerTokensService()
+    const works = async (token: string) =>
+      Boolean(await User.accessTokens.verify(new Secret(token)))
+    const running = await tokens.mint(user, 'cloud-story-1')
+    assert.isTrue(await works(running))
+    // It runs: it keeps its token, and the one offered goes.
+    const refused = await tokens.offer(user, 'cloud-story-1')
+    await refused.unused()
+    assert.deepEqual([await works(running), await works(refused.token)], [true, false])
+    // Another server started with it: the first one's goes.
+    const lost = await tokens.offer(user, 'cloud-story-1')
+    const taken = await tokens.offer(user, 'cloud-story-1')
+    await taken.used()
+    assert.deepEqual(
+      [await works(running), await works(lost.token), await works(taken.token)],
+      [false, false, true]
+    )
+    // What became of one is unknown: kept, then let go once nothing used it.
+    const other = await tokens.mint(user, 'cloud-story-2')
+    const unknown = await tokens.offer(user, 'cloud-story-1')
+    await db
+      .from('auth_access_tokens')
+      .where('tokenable_id', user.id)
+      .whereNull('last_used_at')
+      .update({ created_at: DateTime.utc().minus({ hours: 1 }).toJSDate() })
+    await tokens.offer(user, 'cloud-story-1')
+    assert.deepEqual(
+      [await works(taken.token), await works(unknown.token), await works(other)],
+      [true, false, true]
+    )
   })
 
   test('the app mints, lists and revokes a server token that opens only a turn', async ({

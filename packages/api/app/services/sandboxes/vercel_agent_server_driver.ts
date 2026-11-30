@@ -4,6 +4,7 @@ import VercelSandboxDriver, {
 } from '#services/sandboxes/vercel_sandbox_driver'
 import {
   backgroundRunnerCallOptions,
+  sandboxStoppedProviderCode,
   vercelHandle,
   type VercelRuntimeHandle,
 } from '#services/sandboxes/vercel_sandbox_support'
@@ -11,6 +12,9 @@ import {
   agentServerSandbox,
   PreviewRuntimeError,
   withAgentServerGatewayPort,
+  type AgentLaunchSandboxResult,
+  type AgentProjectSandboxSource,
+  type AgentProjectSandboxState,
   type AgentServerSandboxStart,
   type AgentServerSandboxStatus,
   type RuntimeHandle,
@@ -20,12 +24,14 @@ import {
 // (~/Documents/Blame-server/AGENT-CLOUD.md): the story's project cloned for
 // it, and the Blame server that runs it, through the sandbox's runner.
 
-export type AgentProjectRunnerState = {
-  storyId: string
-  branch: string
-  targetBranch: string
-  head: string
-}
+export type AgentProjectRunnerState = AgentProjectSandboxState
+
+export type AgentLaunch =
+  | { launched: false; project: AgentProjectSandboxState | null }
+  | (AgentServerProviderRoute & {
+      launched: true
+      project: AgentProjectSandboxState & { imported: boolean }
+    })
 
 export type AgentServerProviderRoute = ComponentPreviewProviderRoute &
   AgentServerSandboxStatus & { started: boolean }
@@ -74,21 +80,42 @@ export default class VercelAgentServerDriver {
     }
   }
 
+  // The two below in one request, for a runner that knows it
+  // (`launchesAgents`): the story's project first, when it is not there yet
+  // and one is given. The API's token is used only if no server runs.
+  async launchAgent(
+    handle: RuntimeHandle,
+    input: Required<AgentServerSandboxStart> & {
+      routeId: string
+      project?: AgentProjectSandboxSource
+    }
+  ): Promise<AgentLaunch> {
+    const payload = vercelHandle(handle)
+    const sandbox = await this.portedSandbox(payload)
+    const launch = await measureRuntimePhase('workspace.agent-launch', () =>
+      this.driver.runnerCallWithSandbox<AgentLaunchSandboxResult>(sandbox, handle, {
+        operation: 'agent-launch',
+        ...input,
+        sessionId: payload.sessionId,
+        generation: payload.generation,
+        capabilityPublicKey: this.driver.capabilityPublicKey(),
+      })
+    )
+    return launch.launched
+      ? {
+          ...launch,
+          generation: payload.generation,
+          providerUrl: sandbox.domain(agentServerSandbox.gatewayPort),
+          sessionId: payload.sessionId,
+        }
+      : launch
+  }
+
   // The story's project, cloned with its history into the workspace for
   // its agent; kept as it is once there (the agent's work).
   async importAgentProject(
     handle: RuntimeHandle,
-    input: {
-      gitName?: string
-      gitEmail?: string
-      downloadUrl?: string
-      sha256?: string
-      size?: number
-      github?: { repository: string; token: string }
-      storyId: string
-      targetBranch?: string
-      branch: string
-    }
+    input: AgentProjectSandboxSource & { storyId: string }
   ) {
     return measureRuntimePhase('workspace.agent-project', () =>
       this.driver.runnerCall<AgentProjectRunnerState & { imported: boolean }>(handle, {
@@ -165,6 +192,7 @@ export default class VercelAgentServerDriver {
       throw new PreviewRuntimeError({
         code: 'ENDPOINT_NOT_LISTENING',
         message: 'Start the cloud sandbox before its agent.',
+        providerCode: sandboxStoppedProviderCode,
         retryable: true,
       })
     }

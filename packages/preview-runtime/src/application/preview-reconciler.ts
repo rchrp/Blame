@@ -18,6 +18,9 @@ export type PreviewReconcilerOptions = {
   drivers: Map<string, PreviewRuntimeDriver>;
 };
 
+/** What the host made for a session now is for. */
+type HostUse = { agentServer?: boolean };
+
 export class PreviewReconciler {
   private readonly options: PreviewReconcilerOptions;
 
@@ -25,7 +28,11 @@ export class PreviewReconciler {
     this.options = options;
   }
 
-  async reconcile(record: PreviewSessionRecord, fencingToken: number) {
+  async reconcile(
+    record: PreviewSessionRecord,
+    fencingToken: number,
+    use: HostUse = {},
+  ) {
     const driver = this.options.drivers.get(record.profile);
     if (!driver)
       throw unsupported(`No driver is registered for ${record.profile}.`);
@@ -75,6 +82,7 @@ export class PreviewReconciler {
         next,
         handle,
         replacementHost,
+        use,
       );
       handle = host.handle;
       await this.acknowledgeRemoteDelta(driver, next, handle);
@@ -107,6 +115,7 @@ export class PreviewReconciler {
     record: PreviewSessionRecord,
     handle: RuntimeHandle | undefined,
     replacementHost: boolean,
+    use: HostUse,
   ): Promise<{
     handle: RuntimeHandle | undefined;
     observation?: RuntimeObservation;
@@ -214,12 +223,12 @@ export class PreviewReconciler {
       await this.checkpoint(record, "Provisioning preview host.");
       let created;
       try {
-        created = await driver.provisionHost(provisionInput(record));
+        created = await driver.provisionHost(provisionInput(record, use));
       } catch (error) {
         if (!missingProvisionSnapshot(record, error)) throw error;
         record.baselineId = undefined;
         record.provisionSource = undefined;
-        created = await driver.provisionHost(provisionInput(record));
+        created = await driver.provisionHost(provisionInput(record, use));
       }
       fenceRuntimeHandle(created.handle, record.fencingToken);
       await this.options.repository.setRuntimeHandle(record.id, created.handle);
@@ -422,8 +431,10 @@ export class PreviewReconciler {
   }
 }
 
-function provisionInput(record: PreviewSessionRecord) {
+function provisionInput(record: PreviewSessionRecord, use: HostUse) {
   return {
+    // One whose workspace was its agent's is made for its agent again.
+    agentServer: use.agentServer || record.state.sync === "agent" || undefined,
     sessionId: record.id,
     userStoryId: record.userStoryId,
     generation: record.generation,

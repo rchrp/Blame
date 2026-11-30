@@ -7,16 +7,6 @@ import type {
   UserStoryDevelopmentTab,
 } from "@/components/backlog/shared/backlog-types"
 
-export function storyStatus(story: UserStory) {
-  if (story.status === "backlog") return "Draft"
-  if (story.status === "ready") return "Queued"
-  if (story.agentStatus) return story.agentStatus
-  if (story.status === "in-review") return "Review"
-  if (story.status === "done") return "Merged"
-  if (story.status === "discarded") return "Rejected"
-  return undefined
-}
-
 export function storyDetail(story: UserStory) {
   if (story.mergeCommit)
     return `Merged ${story.mergedAt} · ${story.mergeCommit}`

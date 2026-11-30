@@ -12,6 +12,7 @@ import {
 } from "@blame/preview-runtime";
 import {
   initialPreviewRuntimeSelection,
+  preparedPreviewRuntimeSelection,
   type PreviewRuntimeSelectionState,
 } from "../../preview-run-state.ts";
 import {
@@ -34,6 +35,7 @@ export type LocalPreviewErrorCode =
   | "preview_configuration_host_only"
   | "preview_container_stopped"
   | "preview_dependency_timeout"
+  | "preview_docker_userns_remap"
   | "preview_environment_missing"
   | "preview_manifest_invalid"
   | "preview_probe_failed"
@@ -74,12 +76,18 @@ export function localPreviewPaths(worktree: string) {
   };
 }
 
+export type LocalPreviewInitializationOptions = {
+  /** The run configuration is selected, and nothing asks for it to run. */
+  selectOnly?: boolean;
+};
+
 export async function writeLocalPreviewInitialization(
   worktree: string,
   manifest: PreviewManifest,
   runConfigurations: ProjectRunConfiguration[],
   runConfigurationId?: string | null,
   databaseMode?: ProjectInitializationDatabaseMode | null,
+  { selectOnly = false }: LocalPreviewInitializationOptions = {},
 ) {
   const paths = localPreviewPaths(worktree);
   const initialization = dirnameWorkspacePath(paths.manifest);
@@ -97,7 +105,14 @@ export async function writeLocalPreviewInitialization(
   );
   await writeLocalRuntimeState(
     worktree,
-    initialPreviewRuntimeSelection(runConfigurations, runConfigurationId),
+    // Read last: the preview may be started or stopped meanwhile.
+    selectOnly
+      ? preparedPreviewRuntimeSelection(
+          runConfigurations,
+          runConfigurationId,
+          await readLocalRuntimeState(worktree),
+        )
+      : initialPreviewRuntimeSelection(runConfigurations, runConfigurationId),
   );
   // The database mode chosen for the project; without it, the env layer
   // reads it from the manifest.

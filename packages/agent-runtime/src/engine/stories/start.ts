@@ -20,9 +20,11 @@ import type {
 import type {
   StoryHostEvent,
   StoryPreferences,
+  StoryStartStep,
   StoryWaitReason,
 } from "../story-protocol.js";
 import type { StoryApi } from "./api.js";
+import { firstRunConfiguration } from "./first-configuration.js";
 import { initializationDecision, runtimeWait } from "./queue.js";
 import {
   storyPersonalization,
@@ -73,6 +75,8 @@ export type StoryContext = {
   sessionMade(session: string): Promise<void>;
   /** A session the service deleted. */
   sessionDropped(session: string): Promise<void>;
+  /** What a story's start does now. */
+  step(storyId: string, step: StoryStartStep): void;
 };
 
 /** What a start did: started, or why the story waits. */
@@ -85,12 +89,14 @@ export async function startStory(
   projectPath: string,
 ): Promise<StartResult> {
   const { api, desktop, preferences } = context;
+  // Read with the story, which it does not depend on.
+  const initialization = ahead(api.initialization(queued.projectId));
   // The details (attachments, excerpts) and the status as the API has it now.
   const story = await context.read(queued.id);
   if (story.status !== "ready") return { notReady: true };
   const turn = storyTurnModel(story, preferences, undefined, true);
   if (!preferences || !turn) return { wait: { kind: "no-model" } };
-  const snapshot = await api.initialization(story.projectId);
+  const snapshot = await initialization;
   let mode = story.runMode ?? preferences.runMode;
   // A server has no folder of the person's to work in, and no cloud of
   // theirs: its story always gets a worktree of its own there, with its
@@ -147,7 +153,10 @@ export async function startStory(
         workspaceMode,
       },
     };
-  // Git won't commit the story's work without a name and an email.
+  context.step(story.id, "workspace");
+  // Git won't commit the story's work without a name and an email. On a
+  // server, the app sends it the project first: never asked before the
+  // story may start.
   const identity = await desktop
     .gitIdentity?.({ root: projectPath })
     .catch(() => undefined);
@@ -202,10 +211,36 @@ export async function startStory(
   if (!working) return { notReady: true };
   // This computer runs it from now: a quit from here on is settled here.
   await context.own(story, projectPath);
+  context.step(story.id, "agent");
   let session: string | undefined;
   try {
+    // What its first message needs, read while its session is made: its
+    // files, and what the stories it starts after delivered.
+    const message = ahead(
+      storyMessage(
+        story.summary,
+        story.codeSelectionAttachments,
+        story.fileAttachments,
+        (file) => api.attachment(file.id, file.name),
+      ),
+    );
+    const reports = ahead(
+      startsAfterReports(
+        context,
+        story,
+        worktree.worktree,
+        storyLocation(worktree.workspaceMode),
+      ),
+    );
+    const started = { ...story, ...working };
     const settings = storySessionSettings({
-      story: { ...story, ...working },
+      story: {
+        ...started,
+        runConfigurationId: firstRunConfiguration(
+          started,
+          snapshot.initialization?.runConfigurations ?? [],
+        ),
+      },
       projectPath,
       snapshot,
       model: turn.model,
@@ -247,26 +282,13 @@ export async function startStory(
       agentStatus: "Running",
       engineSessionId: session,
     });
-    const message = await storyMessage(
-      story.summary,
-      story.codeSelectionAttachments,
-      story.fileAttachments,
-      (file) => api.attachment(file.id, file.name),
-    );
-    // What the stories it starts after delivered, told with its request.
-    const earlier = startsAfterBriefing(
-      await startsAfterReports(
-        context,
-        story,
-        worktree.worktree,
-        storyLocation(worktree.workspaceMode),
-      ),
-    );
+    const request = await message;
+    const earlier = startsAfterBriefing(await reports);
     await context.call("send", {
       session,
       message: earlier
-        ? { ...message, text: [message.text, earlier].join("\n\n") }
-        : message,
+        ? { ...request, text: [request.text, earlier].join("\n\n") }
+        : request,
       delivery: "turn",
       settings,
     });
@@ -289,6 +311,12 @@ export async function startStory(
     throw error;
   }
   return { started: true };
+}
+
+/** Asked before it is needed: what it throws is only seen once awaited. */
+function ahead<Value>(asked: Promise<Value>) {
+  asked.catch(() => undefined);
+  return asked;
 }
 
 /**

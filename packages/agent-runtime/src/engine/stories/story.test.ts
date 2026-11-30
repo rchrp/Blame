@@ -12,6 +12,7 @@ import {
   startsAfterBriefing,
 } from "../../development-prompt-parts.js";
 import { developmentStoryPurpose } from "../purposes/development-story.js";
+import { firstRunConfiguration } from "./first-configuration.js";
 import { storySessionSettings, storyTurnModel } from "./settings.js";
 import {
   parseStory,
@@ -379,6 +380,74 @@ test("a story's settings name its worktree, where it is and its preview", () => 
       snapshot: { initialization: null, practices: [] },
       model: { providerId: "anthropic", modelId: "a" },
     }),
+  );
+});
+
+test("a first turn has the story's run configuration, else the one its request names alone", () => {
+  const configuration = (
+    id: string,
+    name: string,
+    scopes: string[],
+    cwd = ".",
+  ) => ({ id, name, scopes, cwd }) as never;
+  const configurations = [
+    configuration("web", "Web app", ["apps/web", "packages/shared", "web"]),
+    configuration(
+      "desktop",
+      "Desktop app",
+      ["./packages/desktop/", "packages/shared", "desktop"],
+      "packages/desktop",
+    ),
+    configuration("cli", "CLI", ["tools/cli/**"]),
+  ];
+  const first = (
+    summary: string,
+    more: Partial<Parameters<typeof story>[0]> = {},
+  ) =>
+    firstRunConfiguration(
+      story({ id: "s", title: "Untitled user story", summary, ...more }),
+      configurations,
+    );
+  const quotes = (...paths: string[]) => ({
+    codeSelectionAttachments: paths.map((path) => ({
+      content: "",
+      path,
+      startLine: 1,
+      endLine: 1,
+    })),
+  });
+  // The story's own comes first, whatever its request names.
+  assert.equal(
+    first("The Desktop app crashes", { runConfigurationId: "web" }),
+    "web",
+  );
+  assert.equal(
+    first("The desktop app crashes", { runConfigurationId: "gone" }),
+    "desktop",
+  );
+  assert.equal(first("", { title: "Desktop app: a tray icon" }), "desktop");
+  assert.equal(first("See ./packages/desktop/src/main.ts"), "desktop");
+  assert.equal(first("Rewrite `tools/cli`."), "cli");
+  assert.equal(first("Explain this", quotes("desktop/menu.ts")), "desktop");
+  // What several cover, what is only a word, and parts of longer names.
+  for (const summary of [
+    "",
+    "The menu overlaps on desktop and mobile widths",
+    "Rename the CLI flag in packages/shared",
+    "In the web app and the desktop app",
+    "Look at old/packages/desktop and packages/desktop-legacy",
+    "The desktop application",
+  ])
+    assert.equal(first(summary), undefined, summary);
+  assert.equal(first("Explain", quotes("packages/shared/a.ts")), undefined);
+  assert.equal(
+    first("Explain", quotes("apps/web/a.ts", "tools/cli/b.ts")),
+    undefined,
+  );
+  assert.equal(
+    first("The menu overlaps", { runConfigurationId: null }),
+    null,
+    "none fits",
   );
 });
 
