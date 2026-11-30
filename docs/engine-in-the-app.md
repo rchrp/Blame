@@ -240,15 +240,20 @@ A story is a `development-story` session (`engine/purposes/development-story.ts`
   next tries go on with the first one's branch and worktree, whatever the
   title is by then (`workspaces/story-place.ts` in the desktop): those the
   story recorded, else, for a try that stopped before that, the worktree
-  whose Git lock names the story, taken only when it holds nothing and
-  brought to the project's current code by a fast-forward. A worktree whose
-  folder or index is gone gets back what it lacks
-  (`workspaces/story-worktree-repair.ts`): nothing there deletes, resets or
-  replaces what may hold work. While Git still makes the worktree, the
-  story waits. A command that could not run fails the try: only a clear
-  answer (another story's worktree, another project's folder, one with no
-  link to Git, work without a record) gives the story another worktree, and
-  leaves that one as it is.
+  whose Git lock names the story, taken only as a new one would be: at the
+  project's current code, with no change. Nothing brings it there. Git fills
+  a new worktree in a folder that only one start can make, and writes its
+  index last: one with no index may still be Git's, and is never used.
+  Nothing is repaired in a folder that is there. One whose whole folder is
+  gone gets it back from its index
+  (`workspaces/story-worktree-repair.ts`): it is made apart, then put where
+  there is none. While Git still makes the worktree, the story waits. A
+  command that could not run fails the try: only a clear answer (another
+  story's worktree, another project's folder, one that lacks what Git needs,
+  work without a record) gives the story another worktree. The other one
+  stays as it is, and Blame's log and the new one's say where. A story whose
+  branch is checked out in the project says so: another branch would start
+  without its commits.
 - **Turns** (`stories/turns.ts`): a message while the agent works is queued
   by the engine (or steered into the turn with Send now); a message to a
   paused or reviewed story makes it work again, said before the turn starts.

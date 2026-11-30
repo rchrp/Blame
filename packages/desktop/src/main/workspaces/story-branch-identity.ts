@@ -15,9 +15,14 @@ export async function resolveStoryBranch(input: {
   // The story's own branch, plain or made unique on an earlier run.
   if (recordedBranch === base || recordedBranch?.startsWith(`${base}-`))
     return recordedBranch;
-  const own = `${base}-${storyIdSuffix(input.storyId)}`;
+  const own = ownStoryBranch(base, input.storyId);
   if (await input.exists(own)) return own;
   return (await input.exists(base)) ? own : base;
+}
+
+/** The name made unique by the story's id. */
+export function ownStoryBranch(base: string, storyId: string) {
+  return `${base}-${storyIdSuffix(storyId)}`;
 }
 
 // Story ids are UUIDv7: their first digits are a timestamp that stories

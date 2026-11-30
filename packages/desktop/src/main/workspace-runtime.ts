@@ -235,6 +235,9 @@ export async function run(
   let env = runtimeEnvironment(input, platform);
   const useAgent =
     execution === "virtualized" && useRuntimeAgent(platform, env);
+  // What Git says is read, so never translated. `LC_ALL` would also change
+  // how the project's hooks read text.
+  if (command === "git") env = { ...env, LANGUAGE: "en" };
   if (command === "git" && useAgent) {
     const { name, email } = getRuntimeGitIdentity();
     env = {
