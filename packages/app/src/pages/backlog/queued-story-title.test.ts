@@ -70,6 +70,15 @@ test("a late title never replaces what the person typed or picked", () => {
     { runConfigurationId: null }
   )
   assert.equal(lateTitleUpdate(mine, none, false), undefined)
+  // None to choose from (its project's are not known): its own stays.
+  assert.equal(
+    lateTitleUpdate(
+      { ...mine, runConfigurationId: "api" },
+      { ...none, configurations: [] },
+      false
+    ),
+    undefined
+  )
   // Nothing is saved before there is something to save.
   assert.equal(lateTitleUpdate(queued, asked, false), undefined)
 })

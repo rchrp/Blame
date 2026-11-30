@@ -64,8 +64,8 @@ export function useQueuedStoryTitles({
   const auth = useCloudAuth()
   const platform = usePlatform()
   const projectPath = useProjects().activeProject?.path
-  const runConfigurations =
-    useProjectInitialization()?.initialization?.runConfigurations
+  const environment = useProjectInitialization()
+  const runConfigurations = environment?.initialization?.runConfigurations
   // The request this window waits an answer for, and what it is saving.
   const asking = React.useRef(new Map<string, string>())
   const saving = React.useRef(new Set<string>())
@@ -80,6 +80,8 @@ export function useQueuedStoryTitles({
     })
   }, [])
   const { error, loading, projectId, stories } = backlog
+  // What there is to choose from is known, or that there is nothing.
+  const choosable = environment?.projectId === projectId
 
   const settle = useLatestCallback(() => {
     const now = Date.now()
@@ -101,7 +103,8 @@ export function useQueuedStoryTitles({
         story,
       })
       if (step.do === "forget") forget(storyId)
-      if (step.do === "ask" && story) ask(story, { ...kept, askedAt: now })
+      // As the story is now, with the run configurations there are now.
+      if (step.do === "ask" && story && choosable) write(story)
       if (step.do === "save" && story) save(story, kept, step.named)
       if (step.do === "wait" && step.until !== undefined)
         again = Math.min(again ?? step.until, step.until)
@@ -116,7 +119,7 @@ export function useQueuedStoryTitles({
     }
     run()
     return () => window.clearTimeout(timer)
-  }, [error, loading, projectId, settle, stories])
+  }, [choosable, error, loading, projectId, settle, stories])
   React.useEffect(() => subscribeStoryQueue(settle), [settle])
 
   function forget(storyId: string) {
@@ -180,9 +183,7 @@ export function useQueuedStoryTitles({
       model,
       projectId: story.projectId,
       prompt: story.summary,
-      runConfigurations: (runConfigurations ?? []).filter((configuration) =>
-        asked.configurations.includes(configuration.id)
-      ),
+      runConfigurations: runConfigurations ?? [],
       workspace: projectPath,
     }).then(
       (generated) => {
@@ -203,7 +204,6 @@ export function useQueuedStoryTitles({
     const configurations = runConfigurations ?? []
     const request = requestMark(story.summary)
     const kept = keptStoryTitles.get(story.id)
-    if (!queuedStoryNeedsTitle(story, configurations)) return
     if (
       kept?.request === request &&
       (kept.generated || asking.current.get(story.id) === request)
@@ -211,6 +211,8 @@ export function useQueuedStoryTitles({
       settle()
       return
     }
+    // What was kept is for another request, or the person gave it since.
+    if (!queuedStoryNeedsTitle(story, configurations)) return forget(story.id)
     ask(story, {
       askedAt: Date.now(),
       configurations: configurations.map(({ id }) => id),

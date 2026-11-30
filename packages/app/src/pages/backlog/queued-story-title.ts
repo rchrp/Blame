@@ -74,7 +74,12 @@ export function lateTitleUpdate(
   const update: UserStoryUpdate = {}
   if (!named && missingUserStoryTitle(story.title))
     update.title = generated.title
-  if (!configured && !configurations.includes(story.runConfigurationId ?? "")) {
+  // With none to choose from, none was chosen: the story keeps its own.
+  if (
+    !configured &&
+    configurations.length > 0 &&
+    !configurations.includes(story.runConfigurationId ?? "")
+  ) {
     const next = generated.runConfigurationId ?? null
     if (next !== (story.runConfigurationId ?? null))
       update.runConfigurationId = next
