@@ -1569,11 +1569,10 @@ function BlockedLocationBadge() {
 // toolbar's right and top (where the "not started" arrow points), kept
 // current as they change.
 function useRunnerActionsSize() {
-  const [element, setElement] = React.useState<HTMLDivElement | null>(null)
   const [size, setSize] = React.useState<RunnerActionsSize>({ width: 0 })
-  React.useLayoutEffect(() => {
+  const ref = React.useCallback((element: HTMLDivElement | null) => {
     if (!element) return
-    const observer = new ResizeObserver(() => {
+    const measure = () => {
       const box = element.getBoundingClientRect()
       // Hidden with its tab: it comes back as large.
       if (!box.width) return
@@ -1594,17 +1593,18 @@ function useRunnerActionsSize() {
             : undefined,
         width: Math.ceil(box.width),
       }
-      // Before it is painted: what makes room for it does not jump.
-      flushSync(() =>
-        setSize((current) =>
-          JSON.stringify(current) === JSON.stringify(next) ? current : next
-        )
+      setSize((current) =>
+        JSON.stringify(current) === JSON.stringify(next) ? current : next
       )
-    })
+    }
+    // Both before it is painted, so what makes room for it does not jump. An
+    // observer alone may only tell its first size a frame later.
+    measure()
+    const observer = new ResizeObserver(() => flushSync(measure))
     observer.observe(element)
     return () => observer.disconnect()
-  }, [element])
-  return [setElement, size] as const
+  }, [])
+  return [ref, size] as const
 }
 
 type RunnerActionsSize = {
