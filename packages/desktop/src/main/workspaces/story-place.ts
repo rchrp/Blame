@@ -16,7 +16,9 @@
 //
 // Nothing here changes anything. A command that could not run says nothing
 // of a worktree: the try fails, and the next one looks again. Only a clear
-// answer gives a story another worktree than the one it recorded. Without a
+// answer gives a story another worktree than the one it recorded: it then
+// starts from the branch it recorded, which has its commits, and each try
+// says where the other one is until the story records the new one. Without a
 // record, one that still cannot be read when Git works is left alone too.
 
 import { existsSync } from "node:fs";
@@ -49,7 +51,9 @@ export type StoryPlace = {
   locked?: boolean;
   /** Its story recorded nothing of it: it is taken only as a new one would be. */
   unrecorded?: boolean;
-  /** The story's worktrees that are not used, when another is made. */
+  /** The branch with the story's commits, when it is another one's. */
+  from?: string;
+  /** The story's worktrees that are not used. */
   others?: string[];
 };
 
@@ -58,7 +62,7 @@ export type FoundWorktree =
   /** Its whole folder is gone; `data` is where Git keeps the rest of it. */
   | { state: "no-folder"; data: string };
 
-/** Why a worktree without a record was not taken. */
+/** Why a worktree was not taken: only one without a record may be used. */
 export type NotTaken = "used" | "unreadable";
 
 // Each leaves a worktree behind: past these, something else is wrong.
@@ -80,7 +84,7 @@ export async function storyPlace(
     storyReference: string;
     title: string;
   },
-  /** The worktrees without a record that this try did not take. */
+  /** The worktrees that this try did not take. */
   notTaken: ReadonlyMap<string, NotTaken> = new Map(),
 ): Promise<StoryPlace> {
   const { mode, repositoryRoot, storyId } = input;
@@ -131,23 +135,42 @@ export async function storyPlace(
     );
   };
   const gitWorks = () => registeredWorktrees(repositoryRoot, mode);
+  /** Whether a branch is still to be made, or was by a try that then stopped. */
+  const isNewFrom = async (from: string, branch: string) => {
+    if (!(await branchExists(repositoryRoot, branch, mode))) return true;
+    const { stdout } = await runRuntimeGit(
+      repositoryRoot,
+      ["rev-parse", `refs/heads/${from}`, `refs/heads/${branch}`],
+      workspaceExecution(mode),
+    );
+    const [start, tip] = stdout.trim().split(/\r?\n/);
+    return start === tip;
+  };
 
   const others = new Set(locked.map(({ path }) => path));
+  /** Those of the story's that are not used when this one is. */
+  const othersThan = (path: string) =>
+    [...others].filter((other) => !samePath(other, path));
   const recorded = recordedPlace(input, base, placeOf);
   const taken = recorded && at(recorded.worktree);
+  const user =
+    recorded && worktrees.find(({ branch }) => branch === recorded.branch);
   if (recorded && taken) {
-    const first = await ours(recorded);
-    if (first) return first;
-    if (!ofAnotherStory(taken, lock)) {
+    const look = () =>
+      ours(recorded).catch((error: unknown) => {
+        throw unusableError(taken.path, error);
+      });
+    const theirs = ofAnotherStory(taken, lock);
+    let found = await look();
+    if (!found && !theirs) {
       // It is left only once a second look agrees, with Git at work between.
       await gitWorks();
-      const again = await ours(recorded);
-      if (again) return again;
-      others.add(taken.path);
+      found = await look();
     }
+    if (found && !notTaken.has(found.worktree)) return found;
+    if (!theirs) others.add(taken.path);
   } else if (recorded) {
     // All that may be left of it is its branch, to make its worktree on.
-    const user = worktrees.find(({ branch }) => branch === recorded.branch);
     // Another branch would start without its commits. Only the story's own
     // worktree may have it all the same: the one of another run mode.
     if (user && user.lock !== lock)
@@ -162,6 +185,14 @@ export async function storyPlace(
     )
       return recorded;
   }
+  // Another branch starts from the one the story recorded, unless it is that
+  // of another story, whose worktree is in its place.
+  const from =
+    recorded &&
+    !(taken && ofAnotherStory(taken, lock)) &&
+    (await branchExists(repositoryRoot, recorded.branch, mode))
+      ? recorded.branch
+      : undefined;
 
   for (const { branch, path } of onWindowsItself(mode) ? [] : locked) {
     const place = branch && placeOf(branch);
@@ -169,7 +200,7 @@ export async function storyPlace(
     if (!place || at(place.worktree)?.path !== path) continue;
     const found = await clearAnswer(() => ours(place), gitWorks);
     if (found && !notTaken.has(found.worktree))
-      return { ...found, unrecorded: true };
+      return { ...found, from, others: othersThan(path), unrecorded: true };
   }
 
   const own = ownStoryBranch(base, storyId);
@@ -185,14 +216,18 @@ export async function storyPlace(
   const inTheWay: string[] = [];
   for (const branch of new Set([named, own, ...copies.map((n) => own + n)])) {
     const place = placeOf(branch);
-    if (at(place.worktree)) {
-      const found = await clearAnswer(() => ours(place), gitWorks);
-      if (found && notTaken.get(found.worktree) !== "unreadable") return found;
+    const there = at(place.worktree);
+    if (there) {
+      // Nothing says that one of that name has the story's commits.
+      const found = !from && (await clearAnswer(() => ours(place), gitWorks));
+      if (found && notTaken.get(found.worktree) !== "unreadable")
+        return { ...found, others: othersThan(there.path) };
     } else if (
       (await isFree(place.worktree, mode)) &&
-      !worktrees.some((other) => other.branch === branch)
+      !worktrees.some((other) => other.branch === branch) &&
+      (!from || (await isNewFrom(from, branch)))
     )
-      return { ...place, others: [...others] };
+      return { ...place, from, others: [...others] };
     inTheWay.push(place.worktree);
   }
   throw new Error(
@@ -285,9 +320,17 @@ export async function findWorktree(input: {
   if (link === "no-link") return undefined;
   if (link === "no-folder") {
     const data = await worktreeData(repositoryRoot, path, mode);
-    return (await isWhole(data, mode))
-      ? { state: "no-folder", data }
-      : undefined;
+    if (!(await isWhole(data, mode))) return undefined;
+    // Its files come back from its index, which Git has to read.
+    const read = await clearAnswer(
+      async () => {
+        const args = [`--git-dir=${data}`, "ls-files", "--", ".git"];
+        await runRuntimeGit(repositoryRoot, args, workspaceExecution(mode));
+        return true;
+      },
+      () => registeredWorktrees(repositoryRoot, mode),
+    );
+    return read ? { state: "no-folder", data } : undefined;
   }
   const { stdout } = await runRuntimeGit(
     worktree,
@@ -485,6 +528,15 @@ export async function script(
 export function scriptError(message: string, error: unknown) {
   const why = commandText(error, "stderr").trim();
   return new Error(why ? `${message} ${why}` : message, { cause: error });
+}
+
+// It may hold work, and this may not last: only the person can leave it.
+function unusableError(worktree: string, error: unknown) {
+  const why = error instanceof Error ? error.message.trim() : "";
+  return new Error(
+    `This story's worktree, ${worktree}, cannot be used for now. ${why}\nIf this goes on, move that folder elsewhere: the story then starts from its commits, and its other changes stay in the folder you moved.`,
+    { cause: error },
+  );
 }
 
 // Its runtime VM has the worktrees of every other mode.
