@@ -7,9 +7,9 @@ import { createIndexablePageMetadata } from '@/lib/seo'
 import { homepageStructuredData } from '@/lib/structured-data'
 
 export const metadata = createIndexablePageMetadata({
-  title: 'Blame ADE — Run coding agents in parallel, each with its own live preview',
+  title: "Blame — Don't just read the diff. See your app run.",
   description:
-    'Free, open-source desktop app: run coding agents in parallel, each with its own worktree, ports, database, and live preview. No account needed.',
+    'Free, open-source desktop app that runs coding agents in parallel and gives every task its own running copy of your app: branch, containers, ports, and database. No account needed.',
   canonicalPath: '/',
 })
 

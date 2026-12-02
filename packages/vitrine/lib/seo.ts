@@ -6,7 +6,7 @@ import { absoluteSiteUrl, socialImagePath } from "@/lib/site";
 
 const socialImageUrl = absoluteSiteUrl(socialImagePath);
 const socialImageAlt =
-  "Blame ADE, the open-source ADE for parallel agents: a backlog of stories and one story's live preview";
+  "Blame, the open-source app that gives every coding task its own running copy of your app: a backlog of stories and one story's live preview";
 
 type IndexablePageMetadata = {
   canonicalPath: string;

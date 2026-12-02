@@ -56,7 +56,7 @@ const websiteStructuredData = {
   url: absoluteSiteUrl("/"),
   name: "Blame",
   description:
-    "The website of Blame, the open-source Agentic Development Environment (ADE) for AI coding agents.",
+    "The website of Blame, the open-source desktop app that gives every task a coding agent works on its own running copy of your app.",
   publisher: { "@id": organizationId },
   inLanguage: ["en", "fr"],
 };
@@ -86,17 +86,16 @@ function premiumOffer(cycle: PricingBillingCycle) {
 const softwareApplicationStructuredData = {
   "@type": "SoftwareApplication",
   "@id": applicationId,
-  name: "Blame ADE",
-  alternateName: "Blame",
+  name: "Blame",
   description:
-    "Blame ADE is an open-source Agentic Development Environment: a desktop app that runs coding agents in parallel, each with its own live preview. Every story gets its own branch, worktree, ports, and containers for the app and its services, so you try each change in its running app before you review and merge it. Free, no account needed, and it works with your Claude or ChatGPT plan or your own API keys.",
+    "Blame is a free, open-source desktop app that runs coding agents in parallel and gives every task its own running copy of your app: its own branch, containers, ports, and a fresh database if you want one. You try each change in its app, beside the diff, before you merge it. No account needed, and it works with your Claude or ChatGPT plan, an API key, or a local model.",
   url: absoluteSiteUrl("/"),
   downloadUrl: absoluteSiteUrl("/download"),
   installUrl: absoluteSiteUrl("/download"),
   releaseNotes: githubReleasesUrl,
   image: absoluteSiteUrl(socialImagePath),
   applicationCategory: "DeveloperApplication",
-  applicationSubCategory: "Agentic Development Environment",
+  applicationSubCategory: "Coding agents",
   license: licenseUrl,
   isAccessibleForFree: true,
   operatingSystem: "macOS 13 or later, Windows 10 or 11, Linux",
@@ -188,7 +187,7 @@ export const homepageStructuredData = {
     {
       ...webPage(
         "/",
-        "Blame ADE — Run coding agents in parallel, each with its own live preview",
+        "Blame — Don't just read the diff. See your app run.",
         softwareApplicationStructuredData.description,
       ),
       about: { "@id": applicationId },
@@ -244,8 +243,8 @@ export function downloadStructuredData(
       {
         ...webPage(
           "/download",
-          "Download Blame ADE",
-          "Download Blame ADE for macOS, Windows, and Linux, or install it with Homebrew. Free and open source, no account needed.",
+          "Download Blame",
+          "Download Blame for macOS, Windows, and Linux, or install it with Homebrew. Free and open source, no account needed.",
         ),
         about: { "@id": applicationId },
         breadcrumb: { "@id": `${url}#breadcrumb` },

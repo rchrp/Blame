@@ -30,7 +30,7 @@ export function llmsTxt() {
       `- [${page.data.title}](${absoluteSiteUrl(docsMarkdownPath(page))})${page.data.description ? `: ${page.data.description}` : ""}`,
   );
 
-  return `# Blame ADE
+  return `# Blame
 
 > ${productSummary}
 
@@ -40,7 +40,7 @@ Every page below is plain Markdown. A page of the website also answers in Markdo
 
 ## Product
 
-- [Overview](${absoluteSiteUrl("/index.md")}): what Blame is, how a story goes from backlog to merge, the Light Semantic Harness, platforms, and FAQ
+- [Overview](${absoluteSiteUrl("/index.md")}): what Blame is, why each task gets its own running app, how you review and merge, platforms, and FAQ
 - [Blame Cloud](${absoluteSiteUrl("/cloud.md")}): what is free and what Blame Cloud adds
 - [Download](${absoluteSiteUrl("/download.md")}): the latest release for macOS, Windows, and Linux, with requirements
 - [Full product text](${absoluteSiteUrl("/llms-full.txt")}): the three pages above in one file

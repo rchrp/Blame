@@ -11,9 +11,9 @@ import { publisher } from "@/lib/publisher";
 import { absoluteSiteUrl } from "@/lib/site";
 
 // The product pages as Markdown for AI agents. The text follows the pages
-// (app/product-story.tsx, app/harness-story.tsx, components/story/*, the
-// pricing and download pages) and the repository README; keep them in step
-// when the copy changes.
+// (the home page's story in components/home/*, the pricing and download
+// pages) and the repository README; keep them in step when the copy
+// changes. Like the pages, it promises only what the stable release ships.
 
 const { monthly, yearly } = pricingBillingOptions;
 const premiumPrice = `$${monthly.price}/month or $${yearly.price}/year`;
@@ -21,7 +21,7 @@ const demoVideoUrl = "https://youtu.be/cD6jASpIKQw";
 const studyUrl = absoluteSiteUrl("/research/light-semantic-harness-study.pdf");
 
 export const productSummary =
-  "Blame ADE is a free, open-source desktop app for macOS, Windows, and Linux that runs coding agents in parallel, each with its own live preview. Every story gets its own branch, worktree, ports, and containers for the app and its services, so agents work side by side without conflicts, and nothing merges until you approve it. No account needed: it works with your Claude or ChatGPT plan, or your own key for OpenAI, Anthropic, Gemini, OpenRouter, or any OpenAI-compatible API.";
+  "Blame is a free, open-source desktop app for macOS, Windows, and Linux that runs coding agents in parallel and gives every task its own running copy of your app: its own branch, containers, ports, and, if your app has a database, a fresh one of its own. You try each change in its app, beside the diff, before you merge it. No account needed: it works with your Claude or ChatGPT plan, an API key, or a local model, and everything runs on your computer.";
 
 const installCommands = [
   "- macOS: `brew install --cask rchrp/tap/blame`",
@@ -40,13 +40,11 @@ const keyLinks = [
 ].join("\n");
 
 export function homeMarkdown() {
-  return `# Blame ADE — Run coding agents in parallel, each with its own live preview
+  return `# Blame — Don't just read the diff. See your app run.
 
 > ${productSummary}
 
 ${keyLinks}
-
-Plan stories in a backlog, then run an agent on each of them at once. Each gets its own ports, database, and services, so you try every change in its running app before you review and merge it.
 
 Free and open source · No account needed · Works with your Claude or ChatGPT plan
 
@@ -56,85 +54,65 @@ ${installCommands}
 
 Then open Blame and choose Continue without an account. Install guide: ${absoluteSiteUrl("/docs/install")}
 
-## Worktrees isolate the code. Blame isolates the running app.
+## A diff doesn't run. Your app does.
 
-Run three agents in three worktrees and they still share one localhost:3000, one database, and one .env. Blame gives each story its own running app, from first prompt to merge.
+Your agents write code faster than you can check it. And what you check is a diff: it shows what changed, not that it works.
 
-## Three stories, three running apps, no conflicts
+## Three agents. One localhost:3000.
 
-Before an agent starts, Blame gives its story:
+Worktrees split the code. The port, the database, and the Docker stack stay shared, so agents break each other's work: one cannot start its dev server, another's migration fails on a table that already exists, a third tests someone else's app.
 
-- its own branch and worktree;
-- its own ports;
-- its own containers for the app and its services: database, cache, workers.
+## One task. One branch. One running app.
 
-Every story you queue starts at once, and you try each change in its own running app. Previews today cover web apps and APIs that run on Linux (the page in a built-in browser) and Linux GUI, Electron, and Tauri apps (a screen of the running app).
+Blame gives every task you hand an agent its own running copy of your app. Worktrees isolate the code. Blame isolates the whole app. Every task gets its own:
 
-## How a story goes from backlog to merge
+- branch, in its own worktree: nothing reaches yours until you merge;
+- ports, given out by Blame;
+- containers, for the app and its services (workers, cache);
+- database, fresh, migrated, and seeded (or the one in your .env, if you prefer);
+- environment variables;
+- preview, in a real browser beside the diff.
 
-1. Open Blame and choose Continue without an account, or sign in.
-2. Connect an AI provider: sign in with your Claude or ChatGPT plan, or paste an API key.
-3. Open a Git repository, or create a new project from a web stack. Blame prepares how the project runs in a preview.
-4. Write two or three user stories in the backlog and start an agent on each. They run at the same time.
-5. Open each story's Preview tab to try its own running copy of the app, then request changes, reject the work, or approve and merge.
+On macOS and Windows the containers run in Blame's own VM, so you do not need Docker Desktop.
 
-For a quick fix or a question about the code, skip the backlog and use Quick Chat.
+## It learns your project once
 
-## The backlog: every request gets a lane
+No scripts to write. A setup agent reads your code once and writes down how it runs: the app, its services, the install, the migrations, and the seed. You can read and change that setup on the Preview Environment page; a validator holds it to fixed rules, and a quick check runs it again on every commit.
 
-Write the outcome once. Blame gives it a lane that keeps the brief, the agent’s work, the review, and your decision together, from first draft to merge.
+## Open the app. Then read the diff.
 
-## Light Semantic Harness: sharper tools, smaller bills
+When an agent finishes, its app is ready to try. The agent has already opened it in a real browser to check its work, and the required checks ran again before it handed the task back. Click through the change like a user would, with the diff beside it, then Approve & Merge, open a PR, or Request Changes with a note. Nothing a task does reaches your branch without you.
 
-Same model, different harness. Blame’s agents find code by its structure, read only what they need, and edit only what they’ve read. Every agent works through five guarded tools:
+## Run as many as you like
 
-| Tool | What the agent does | What the harness guarantees |
-| --- | --- | --- |
-| \`search_code\` | Finds code by its structure | Declarations come from the syntax tree and the TypeScript project, not from text matches. |
-| \`read_code\` | Reads before it writes | Every read is recorded with the file version it saw. Unread code cannot be edited. |
-| \`edit_code\` | Edits declarations and files | An edit must match the exact text the agent read. Stale or ambiguous targets are refused, and batches are atomic. |
-| \`run_task\` | Runs commands and tests | Results are bound to the run and the source revision. A failing test stays failed, even behind a script that exits 0. |
-| \`finish_task\` | Hands the work back | Required checks run again on the final source. Missing or stale checks are reported as unverified, with the reason. |
+Every task has its own app, so none can step on another. Queue the backlog, and each story starts as soon as it can. A preview nobody uses for 5 minutes pauses and uses almost no memory; it wakes in about a second.
 
-Measured in the open: on six fresh cross-module TypeScript tasks audited by hand, the harness matched Cline’s 6/6 with 54% fewer tokens and a 39% lower estimated cost, with the same model (panel F61 of the study).
+## Hand it a whole goal
 
-- Study (PDF): ${studyUrl}
+In Orchestrator, describe an epic. The orchestrator splits it into tasks and runs them. A task joins the epic's branch only when its checks pass, and the last merge, into your branch, is yours.
+
+## There's more to like
+
+- A model for every task, or smart selection by cost and intelligence.
+- Component previews: one component on its own, light and dark, desktop and mobile.
+- Picture in Picture: every task's status, over any window.
+- Code Practices: your conventions, or a stricter standard, for every agent.
+- Desktop apps: Electron, Tauri, and Linux GUI apps get a preview too.
+- MCP servers: connect them once, and every agent can use them.
+- New projects: start from an empty folder with Next.js, React + Vite, Nuxt, Vue + Vite, or SvelteKit.
+
+## Your computer. Your code. Your plan.
+
+Blame is free and open source, for macOS, Windows, and Linux. There is no account to create, and agents send your code only to the AI provider you connect: your Claude plan through Claude Code, your ChatGPT plan, an API key (OpenAI, Anthropic, Gemini, OpenRouter, or any OpenAI-compatible API), or a local model.
+
+Blame Cloud, a paid option, adds previews in the cloud and deploys to Vercel: ${absoluteSiteUrl("/cloud")}.
+
+## Under the hood: the Light Semantic Harness
+
+Agents run on Blame's own engine. They work through five guarded tools: they find code by its structure, read before they edit, edit only what they read, run commands whose results are bound to the source, and hand the work back only after the required checks run again.
+
+- Study of the harness's earlier version (PDF): ${studyUrl}
 - Harness source: ${harnessSourceUrl}
-
-## Live previews and review: merge when it earns it
-
-Open the running app beside the story, read the diff and the checks, then approve, request changes, or reject. The agent moves fast. The decision stays yours. A Cloud Sandbox, part of Blame Cloud, can also run a story's agent and app in the cloud, so the story keeps going while your computer sleeps.
-
-## Parallel agents: run every agent on the model that fits
-
-Run an agent on every story you queue, each on its own model. Sign in with your Claude or ChatGPT plan, or bring your own key for OpenAI, Anthropic, Gemini, or OpenRouter (which also serves models such as xAI's, Mistral's, and DeepSeek's), plus any OpenAI-compatible API.
-
-## Code Practices: same rules for every agent
-
-Four practices, set project by project: coding style, unit tests, architecture, and commit messages. For each, agents either match what the codebase already does, or apply a stricter standard: explicit, typed, focused code with deliberate error handling; a TDD loop with ZOMBIES cases; Clean, Onion, and Hexagonal Architecture with ports and adapters; exact Conventional Commits. Blame detects which practices the project already follows.
-
-## Specialist agents: more perspective, only when it matters
-
-Focused specialists sharpen context, interface quality, verification, and risk. One lead agent stays responsible for the implementation.
-
-- Codebase Analyst: finds the right context.
-- Story Analyst: tightens the brief.
-- Frontend Design Specialist: refines the interface.
-- Test & Verification Analyst: plans the proof.
-- Risk & Review Analyst: challenges merge readiness.
-
-## Blame Cloud: change computers, keep every detail
-
-Open the same project on another computer and Blame restores the context around it.
-
-- Stories and conversations: every user story and its full conversation history stays linked to the project.
-- Code practices and preferences: your enabled practices and project preferences return exactly as you set them.
-- Provider connections: tokens and OAuth connections stay ready, so each provider works without another setup.
-- MCP configurations: every configured MCP server is restored when you move to another computer.
-
-## Project creation: from empty folder to agent-ready
-
-Choose a web stack. Blame generates the structure, tooling, environment files, and preview configuration inside the same workflow.
 
 ## Platforms
 
@@ -201,7 +179,7 @@ export function downloadMarkdown(release: {
     (artifact) =>
       `| ${artifact.platform} | ${artifact.architecture} | [${artifact.fileName}](${artifactUrl(artifact.fileName)}) | ${artifact.size}B | ${artifact.updatedAt} |`,
   );
-  return `# Download Blame ADE
+  return `# Download Blame
 
 > Free and open source, for macOS, Windows, and Linux. No account needed: open the app, choose Continue without an account, and your agents, worktrees, and previews run on your machine.
 

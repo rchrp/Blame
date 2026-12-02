@@ -14,9 +14,9 @@ import { loadLatestRelease } from './latest-release'
 import { artifactUrl, primaryArtifacts } from './artifacts'
 
 export const metadata = createIndexablePageMetadata({
-  title: 'Download Blame ADE for macOS, Windows, and Linux',
+  title: 'Download Blame for macOS, Windows, and Linux',
   description:
-    'Download Blame ADE, free and open source, for macOS (Apple silicon and Intel), Windows x64, and Linux (AppImage, Debian, and RPM packages), or install it with Homebrew. No account needed.',
+    'Download Blame, free and open source, for macOS (Apple silicon and Intel), Windows x64, and Linux (AppImage, Debian, and RPM packages), or install it with Homebrew. No account needed.',
   canonicalPath: '/download',
 })
 

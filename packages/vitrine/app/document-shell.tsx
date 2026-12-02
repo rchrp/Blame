@@ -49,7 +49,7 @@ export const rootMetadata: Metadata = {
   applicationName: "Blame",
   category: "technology",
   description:
-    "Blame ADE runs coding agents in parallel, each with its own live preview: its own worktree, ports, database, and services, on your machine. Free, open source, no account needed.",
+    "Blame runs coding agents in parallel and gives every task its own running copy of your app: its own branch, containers, ports, and database, on your computer. Free, open source, no account needed.",
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "any" },
