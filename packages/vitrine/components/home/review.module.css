@@ -1,9 +1,24 @@
 /* Review (review.tsx): the laptop, then two tiles with their captions. */
 
 .laptopStage {
+  width: calc(100% + 2 * var(--gutter));
+  max-width: 82rem;
+  margin: clamp(1.5rem, 3vw, 2.5rem) auto 0;
+  margin-left: max(calc(-1 * var(--gutter)), calc((100% - 82rem) / 2));
+}
+
+.laptop {
+  display: block;
+  transform-origin: 50% 70%;
+}
+
+/* The render's floor and glow fade out before its edges reach the page. */
+.laptop img {
+  display: block;
   width: 100%;
-  max-width: 68rem;
-  margin: clamp(3rem, 6vw, 5rem) auto 0;
+  height: auto;
+  -webkit-mask-image: radial-gradient(ellipse 62% 62% at 50% 46%, #000 68%, transparent 100%);
+  mask-image: radial-gradient(ellipse 62% 62% at 50% 46%, #000 68%, transparent 100%);
 }
 
 .tiles {

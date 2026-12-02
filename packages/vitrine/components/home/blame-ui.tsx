@@ -121,8 +121,10 @@ export function PreviewEnvironmentCard({ className }: { className?: string }) {
   );
 }
 
-// A story in review, as the laptop shows it: Blame's sidebar, the story's
-// drawer with its preview and, beside it, the diff and the decision.
+// A story in review: Blame's sidebar, the story's drawer with its preview
+// and, beside it, the diff and the decision. Not on the page: it is the
+// screen of the rendered laptop (see DESIGN.md, Art pipeline). Render it in
+// the review section to capture it again.
 export function ReviewScreen() {
   return (
     <div className={styles.screen} aria-hidden="true">

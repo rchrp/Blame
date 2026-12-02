@@ -5,19 +5,19 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { Check, ChevronDown, GitPullRequest, MousePointer2, Upload, X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { ScrollReveal } from "@/components/scroll-reveal";
-import { ReviewScreen } from "./blame-ui";
 import { BrowserFrame } from "./browser-frame";
 import home from "./home.module.css";
 import { HaldeSite } from "./halde";
-import { Laptop } from "./laptop";
 import { SectionHeader, Strong } from "./section";
 import styles from "./review.module.css";
 
-// The check: the task's app beside its diff, on a laptop whose lid opens as
-// it scrolls in, then how the agent checks its work and how you decide.
+// The check: the task's app beside its diff, on a laptop rendered in
+// three.js (blame-demo-motion, src/art/laptop-scene.ts) that comes forward
+// and lights up as it scrolls in, then how the agent checks its work and how
+// you decide.
 
 export function ReviewSection() {
-  const laptopRef = useRef<HTMLDivElement>(null);
+  const laptopRef = useRef<HTMLPictureElement>(null);
 
   useLayoutEffect(() => {
     const laptop = laptopRef.current;
@@ -25,21 +25,17 @@ export function ReviewSection() {
     gsap.registerPlugin(ScrollTrigger);
     const media = gsap.matchMedia();
     media.add("(prefers-reduced-motion: no-preference)", () => {
-      const part = (name: string) => laptop.querySelector(`[data-laptop="${name}"]`);
-      gsap
-        .timeline({
-          defaults: { ease: "none" },
-          scrollTrigger: {
-            trigger: laptop,
-            start: "top 95%",
-            end: "top 30%",
-            scrub: 0.5,
-          },
-        })
-        .fromTo(part("lid"), { rotateX: -78 }, { rotateX: 0, ease: "power2.out" }, 0)
-        .fromTo(part("display"), { filter: "brightness(0.15)" }, { filter: "brightness(1)" }, 0.25)
-        .fromTo([part("light"), part("floor")], { opacity: 0 }, { opacity: 1 }, 0.3)
-        .fromTo(laptop, { scale: 0.92, y: 40 }, { scale: 1, y: 0 }, 0);
+      gsap.fromTo(
+        laptop,
+        { scale: 0.86, y: 60, filter: "brightness(0.35)" },
+        {
+          scale: 1,
+          y: 0,
+          filter: "brightness(1)",
+          ease: "none",
+          scrollTrigger: { trigger: laptop, start: "top 100%", end: "top 25%", scrub: 0.5 },
+        },
+      );
     });
     return () => media.revert();
   }, []);
@@ -56,9 +52,17 @@ export function ReviewSection() {
       </div>
 
       <div className={styles.laptopStage}>
-        <Laptop ref={laptopRef}>
-          <ReviewScreen />
-        </Laptop>
+        <picture ref={laptopRef} className={styles.laptop}>
+          <source media="(min-width: 48rem)" srcSet="/art/laptop-review.webp" />
+          <img
+            src="/art/laptop-review-small.webp"
+            alt="A laptop showing Blame's review screen: the task's running app beside its diff, with Approve & Merge."
+            width={2000}
+            height={1286}
+            decoding="async"
+            loading="lazy"
+          />
+        </picture>
       </div>
 
       <div className={`${home.wide} ${styles.tiles}`}>

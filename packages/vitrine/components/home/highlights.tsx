@@ -176,7 +176,6 @@ export function HighlightsSection() {
           >
             <picture className={styles.ground}>
               <source media="(min-width: 48rem)" srcSet={`/art/ground-${slide.ground}-wide.webp`} />
-              {/* eslint-disable-next-line @next/next/no-img-element -- art-directed backdrop */}
               <img src={`/art/ground-${slide.ground}-tall.webp`} alt="" decoding="async" loading="lazy" />
             </picture>
             <p className={styles.caption}>
