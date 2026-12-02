@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
-import localFont from "next/font/local";
+import { Inter } from "next/font/google";
 import Script from "next/script";
 import { siteUrl } from "@/lib/site";
 
 // What every root layout shares, without a stylesheet: the website's
 // layouts load app/globals.css, the docs their own app/(docs)/docs.css.
 
-export const displayFont = localFont({
-  src: "./fonts/test-soehne-dreiviertelfett.woff2",
-  variable: "--font-soehne",
-  weight: "700",
-  style: "normal",
+// Inter for the whole website and the docs, with its optical sizes: large
+// titles get the tighter display cut by themselves.
+export const siteFont = Inter({
+  subsets: ["latin"],
+  axes: ["opsz"],
+  variable: "--font-inter",
   display: "swap",
 });
 

@@ -9,11 +9,11 @@
 
 /* The docs in the website's colors: its night-blue background and lavender
    links when dark (the default), and a light theme to match. Fonts are the
-   website's too: Arial for text, Söhne for titles. */
+   website's too: Inter, with semibold titles. */
 
 @theme {
-  --font-sans: Arial, Helvetica, ui-sans-serif, sans-serif;
-  --font-display: var(--font-soehne), Arial, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
   --color-fd-background: #fbfbfe;
   --color-fd-foreground: #0b0e1a;
@@ -61,13 +61,12 @@
 .font-display,
 .prose :is(h2, h3) {
   font-family: var(--font-display);
-  font-weight: 700;
-  letter-spacing: normal;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
-/* Arial has no medium weight: the UI labels in bold need a real bold. */
 .prose :where(strong) {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 ::selection {

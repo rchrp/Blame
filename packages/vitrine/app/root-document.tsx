@@ -1,4 +1,4 @@
-import { displayFont, GoogleTagManager } from "@/app/document-shell";
+import { siteFont, GoogleTagManager } from "@/app/document-shell";
 import { GitHubStarsProvider } from "@/components/github-stars";
 import { SiteFooter } from "@/components/site-footer";
 import { loadGitHubStars } from "@/lib/github-stars";
@@ -15,10 +15,8 @@ export async function RootDocument({ children, language }: RootDocumentProps) {
   const stars = await loadGitHubStars();
 
   return (
-    <html lang={language}>
-      <body
-        className={displayFont.variable}
-      >
+    <html lang={language} className={siteFont.variable}>
+      <body>
         <GoogleTagManager />
         <GitHubStarsProvider stars={stars}>
           {children}
