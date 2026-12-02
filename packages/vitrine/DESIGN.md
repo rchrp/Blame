@@ -46,7 +46,7 @@ A self-critique against Apple's page (December 2026) set these rules:
 - **What we stage must be worth looking at.** Apple shows pro work. The
   sample app is a photographer's portfolio, not a generic shop.
 - **Colour and contrast live in the pictures**: rendered skies behind the
-  highlights, the photographs, flowers in glass, a screen's light on a
+  highlights, the photographs, glowing orbs, a screen's light on a
   keyboard. The page around them stays black and quiet.
 - **Depth over decoration.** A laptop is a real 3D object with its light on
   the floor; images have feathered edges, never a visible box.
@@ -66,7 +66,7 @@ almost everywhere, colour only from what the sections show.
 - **Colour comes from pictures.** The sample app's photographs, the
   hero's ground rendered under five skies behind the highlight tiles (blue
   hour, aurora, violet, ember, electric blue), the wall of coloured copies,
-  abstract glass flowers, the light of a laptop's screen. Chrome stays
+  glowing orbs, the light of a laptop's screen. Chrome stays
   neutral: no gradients on buttons or text, no glows, no coloured borders.
 - **Every section is different.** Same black, same type, but each section
   changes one thing: layout (centred, text beside its visual, tiles), media frame
@@ -91,8 +91,8 @@ almost everywhere, colour only from what the sections show.
 | --- | --- | --- |
 | Tile | Radius 28, surface `#111113`, no border, caption under or inside | Highlights, small feature visuals |
 | Bordered frame | Radius 28, hairline `rgb(255 255 255 / 10%)`, black inside | The shared terminal, the trust card |
-| Laptop | A three.js render of a space black laptop, its screen showing Blame, its light on the keys and the floor | The review moment |
-| Flower | A three.js render of glass flowers on black, screened into the page | The statement, epics, trust |
+| Laptop | A three.js render of a real MacBook Pro model (CC BY, credited under it), its screen showing Blame, its light on the keys and the floor | The review moment |
+| Orb | A three.js render of glowing orbs on black, screened into the page: each task alive in its own sphere | The statement, epics, trust |
 | Card | Radius 28, surface `#161618`, centred content | Numbers |
 
 ### Tokens
@@ -138,7 +138,7 @@ copy lives in the code.
    you like; yours.
 2. **Statement** (pinned). Alone on the screen, a paragraph whose words
    light up as you scroll, then "A diff doesn't run. Your app does." over a
-   glass flower that opens: the app, alive.
+   glowing orb: the app, alive in its own sphere.
 3. **Collision.** "Three agents. One localhost:3000." One shared terminal
    where three agents write, one line at a time, and break each other.
 4. **The idea** (pinned). "One task. One branch. One running app." One app
@@ -155,13 +155,13 @@ copy lives in the code.
 8. **Parallel.** "Run as many as you like." A wall of coloured copies of the
    app drifting with the scroll, then a card with two numbers: 5 minutes
    until an idle preview pauses, about 1 second to wake it.
-9. **Epics.** "Hand it a whole goal." A tile where one stem opens into four
-   flowers above the goal, and its tasks pass their checks and join the epic
-   branch one after the other; the last merge waits for you.
+9. **Epics.** "Hand it a whole goal." A tile where four orbs float above the
+   goal, and its tasks pass their checks and join the epic branch one after
+   the other; the last merge waits for you.
 10. **There's more to like.** Tiles of different sizes, one feature and one
     line each: a model per task, component previews, Picture in Picture,
     Code Practices, desktop apps, MCP servers, new projects.
-11. **Trust.** One centred card under a closed glass bud: "Your computer.
+11. **Trust.** One centred card under a small blue orb: "Your computer.
     Your code. Your plan." Free,
     open source, no account, the provider you connect; provider logos. One
     quiet line about Blame Cloud under it.
@@ -172,8 +172,11 @@ copy lives in the code.
 
 The visuals never show Blame's own website as "the user's app": they show
 **Halde**, a landscape photographer's portfolio that sells prints in small
-editions, so orders and a database make sense. It is drawn in code
-(`halde.tsx`) around real photographs, in one variant per task:
+editions, so orders and a database make sense. It is a real page, built in
+`~/Documents/blame-demo-motion/halde` (one HTML page, its CSS and free
+Unsplash photos), exported per variant with `node scripts/export-halde.mjs`
+and shown in the story as images (`public/art/halde`, `halde.tsx`): its
+series fills the hero under a clear header, with the title in white.
 
 | Task | Branch | Port | Change |
 | --- | --- | --- | --- |
@@ -182,15 +185,13 @@ editions, so orders and a database make sense. It is drawn in code
 | US-14 Show what's left of each edition | `story/us-14-editions` | `:46025` | "3 of 25 left" and "Sold out" on prints |
 
 Two more variants, `exhibition` and `aurora`, only appear in the wall of
-copies.
-
-The photographs are free Unsplash photos (Unsplash License), resized to
-WebP in `public/art/photos`: lofoten `photo-1779991830181-f3493f08be2f`,
-bluehour `photo-1705520354258-302bf84134ce`, aurora-violet
+copies. The photographs are free Unsplash photos (Unsplash License):
+lofoten `photo-1779991830181-f3493f08be2f`, bluehour
+`photo-1705520354258-302bf84134ce`, aurora-violet
 `photo-1531366936337-7c912a4589a7`, dune `photo-1708748513828-2227f6d39c04`,
 aurora `photo-1517928260182-5688aead3066`, roses
-`photo-1502736842968-bcaab72d0700`, wave `photo-1510279770292-4b34de9f5c23`
-(and turquoise, lily, unused yet).
+`photo-1502736842968-bcaab72d0700`, wave `photo-1510279770292-4b34de9f5c23`,
+turquoise `photo-1494879540385-bc170b0878a7`.
 
 ## Art pipeline
 
@@ -201,13 +202,14 @@ Remotion stills on the installed Chrome, then converted with `cwebp` into
 | Still | Source | Output |
 | --- | --- | --- |
 | `Art-ground-<sky>-wide` / `-tall` | `art-stage.ts`, `palettes.ts`: the hero's ground under five skies | `ground-<sky>-wide.webp` (2000 px), `-tall.webp` (900 px) |
-| `Art-laptop-front` | `laptop-scene.ts`, screen texture `public/art/review-screen.png` | `laptop-review.webp`, `laptop-review-small.webp` |
-| `Art-flower-bloom`, `-branch`, `-bud` | `flower-scene.ts` | `flower-*.webp` |
+| `Art-laptop-model-silver` | `laptop-model-scene.ts`: "macbook pro M3 16 inch 2024" by jackbaeten (Sketchfab, CC BY 4.0, `public/art/models`), screen texture `public/art/review-screen.png` | `laptop-review.webp`, `laptop-review-small.webp` |
+| `Art-orb-single`, `-split`, `-cube` | `orb-scene.ts` | `orb-single.webp`, `orb-split.webp`, `orb-small.webp` |
 
 `npx remotion still src/index.ts <Still> out/art/<name>.png`, then
 `cwebp -q 82 -m 6 -resize <width> 0`. The laptop's screen texture is a 3x
-capture of `ReviewScreen` (`blame-ui.tsx`, shown in the page until the
-render replaced it).
+capture of `ReviewScreen` (`blame-ui.tsx`), rendered alone on a temporary
+page. The model's licence asks for credit: the review section shows it
+under the laptop.
 
 ## Code
 
