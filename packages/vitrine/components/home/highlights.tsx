@@ -24,7 +24,7 @@ const slides: Slide[] = [
   {
     id: "copies",
     lead: "Its own running app.",
-    rest: "Every task gets a branch, containers, ports and a database of its own.",
+    rest: "Every task gets a branch, containers, ports and, if your app has one, a database of its own.",
     visual: <CopiesVisual />,
   },
   {
