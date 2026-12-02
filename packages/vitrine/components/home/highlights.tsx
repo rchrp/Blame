@@ -18,35 +18,42 @@ import styles from "./highlights.module.css";
 // reduced motion nothing advances until the visitor presses play. The
 // "Watch the film" link opens the full demo.
 
-type Slide = { id: string; lead: string; rest: string; visual: ReactNode };
+// Each tile stands on the hero's ground under its own sky, rendered in
+// three.js (blame-demo-motion, src/art): wide on desktops, tall on phones.
+type Slide = { id: string; ground: string; lead: string; rest: string; visual: ReactNode };
 
 const slides: Slide[] = [
   {
     id: "copies",
+    ground: "blueHour",
     lead: "Its own running app.",
     rest: "Every task gets a branch, containers, ports and, if your app has one, a database of its own.",
     visual: <CopiesVisual />,
   },
   {
     id: "review",
+    ground: "aurora",
     lead: "See it before you merge.",
     rest: "Open the task's app beside its diff, and try the change like a user would.",
     visual: <ReviewVisual />,
   },
   {
     id: "setup",
+    ground: "violet",
     lead: "Set up once.",
     rest: "Blame learns how your project runs. There's no script to write.",
     visual: <PreviewEnvironmentCard className={styles.environment} />,
   },
   {
     id: "parallel",
+    ground: "ember",
     lead: "As many as you like.",
     rest: "Every task has its own app, so none steps on another.",
     visual: <BacklogVisual />,
   },
   {
     id: "yours",
+    ground: "electric",
     lead: "Yours.",
     rest: "Free, open source and on your computer. No account needed.",
     visual: <YoursVisual />,
@@ -167,6 +174,11 @@ export function HighlightsSection() {
             aria-roledescription="slide"
             aria-label={`${slideIndex + 1} of ${slides.length}`}
           >
+            <picture className={styles.ground}>
+              <source media="(min-width: 48rem)" srcSet={`/art/ground-${slide.ground}-wide.webp`} />
+              {/* eslint-disable-next-line @next/next/no-img-element -- art-directed backdrop */}
+              <img src={`/art/ground-${slide.ground}-tall.webp`} alt="" decoding="async" loading="lazy" />
+            </picture>
             <p className={styles.caption}>
               <Strong>{slide.lead}</Strong> {slide.rest}
             </p>

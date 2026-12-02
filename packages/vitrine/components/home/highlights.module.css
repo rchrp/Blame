@@ -84,26 +84,17 @@
   }
 }
 
-/* Each tile has its own deep colour, lit from below like a studio
-   backdrop: the colour of the story, held inside the pictures. */
-.slide[data-slide="copies"] {
-  background: radial-gradient(120% 80% at 70% 100%, #1e3a6e, #0b1730 70%);
+/* Each tile stands on a rendered ground (highlights.tsx). */
+.ground {
+  position: absolute;
+  inset: 0;
 }
 
-.slide[data-slide="review"] {
-  background: radial-gradient(120% 80% at 70% 100%, #1f5a3b, #0a2016 70%);
-}
-
-.slide[data-slide="setup"] {
-  background: radial-gradient(120% 80% at 75% 90%, #4a2b6e, #170d26 70%);
-}
-
-.slide[data-slide="parallel"] {
-  background: radial-gradient(120% 80% at 70% 100%, #8a3a1c, #2a0f06 70%);
-}
-
-.slide[data-slide="yours"] {
-  background: radial-gradient(90% 80% at 50% 70%, #1f4fd6, #06123a 70%);
+.ground img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .caption {
@@ -112,7 +103,8 @@
   max-width: 27rem;
   margin: 0;
   padding: clamp(1.5rem, 3.4vw, 2.75rem);
-  color: rgb(255 255 255 / 64%);
+  color: rgb(255 255 255 / 78%);
+  text-shadow: 0 1px 24px rgb(0 0 0 / 35%);
   font-size: clamp(1.25rem, 1rem + 0.7vw, 1.75rem);
   font-weight: 600;
   letter-spacing: -0.015em;
