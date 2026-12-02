@@ -1,10 +1,11 @@
 import { ScrollReveal } from "@/components/scroll-reveal";
-import { PreviewEnvironmentCard } from "./blame-ui";
+import { AppShot } from "./app-shot";
 import home from "./home.module.css";
 import styles from "./setup.module.css";
 
 // The how: Blame reads the project once and writes down how it runs. Text
-// on the left, the Preview Environment page on the right.
+// on the left, the real Preview Environment page on the right, as Blame
+// wrote it down for Halde.
 
 export function SetupSection() {
   return (
@@ -22,7 +23,7 @@ export function SetupSection() {
           </p>
         </ScrollReveal>
         <ScrollReveal className={`${home.tile} ${styles.tile}`} delay={120} distance={24}>
-          <PreviewEnvironmentCard className={styles.card} />
+          <AppShot shot="environment" className={styles.card} sizes="(min-width: 60rem) 45rem, 130vw" />
         </ScrollReveal>
       </div>
     </section>

@@ -13,13 +13,14 @@
   }
 }
 
+/* The page runs off the tile's right and bottom edges, large enough to
+   read. */
 .tile {
-  display: grid;
-  place-items: center;
-  padding: clamp(1.25rem, 4vw, 3.5rem);
+  height: clamp(22rem, 40vw, 33rem);
+  padding: clamp(1.5rem, 4vw, 3rem) 0 0 clamp(1.5rem, 4vw, 3rem);
 }
 
 .card {
-  font-size: clamp(0.75rem, 0.6rem + 0.45vw, 0.9375rem);
+  width: max(36rem, 128%);
   box-shadow: 0 2rem 4rem rgb(0 0 0 / 45%);
 }

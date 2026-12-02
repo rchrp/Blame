@@ -176,7 +176,7 @@
   }
 }
 
-/* 2. The app and, over it, its diff. */
+/* 2. The task's app in Blame and, over it, its diff. */
 .review {
   position: absolute;
   inset: 0;
@@ -184,31 +184,28 @@
 
 .reviewApp {
   position: absolute;
-  left: 6%;
-  bottom: 22%;
-  width: 82%;
+  left: 8%;
+  top: 38%;
+  width: 150%;
 }
 
 .reviewDiff {
   position: absolute;
   right: 5%;
   bottom: 6%;
-  width: 76%;
-  font-size: clamp(0.625rem, 0.4rem + 0.6vw, 0.8125rem);
-  box-shadow: 0 1.5rem 3rem rgb(0 0 0 / 55%);
+  width: 86%;
 }
 
 @media (min-width: 48rem) {
   .reviewApp {
-    left: 44%;
-    bottom: auto;
-    top: 9%;
-    width: 50%;
+    left: 42%;
+    top: 12%;
+    width: 72%;
   }
 
   .reviewDiff {
     right: auto;
-    left: 34%;
+    left: 30%;
     bottom: 7%;
     width: 46%;
   }
@@ -216,18 +213,19 @@
 
 /* 3. The Preview Environment page. */
 .environment {
+  width: calc(100% - 2.5rem);
   margin: 0 1.25rem 1.5rem;
-  font-size: clamp(0.6875rem, 0.55rem + 0.4vw, 0.875rem);
 }
 
 @media (min-width: 48rem) {
   .slide[data-slide="setup"] .visual {
     align-items: center;
     justify-content: flex-end;
-    padding-right: 7%;
+    padding-right: 6%;
   }
 
   .environment {
+    width: 58%;
     margin: 0;
   }
 }
@@ -237,19 +235,14 @@
   position: absolute;
   left: 8%;
   top: 34%;
-  width: 62rem;
-  overflow: hidden;
-  border: 1px solid rgb(255 255 255 / 12%);
-  border-radius: 1.25rem;
-  background: #0b0b0d;
-  box-shadow: 0 2rem 5rem rgb(0 0 0 / 50%);
-  font-size: 0.875rem;
+  width: 190%;
 }
 
 @media (min-width: 48rem) {
   .backlog {
     left: 18%;
     top: 26%;
+    width: 100%;
   }
 }
 

@@ -50,7 +50,7 @@
 
 .tile {
   display: grid;
-  aspect-ratio: 5 / 4;
+  aspect-ratio: 4 / 3;
   place-items: center;
   padding: clamp(1.25rem, 3vw, 2.5rem);
 }
@@ -81,113 +81,22 @@
   filter: drop-shadow(0 2px 6px rgb(0 0 0 / 50%));
 }
 
-.checkList {
+/* Blame's report of the agent's turn, over its app. */
+.checkReport {
   position: absolute;
-  right: 0;
-  bottom: -6%;
-  display: grid;
-  gap: 0.5rem;
-  padding: 1rem 1.125rem;
-  border: 1px solid rgb(255 255 255 / 10%);
-  border-radius: 1rem;
-  background: rgb(22 22 24 / 92%);
-  -webkit-backdrop-filter: blur(14px);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 16px 40px rgb(0 0 0 / 50%);
-  font-size: clamp(0.6875rem, 0.55rem + 0.4vw, 0.875rem);
+  right: -2%;
+  bottom: -10%;
+  width: 84%;
 }
 
-.checkList p {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 0;
-  color: #e5e5ea;
-  white-space: nowrap;
-}
-
-.checkList svg {
-  width: 1.1em;
-  height: 1.1em;
-  flex: none;
-  color: #5fd68f;
-}
-
-.checkList code {
-  font-family: var(--code);
-}
-
-/* The decision: a note to send back, or the merge and its options. */
+/* The decision: the note to send back, and the merge and its options. */
 .decision {
   display: grid;
   width: 100%;
-  max-width: 24rem;
-  gap: 0.875rem;
-  font-size: clamp(0.75rem, 0.6rem + 0.4vw, 0.9375rem);
+  gap: 1rem;
 }
 
-.note {
-  padding: 0.875rem 1rem;
-  border: 1px solid rgb(255 255 255 / 10%);
-  border-radius: 0.875rem;
-  background: #19191b;
-  color: #e5e5ea;
-  line-height: 1.45;
-}
-
-.buttons {
-  display: flex;
-  justify-content: flex-end;
-  gap: 0.5rem;
-}
-
-.reject,
-.request,
-.approve,
-.menuItem {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.55rem 0.875rem;
-  border-radius: 0.625rem;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.reject svg,
-.request svg,
-.approve svg,
-.menuItem svg {
-  width: 1.1em;
-  height: 1.1em;
-  flex: none;
-}
-
-.reject {
-  color: #ff6b6f;
-}
-
-.request {
-  background: #1f9d55;
-  color: #fff;
-}
-
-.menu {
-  display: grid;
-  gap: 0.25rem;
+.actions {
   justify-self: end;
-  padding: 0.375rem;
-  border: 1px solid rgb(255 255 255 / 10%);
-  border-radius: 0.875rem;
-  background: #19191b;
-}
-
-.approve {
-  background: #1f9d55;
-  color: #fff;
-}
-
-.menuItem {
-  color: #e5e5ea;
-  font-weight: 500;
+  width: 48%;
 }

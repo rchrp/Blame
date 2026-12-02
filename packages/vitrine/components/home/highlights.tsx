@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { VideoSources } from "@/components/demo-video";
 import { fullDemoVideo } from "@/lib/demo-media";
-import { BacklogBoard, DiffPanel, PreviewEnvironmentCard } from "./blame-ui";
+import { AppShot } from "./app-shot";
 import { BrowserFrame } from "./browser-frame";
 import home from "./home.module.css";
 import { HaldeSite, type HaldeVariant } from "./halde";
@@ -42,7 +42,7 @@ const slides: Slide[] = [
     ground: "violet",
     lead: "Set up once.",
     rest: "Blame learns how your project runs. There's no script to write.",
-    visual: <PreviewEnvironmentCard className={styles.environment} />,
+    visual: <AppShot shot="environment" className={styles.environment} />,
   },
   {
     id: "parallel",
@@ -291,23 +291,19 @@ function CopiesVisual() {
   );
 }
 
+// The task's app in Blame's preview, and its diff over it.
 function ReviewVisual() {
   return (
     <div className={styles.review}>
-      <BrowserFrame className={styles.reviewApp} address="localhost:46025">
-        <HaldeSite variant="editions" />
-      </BrowserFrame>
-      <DiffPanel className={styles.reviewDiff} />
+      <AppShot shot="preview" window className={styles.reviewApp} />
+      <AppShot shot="diff" className={styles.reviewDiff} />
     </div>
   );
 }
 
+// The backlog, every task with its own app.
 function BacklogVisual() {
-  return (
-    <div className={styles.backlog}>
-      <BacklogBoard />
-    </div>
-  );
+  return <AppShot shot="backlog" window className={styles.backlog} sizes="(min-width: 48rem) 70vw, 140vw" />;
 }
 
 function YoursVisual() {

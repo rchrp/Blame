@@ -2,9 +2,10 @@
 
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
-import { Check, ChevronDown, GitPullRequest, MousePointer2, Upload, X } from "lucide-react";
+import { MousePointer2 } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { ScrollReveal } from "@/components/scroll-reveal";
+import { AppShot } from "./app-shot";
 import { BrowserFrame } from "./browser-frame";
 import home from "./home.module.css";
 import { HaldeSite } from "./halde";
@@ -98,6 +99,7 @@ export function ReviewSection() {
   );
 }
 
+// The agent in the task's app, and what it reported in Blame.
 function AgentCheck() {
   return (
     <div className={styles.check}>
@@ -105,45 +107,17 @@ function AgentCheck() {
         <HaldeSite variant="editions" />
         <MousePointer2 className={styles.cursor} strokeWidth={1.5} />
       </BrowserFrame>
-      <div className={styles.checkList}>
-        <p>
-          <Check strokeWidth={2.25} /> Opened <code>localhost:46025</code>
-        </p>
-        <p>
-          <Check strokeWidth={2.25} /> Saw &ldquo;3 of 25 left&rdquo; on Dune
-        </p>
-        <p>
-          <Check strokeWidth={2.25} /> 24 tests passed on the final code
-        </p>
-      </div>
+      <AppShot shot="check" className={styles.checkReport} sizes="(min-width: 48rem) 36vw, 80vw" />
     </div>
   );
 }
 
+// A note to send back, and the merge, as Blame shows them.
 function Decision() {
   return (
     <div className={styles.decision}>
-      <div className={styles.note}>
-        On phones the badge wraps onto two lines. Keep it on one.
-      </div>
-      <div className={styles.buttons}>
-        <span className={styles.reject}>
-          <X strokeWidth={2} /> Reject
-        </span>
-        <span className={styles.request}>Request Changes</span>
-      </div>
-      <div className={styles.menu}>
-        <span className={styles.approve}>
-          <Check strokeWidth={2.25} /> Approve &amp; Merge
-          <ChevronDown strokeWidth={2} />
-        </span>
-        <span className={styles.menuItem}>
-          <Upload strokeWidth={1.75} /> Approve, Merge &amp; Push
-        </span>
-        <span className={styles.menuItem}>
-          <GitPullRequest strokeWidth={1.75} /> Open PR
-        </span>
-      </div>
+      <AppShot shot="note" sizes="(min-width: 48rem) 36vw, 80vw" />
+      <AppShot shot="actions" className={styles.actions} sizes="(min-width: 48rem) 18vw, 40vw" />
     </div>
   );
 }

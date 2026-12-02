@@ -1,13 +1,14 @@
-import { Check, Plug } from "lucide-react";
+import { Plug } from "lucide-react";
 import type { ReactNode } from "react";
 import { ScrollReveal } from "@/components/scroll-reveal";
-import { StatusChip } from "./blame-ui";
+import { AppShot } from "./app-shot";
 import home from "./home.module.css";
 import { SectionHeader, Strong } from "./section";
 import styles from "./extras.module.css";
 
 // The little things: tiles of different sizes, each one feature with one
-// short line and its own small picture.
+// short line and its own small picture, Blame's own screens where it has
+// one (app-shot.tsx).
 
 export function ExtrasSection() {
   return (
@@ -18,16 +19,16 @@ export function ExtrasSection() {
 
       <div className={`${home.wide} ${home.media} ${styles.grid}`}>
         <Tile className={styles.wideTile} lead="A model for every task." rest="Or let Blame pick by cost and intelligence.">
-          <ModelPicker />
+          <AppShot shot="models" className={styles.models} sizes="(min-width: 48rem) 24rem, 80vw" />
         </Tile>
         <Tile lead="Component previews." rest="One component, light and dark, desktop and mobile.">
           <ComponentStates />
         </Tile>
-        <Tile lead="Picture in Picture." rest="Every task's status, over any window.">
-          <PictureInPicture />
+        <Tile bleed lead="Picture in Picture." rest="Every task's status, over any window.">
+          <AppShot shot="pip" window className={styles.pip} sizes="(min-width: 48rem) 18rem, 70vw" />
         </Tile>
-        <Tile lead="Code Practices." rest="Your conventions, for every agent.">
-          <Practices />
+        <Tile bleed lead="Code Practices." rest="Your conventions, for every agent.">
+          <AppShot shot="practices" className={styles.practices} sizes="(min-width: 48rem) 22rem, 85vw" />
         </Tile>
         <Tile lead="Desktop apps too." rest="Electron, Tauri and Linux apps get a preview.">
           <DesktopApp />
@@ -36,19 +37,22 @@ export function ExtrasSection() {
           <McpServers />
         </Tile>
         <Tile className={styles.halfTile} lead="Start from an empty folder." rest="Pick a web stack. Blame sets up the rest.">
-          <Stacks />
+          <AppShot shot="stacks" className={styles.stacks} sizes="(min-width: 48rem) 32rem, 85vw" />
         </Tile>
       </div>
     </section>
   );
 }
 
+// bleed: the picture runs off the tile's bottom edge.
 function Tile({
+  bleed,
   children,
   className,
   lead,
   rest,
 }: {
+  bleed?: boolean;
   children: ReactNode;
   className?: string;
   lead: string;
@@ -59,31 +63,10 @@ function Tile({
       <p className={styles.caption}>
         <Strong>{lead}</Strong> {rest}
       </p>
-      <div className={styles.picture} aria-hidden="true">
+      <div className={styles.picture} data-bleed={bleed || undefined} aria-hidden="true">
         {children}
       </div>
     </ScrollReveal>
-  );
-}
-
-function ModelPicker() {
-  const models = [
-    { name: "Claude Opus 5.5", maker: "Anthropic", tier: "Smarter" },
-    { name: "Claude Sonnet 5.5", maker: "Anthropic", tier: "Balanced", picked: true },
-    { name: "GPT-6.2", maker: "OpenAI", tier: "Balanced" },
-    { name: "Claude Haiku 5.5", maker: "Anthropic", tier: "Cheaper" },
-  ];
-  return (
-    <div className={styles.models}>
-      {models.map((model) => (
-        <div key={model.name} className={styles.model} data-picked={model.picked || undefined}>
-          <span className={styles.modelName}>{model.name}</span>
-          <span className={styles.modelMaker}>{model.maker}</span>
-          <span className={styles.modelTier}>{model.tier}</span>
-          {model.picked ? <Check className={styles.modelCheck} strokeWidth={2.25} /> : null}
-        </div>
-      ))}
-    </div>
   );
 }
 
@@ -97,42 +80,6 @@ function ComponentStates() {
             Buy print
           </span>
         </div>
-      ))}
-    </div>
-  );
-}
-
-function PictureInPicture() {
-  return (
-    <div className={styles.pip}>
-      <p className={styles.pipTitle}>halde-site</p>
-      <p className={styles.pipRow}>
-        <span>Winter Light series</span>
-        <StatusChip status="Running" />
-      </p>
-      <p className={styles.pipRow}>
-        <span>Dark theme</span>
-        <StatusChip status="Running" />
-      </p>
-      <p className={styles.pipRow}>
-        <span>Edition badges</span>
-        <StatusChip status="Review" />
-      </p>
-    </div>
-  );
-}
-
-function Practices() {
-  return (
-    <div className={styles.practices}>
-      <p className={styles.segmented}>
-        <span data-active>Match codebase</span>
-        <span>Pro standard</span>
-      </p>
-      {["Coding style", "Unit tests", "Commits"].map((practice) => (
-        <p key={practice} className={styles.practice}>
-          <Check strokeWidth={2.25} /> {practice}
-        </p>
       ))}
     </div>
   );
@@ -167,23 +114,6 @@ function McpServers() {
           <span>{server}</span>
           <span className={styles.toggle} />
         </p>
-      ))}
-    </div>
-  );
-}
-
-function Stacks() {
-  return (
-    <div className={styles.stacks}>
-      {["Next.js", "React + Vite", "Nuxt", "Vue + Vite", "SvelteKit"].map((stack) => (
-        <span key={stack} data-stack={stack}>
-          {stack}
-        </span>
-      ))}
-      {["PostgreSQL", "MySQL", "SQLite", "MongoDB"].map((database) => (
-        <span key={database} data-database>
-          {database}
-        </span>
       ))}
     </div>
   );

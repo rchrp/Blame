@@ -1,0 +1,22 @@
+/* A screen of the real app (app-shot.tsx): a part of its window, or the
+   whole window, on the page's black. */
+
+.shot {
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  border-radius: 0.875rem;
+  background: #0b0b0d;
+  outline: 1px solid rgb(255 255 255 / 11%);
+  outline-offset: -1px;
+  box-shadow: 0 1.5rem 3.5rem rgb(0 0 0 / 55%);
+}
+
+/* A whole window: a dark rim outside its light edge, and a deeper shadow. */
+.shot[data-window] {
+  border-radius: 0.75rem;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 70%),
+    0 2rem 5rem rgb(0 0 0 / 60%);
+}
