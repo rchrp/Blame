@@ -94,7 +94,8 @@ almost everywhere, colour only from what the sections show.
 | Laptop | A three.js render of a real MacBook Pro model (CC BY, credited under it, the maker's logo left out), played frame by frame by the scroll: shut in the dark, it opens, its screen comes on and lights the keys and the floor, and the real app works on it | The review moment |
 | App shot | A capture of the real app on Halde (`app-shot.tsx`): a whole window or a part of one, radius 12-14, hairline edge, deep shadow; or bare, its background keyed out, laid straight on its tile (the decision's buttons) | Highlights, setup, review, epics, extras |
 | Browser window | Safari's dark toolbar redrawn (`browser-frame.tsx`): lights, history, a centred address field, the user's app inside. Each window is its own stack, so its light edge never shows over a window laid on it | The copies, the agent's check |
-| Orb | A three.js render of glowing orbs on black, screened into the page: each task alive in its own sphere | The statement, epics, trust |
+| Live orb | A glass sphere drawn in WebGL (`orb.tsx`), lit by the light that runs around a working story's card in Blame (its "story-progress" border effect: the same blue to sky ramp, stroke, near and far glow), turning around its rim and scattered into the glass | The statement |
+| Orb | A three.js render of glowing orbs on black, screened into the page: each task alive in its own sphere | Epics, trust |
 | Card | Radius 28, surface `#161618`, centred content | Numbers |
 
 ### Tokens
@@ -140,8 +141,11 @@ copy lives in the code.
    its own running app; see it before you merge; set up once; as many as
    you like; yours.
 2. **Statement** (pinned). Alone on the screen, a paragraph whose words
-   light up as you scroll, then "A diff doesn't run. Your app does." over a
-   glowing orb: the app, alive in its own sphere.
+   light up as you scroll, then "A diff doesn't run. Your app does.", both
+   lines centred over the live orb. The orb is dark glass under the first
+   line and comes on with the second, lit like a story's card while its
+   agent works; once on, its light keeps turning and its glow breathes.
+   With reduced motion it is drawn once, on.
 3. **Collision.** "Three agents. One localhost:3000." One terminal window
    split in three panes, one per agent, with real commands: the first dev
    server takes port 3000, the second fails with `EADDRINUSE`, the third
@@ -217,7 +221,7 @@ Everything is made in `~/Documents/blame-demo-motion`, then converted with
 | Composition | Source | Output |
 | --- | --- | --- |
 | `Art-ground-<sky>-wide` / `-tall` | `art-stage.ts`, `palettes.ts`: the hero's ground under five skies | `ground-<sky>-wide.webp` (2000 px), `-tall.webp` (900 px) |
-| `Art-orb-single`, `-split`, `-cube` | `orb-scene.ts` | `orb-single.webp`, `orb-split.webp`, `orb-small.webp` |
+| `Art-orb-split`, `-cube` | `orb-scene.ts` | `orb-split.webp`, `orb-small.webp` |
 | `Art-laptop-sequence` (120 frames) | `LaptopSequence.tsx`, `laptop-model-scene.ts`: "macbook pro M3 16 inch 2024" by jackbaeten (Sketchfab, CC BY 4.0, `public/art/models`), its lid turned on its hinge, its screen fed with the app's frames (at 2x, unfogged, at full brightness), 3000 × 2000 | `laptop/000-119.webp` (2550 × 1700), `laptop/small/` (1200 × 800) |
 
 Stills: `npx remotion still src/index.ts <Still> out/art/<name>.png`, then
@@ -247,7 +251,8 @@ asks for credit: the review section shows it under the laptop.
   Shared pieces: `home.module.css` (tokens, type, frames), `section.tsx`
   (header and lead), `browser-frame.tsx`, `halde.tsx` (the sample app),
   `app-shot.tsx` (captures of the real app), `laptop-sequence.tsx` (frames
-  played by the scroll) and `use-scroll-progress.ts` (scroll-driven
+  played by the scroll), `orb.tsx` (the live orb, one WebGL shader drawn
+  only while on screen) and `use-scroll-progress.ts` (scroll-driven
   values). Reveals use
   `components/scroll-reveal.tsx`.
 - The laptop's stage sticks with CSS (`position: sticky`) and draws its
