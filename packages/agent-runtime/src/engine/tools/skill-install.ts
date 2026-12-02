@@ -7,8 +7,9 @@
 //   checked; the skill goes into a staging folder, then is renamed into place;
 // - files are copied as inert data (never made executable, never run), and
 //   scripts among them are reported;
-// - only github.com's API and raw.githubusercontent.com are fetched, plus one
-//   https URL that names a `SKILL.md` file itself;
+// - only github.com's API (for the commit) and the repository's archive on
+//   codeload.github.com are fetched, plus one SKILL.md on GitHub's raw or
+//   gist hosts;
 // - an existing skill is never overwritten.
 
 import {
@@ -23,10 +24,14 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { parse as parseYaml } from "yaml";
 
-const maxFiles = 40;
-const maxFileBytes = 200 * 1024;
-const maxTotalBytes = 1024 * 1024;
-const maxDepth = 3;
+import { type ArchiveTree, fetchArchive } from "./skill-archive.js";
+
+const maxFiles = 5000;
+const maxFileBytes = 5 * 1024 * 1024;
+const maxTotalBytes = 50 * 1024 * 1024;
+const maxDepth = 8;
+// What an answer to the model lists of a large skill's files.
+const listedFiles = 50;
 const nameRule = /^[a-z0-9][a-z0-9._-]{0,63}$/i;
 const scriptExtensions =
   /\.(?:sh|bash|zsh|py|rb|js|mjs|cjs|ts|pl|ps1|bat|cmd)$/i;
@@ -43,7 +48,9 @@ export type SkillCandidate = {
 export type CheckedSkill = {
   name: string;
   description: string;
+  /** The first files, in a large skill; `fileCount` counts them all. */
   files: string[];
+  fileCount: number;
   scripts: string[];
   /** The first lines of the instructions, to read before installing. */
   preview: string;
@@ -106,134 +113,89 @@ export async function fetchSkill(
 ): Promise<SkillCandidate> {
   const github = parseGithubSource(source);
   if (!github) return fetchSingleFile(source, fetchImplementation);
-  const get = githubGetter(fetchImplementation);
   // Everything is read at one commit, so the skill cannot change midway.
-  const commit = await get.commit(github).catch(() => undefined);
-  const pinned = commit ? { ...github, ref: commit } : github;
-  const root = await locateSkill(pinned, get);
+  const commit = await githubCommit(github, fetchImplementation).catch(
+    () => undefined,
+  );
+  const tree = await fetchArchive(
+    github.owner,
+    github.repo,
+    commit ?? github.ref ?? "HEAD",
+    github.path,
+    fetchImplementation,
+  );
+  const root = locateSkill(tree, github.path);
+  const prefix = root ? `${root}/` : "";
   const files: SkillFile[] = [];
   let total = 0;
-  const walk = async (path: string, relative: string, depth: number) => {
-    const listing = await get.contents(pinned, path);
-    if (!Array.isArray(listing)) throw new Error(`${path} is not a folder.`);
-    for (const entry of listing) {
-      if (entry.name.startsWith(".git")) continue;
-      const here = relative ? `${relative}/${entry.name}` : entry.name;
-      if (entry.type === "dir") {
-        if (depth >= maxDepth)
-          throw new Error("The skill nests folders too deeply.");
-        await walk(entry.path, here, depth + 1);
-      } else if (entry.type === "file") {
-        if (files.length >= maxFiles)
-          throw new Error(`The skill has more than ${maxFiles} files.`);
-        if (entry.size > maxFileBytes)
-          throw new Error(`${here} is larger than ${maxFileBytes / 1024} KB.`);
-        total += entry.size;
-        if (total > maxTotalBytes)
-          throw new Error("The skill is larger than 1 MB.");
-        files.push({ path: here, data: await get.file(entry.download_url) });
-      }
-    }
-  };
-  await walk(root.path, "", 0);
+  for (const [path, data] of tree.data) {
+    if (!path.startsWith(prefix)) continue;
+    const here = path.slice(prefix.length);
+    if (here.split("/").length - 1 > maxDepth)
+      throw new Error("The skill nests folders too deeply.");
+    if (files.length >= maxFiles)
+      throw new Error(`The skill has more than ${maxFiles} files.`);
+    if (data.length > maxFileBytes)
+      throw new Error(`${here} is larger than ${megabytes(maxFileBytes)}.`);
+    total += data.length;
+    if (total > maxTotalBytes)
+      throw new Error(`The skill is larger than ${megabytes(maxTotalBytes)}.`);
+    files.push({ path: here, data });
+  }
   return {
-    source: `github:${github.owner}/${github.repo}${root.path ? `/${root.path}` : ""}`,
+    source: `github:${github.owner}/${github.repo}${root ? `/${root}` : ""}`,
     ...(commit ? { commit } : {}),
     files,
   };
 }
 
-type Entry = {
-  name: string;
-  path: string;
-  type: "file" | "dir";
-  size: number;
-  download_url: string;
-};
+function megabytes(bytes: number) {
+  return `${bytes / 1024 / 1024} MB`;
+}
 
-function githubGetter(fetchImplementation: Fetch) {
-  const headers = {
-    accept: "application/vnd.github+json",
-    "user-agent": "Blame",
-  };
-  const json = async (url: string) => {
-    const response = await fetchImplementation(url, { headers });
-    if (response.status === 404)
-      throw new Error(
-        "GitHub has no such repository or path (or it is private).",
-      );
-    if (response.status === 403 || response.status === 429)
-      throw new Error(
-        "GitHub refused the request (rate limit); try again in a few minutes.",
-      );
-    if (!response.ok) throw new Error(`GitHub answered ${response.status}.`);
-    return (await response.json()) as unknown;
-  };
-  return {
-    async contents(source: GithubSource, path: string) {
-      const query = source.ref ? `?ref=${encodeURIComponent(source.ref)}` : "";
-      const encoded = path.split("/").map(encodeURIComponent).join("/");
-      return (await json(
-        `https://api.github.com/repos/${source.owner}/${source.repo}/contents/${encoded}${query}`,
-      )) as Entry[] | Entry;
+async function githubCommit(source: GithubSource, fetchImplementation: Fetch) {
+  const response = await fetchImplementation(
+    `https://api.github.com/repos/${source.owner}/${source.repo}/commits/${encodeURIComponent(source.ref ?? "HEAD")}`,
+    {
+      headers: {
+        accept: "application/vnd.github+json",
+        "user-agent": "Blame",
+      },
     },
-    async commit(source: GithubSource) {
-      const ref = source.ref ?? "HEAD";
-      const value = (await json(
-        `https://api.github.com/repos/${source.owner}/${source.repo}/commits/${encodeURIComponent(ref)}`,
-      )) as { sha?: unknown };
-      return typeof value.sha === "string" ? value.sha : undefined;
-    },
-    async file(url: string) {
-      if (new URL(url).hostname !== "raw.githubusercontent.com")
-        throw new Error(
-          "GitHub pointed at a file outside raw.githubusercontent.com.",
-        );
-      const response = await fetchImplementation(url, {
-        headers: { "user-agent": "Blame" },
-      });
-      if (!response.ok)
-        throw new Error(`GitHub answered ${response.status} for a file.`);
-      return Buffer.from(await response.arrayBuffer());
-    },
-  };
+  );
+  if (!response.ok) return undefined;
+  const value = (await response.json()) as { sha?: unknown };
+  return typeof value.sha === "string" ? value.sha : undefined;
 }
 
 // The folder with the SKILL.md: the one named, or the only skill under it.
-async function locateSkill(
-  source: GithubSource,
-  get: ReturnType<typeof githubGetter>,
-) {
-  const listing = await get.contents(source, source.path);
-  if (!Array.isArray(listing))
+function locateSkill(tree: ArchiveTree, path: string) {
+  if (tree.files.has(path))
     throw new Error("Name the skill's folder, not a single file.");
-  if (
-    listing.some((entry) => entry.type === "file" && entry.name === "SKILL.md")
-  )
-    return { path: source.path };
-  const candidates: string[] = [];
-  for (const folder of [source.path, join(source.path, "skills")]) {
-    const inner =
-      folder === source.path
-        ? listing
-        : await get.contents(source, folder).catch((): Entry[] => []);
-    if (!Array.isArray(inner)) continue;
-    for (const entry of inner)
-      if (entry.type === "dir") candidates.push(entry.path);
-  }
+  if (!tree.folders.has(path))
+    throw new Error(
+      "GitHub has no such repository or path (or it is private).",
+    );
+  const inside = (folder: string, name: string) =>
+    folder ? `${folder}/${name}` : name;
+  if (tree.files.has(inside(path, "SKILL.md"))) return path;
   const found: string[] = [];
-  for (const path of candidates.slice(0, 30)) {
-    const inner = await get.contents(source, path).catch((): Entry[] => []);
-    if (
-      Array.isArray(inner) &&
-      inner.some((entry) => entry.name === "SKILL.md")
-    )
-      found.push(path);
+  for (const folder of [path, inside(path, "skills")]) {
+    const depth = folder ? folder.split("/").length + 1 : 1;
+    for (const candidate of tree.folders) {
+      if (
+        candidate.split("/").length === depth &&
+        candidate.startsWith(folder ? `${folder}/` : "") &&
+        tree.files.has(inside(candidate, "SKILL.md"))
+      )
+        found.push(candidate);
+    }
   }
-  if (found.length === 1) return { path: found[0]! };
+  const unique = [...new Set(found)].sort();
+  if (unique.length === 1) return unique[0]!;
   throw new Error(
-    found.length
-      ? `Several skills here: ${found.join(", ")}. Name one: owner/repo/<path>.`
+    unique.length
+      ? `Several skills here: ${unique.slice(0, 30).join(", ")}. Name one: owner/repo/<path>.`
       : "There is no SKILL.md here. A skill is a folder with a SKILL.md file.",
   );
 }
@@ -273,7 +235,7 @@ async function fetchSingleFile(
   if (!response.ok) throw new Error(`${url.host} answered ${response.status}.`);
   const data = Buffer.from(await response.arrayBuffer());
   if (data.length > maxFileBytes)
-    throw new Error(`The file is larger than ${maxFileBytes / 1024} KB.`);
+    throw new Error(`The file is larger than ${megabytes(maxFileBytes)}.`);
   return {
     source: url.origin + url.pathname,
     files: [{ path: "SKILL.md", data }],
@@ -330,10 +292,12 @@ export function checkSkill(candidate: SkillCandidate): CheckedSkill {
   return {
     name,
     description: description.slice(0, 300),
-    files: candidate.files.map((file) => file.path),
+    files: candidate.files.slice(0, listedFiles).map((file) => file.path),
+    fileCount: candidate.files.length,
     scripts: candidate.files
       .map((file) => file.path)
-      .filter((path) => scriptExtensions.test(path)),
+      .filter((path) => scriptExtensions.test(path))
+      .slice(0, listedFiles),
     preview: body.split("\n").slice(0, 12).join("\n").slice(0, 800),
     bytes: candidate.files.reduce((sum, file) => sum + file.data.length, 0),
   };

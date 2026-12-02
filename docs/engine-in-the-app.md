@@ -732,7 +732,9 @@ demand, not in the schemas.
   shell as the command (`bash -c …`), a URL with credentials or a query, and
   Blame's reserved names are refused. A skill is fetched and its `SKILL.md`
   checked before anything is written (name, description, instructions, safe
-  paths, at most 40 files and 1 MB), read at one commit, copied as plain files
+  paths, at most 5,000 files, 5 MB a file and 50 MB), read at one commit from
+  the repository's single archive (codeload.github.com, so a large skill costs
+  one request, not one per file), copied as plain files
   (never executable, never run), and never over an existing skill; scripts
   among its files are reported.
 - **What it reads is data.** Logs, errors, READMEs and skill text reach the

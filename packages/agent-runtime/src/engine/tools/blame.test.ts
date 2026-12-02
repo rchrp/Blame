@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { gzipSync } from "node:zlib";
 import { blameClientTools } from "./blame.js";
 import { diagnoseMcp, diagnosePreview } from "./blame-diagnosis.js";
 import type { BlameToolServices } from "./blame-types.js";
@@ -29,52 +30,42 @@ const skillText = (name: string, body = "Do the thing.") =>
   `---\nname: ${name}\ndescription: Does the thing for ${name}.\n---\n${body}\n`;
 
 /** A GitHub that holds these files: path → text, at one commit. */
-function fakeGithub(files: Record<string, string>): typeof fetch {
+function fakeGithub(files: Record<string, string | Buffer>): typeof fetch {
   return (async (input: RequestInfo | URL) => {
     const url = new URL(String(input));
-    const json = (value: unknown, status = 200) =>
-      new Response(JSON.stringify(value), { status });
-    if (url.hostname === "raw.githubusercontent.com") {
-      const path = url.pathname.split("/").slice(4).join("/");
-      return path in files ? new Response(files[path]!) : json({}, 404);
+    if (url.hostname === "codeload.github.com") {
+      const ref = url.pathname.split("/").at(-1);
+      if (url.pathname.startsWith("/o/r/tar.gz/") && ref === "c0ffee")
+        return new Response(gzipSync(tarOf("o-r-c0ffee", files)));
+      return new Response("", { status: 404 });
     }
-    const commit = /\/repos\/[^/]+\/[^/]+\/commits\//.exec(url.pathname);
-    if (commit) return json({ sha: "c0ffee" });
-    const prefix = /\/repos\/[^/]+\/[^/]+\/contents\/?/.exec(url.pathname);
-    if (!prefix) return json({}, 404);
-    const path = decodeURIComponent(url.pathname.slice(prefix[0].length));
-    if (path in files)
-      return json({
-        name: path.split("/").at(-1),
-        path,
-        type: "file",
-        size: files[path]!.length,
-        download_url: `https://raw.githubusercontent.com/o/r/c0ffee/${path}`,
-      });
-    const children = new Map<string, "file" | "dir">();
-    for (const file of Object.keys(files)) {
-      if (path && !file.startsWith(`${path}/`)) continue;
-      const rest = path ? file.slice(path.length + 1) : file;
-      const [head, ...tail] = rest.split("/");
-      children.set(head!, tail.length ? "dir" : "file");
-    }
-    if (!children.size) return json({}, 404);
-    return json(
-      [...children].map(([name, type]) => {
-        const full = path ? `${path}/${name}` : name;
-        return {
-          name,
-          path: full,
-          type,
-          size: type === "file" ? files[full]!.length : 0,
-          download_url:
-            type === "file"
-              ? `https://raw.githubusercontent.com/o/r/c0ffee/${full}`
-              : null,
-        };
-      }),
-    );
+    if (/\/repos\/o\/r\/commits\//.test(url.pathname))
+      return new Response(JSON.stringify({ sha: "c0ffee" }));
+    return new Response("{}", { status: 404 });
   }) as typeof fetch;
+}
+
+/** A tar archive as GitHub serves it: everything under one folder. */
+function tarOf(top: string, files: Record<string, string | Buffer>) {
+  const blocks: Buffer[] = [];
+  const entry = (name: string, type: string, data = Buffer.alloc(0)) => {
+    const header = Buffer.alloc(512);
+    header.write(name, 0, 100, "utf8");
+    header.write("0000644\0", 100);
+    header.write(`${data.length.toString(8).padStart(11, "0")}\0`, 124);
+    header.write("        ", 148);
+    header.write(type, 156);
+    header.write("ustar\u000000", 257);
+    let sum = 0;
+    for (const byte of header) sum += byte;
+    header.write(`${sum.toString(8).padStart(6, "0")}\0 `, 148);
+    blocks.push(header, data, Buffer.alloc((512 - (data.length % 512)) % 512));
+  };
+  entry(`${top}/`, "5");
+  for (const [path, text] of Object.entries(files))
+    entry(`${top}/${path}`, "0", Buffer.from(text));
+  blocks.push(Buffer.alloc(1024));
+  return Buffer.concat(blocks);
 }
 
 const target = (
@@ -490,7 +481,8 @@ describe("Blame's self-repair tools", () => {
         assert.equal(bridge.value.lines.length, 1);
         assert.match(bridge.value.lines[0], /changed tools/);
       } finally {
-        if (previous === undefined) delete process.env.BLAME_CLAUDE_CODE_STATE_DIR;
+        if (previous === undefined)
+          delete process.env.BLAME_CLAUDE_CODE_STATE_DIR;
         else process.env.BLAME_CLAUDE_CODE_STATE_DIR = previous;
         await rm(directory, { recursive: true, force: true });
       }
@@ -694,6 +686,49 @@ describe("Blame's self-repair tools", () => {
       );
       assert.ok(again.failed);
       assert.match(again.value.error, /already exists/);
+    });
+
+    it("installs a large skill read from one archive, and lists only its first files", async () => {
+      const library: Record<string, string | Buffer> = {
+        "skills/logo/SKILL.md": skillText("logo"),
+        "skills/logo/assets/library/catalog.json": Buffer.alloc(900 * 1024, 1),
+      };
+      for (let index = 0; index < 300; index++)
+        library[`skills/logo/assets/library/svg/${index}.svg`] = "<svg/>";
+      const requests: string[] = [];
+      const github = fakeGithub(library);
+      const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        requests.push(new URL(String(input)).hostname);
+        return github(input, init);
+      }) as typeof globalThis.fetch;
+      const { value } = await call(tools({ fetch }), "blame_inspect", {
+        area: "skills",
+        source: "https://github.com/o/r/tree/main/skills/logo",
+      });
+      assert.equal(value.candidate.fileCount, 302);
+      assert.equal(value.candidate.files.length, 50);
+      assert.deepEqual(requests, ["api.github.com", "codeload.github.com"]);
+      const result = await call(tools({ fetch }), "blame_configure", {
+        action: "install_skill",
+        source: "o/r/skills/logo",
+      });
+      assert.equal(result.value.files, 302);
+      const folder = join(home, ".agents", "skills", "logo");
+      assert.equal(
+        (await stat(join(folder, "assets", "library", "catalog.json"))).size,
+        900 * 1024,
+      );
+      const tooBig = await call(
+        tools({
+          fetch: fakeGithub({
+            "big/SKILL.md": skillText("big"),
+            "big/data.bin": Buffer.alloc(6 * 1024 * 1024),
+          }),
+        }),
+        "blame_inspect",
+        { area: "skills", source: "o/r/big" },
+      );
+      assert.match(tooBig.value.refused, /data\.bin is larger than 5 MB/);
     });
 
     it("installs into the project's .claude/skills for scope=project, and finds the only skill", async () => {

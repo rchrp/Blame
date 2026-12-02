@@ -328,7 +328,7 @@ async function installSkill(
     installed: checked.name,
     description: checked.description,
     path,
-    files: checked.files.length,
+    files: checked.fileCount,
     ...(checked.scripts.length
       ? {
           scripts: checked.scripts,
