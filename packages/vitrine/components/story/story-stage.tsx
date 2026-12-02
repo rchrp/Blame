@@ -8,18 +8,18 @@ import gsap from "gsap";
 import { useEffect, useRef } from "react";
 import { SceneWarmup } from "@/components/scene-warmup";
 
-// The home page's ground: one 3D scene fixed behind the hero and the whole
-// story, as in the presentation video.
-// - From the hero on, it has the pricing and download pages' dark vignette
-//   and one wide blur towards its edges, so the story reads over it.
-// - The camera pans sideways along the ground, one step per story section,
-//   so the landscape moves on with every section.
-// - The light rings run across the ground on the video's moments (see
-//   celebrateStage), and night falls in black and white on the final
-//   section.
-// - A finished section fades out as it leaves the screen, so two sections are
-//   rarely seen at once: it sets --leave on the section (styles in
-//   globals.css).
+// The home page's ground: one 3D scene fixed behind the page, as in the
+// presentation video. The hero stands on it; the story's black
+// (components/home/home-story.tsx) covers it; the finale shows it again.
+// - It has the pricing and download pages' dark vignette and one wide blur
+//   towards its edges.
+// - While the story's black covers the whole screen, the stage moves out of
+//   view, and the scene, which only draws on screen, stops drawing.
+// - The camera pans sideways along the ground, one step per section marked
+//   data-story-section (today the finale), and night falls in black and
+//   white once the last one holds the middle of the screen.
+// - A finished section fades out as it leaves the screen: it sets --leave on
+//   the section (styles in globals.css).
 const leaveFrom = 0.9;
 const leaveOver = 0.5;
 const lookUp = 7;
@@ -54,26 +54,33 @@ export function StoryStage() {
     let step = 0;
     let night = false;
     let lastStory = -1;
+    let covered = false;
     const leaving = new Map<HTMLElement, number>();
     let frame = 0;
 
     const update = () => {
       frame = 0;
+      const screen = window.innerHeight;
+      const storyBox = document.querySelector("[data-home-story]")?.getBoundingClientRect();
+      if (storyBox) {
+        const isCovered = storyBox.top <= 0 && storyBox.bottom >= screen;
+        if (isCovered !== covered) {
+          covered = isCovered;
+          root.toggleAttribute("data-covered", covered);
+        }
+        // The pointer's light dims as the story rises over the hero.
+        const story = clamp01((screen - storyBox.top) / (screen * 0.7));
+        if (story !== lastStory) {
+          lastStory = story;
+          scene.setPointerLight(1 - story * 0.6);
+        }
+      }
+
       const sections = Array.from(
         document.querySelectorAll<HTMLElement>("[data-story-section]"),
       );
       if (!sections.length) return;
-      const screen = window.innerHeight;
       const tops = sections.map((section) => pageBox(section).getBoundingClientRect());
-
-      // Behind the story's text, the pointer's light stays discreet: it dims
-      // as the first section rises over the hero.
-      const firstTop = tops[0].top;
-      const story = clamp01((screen - firstTop) / (screen * 0.7));
-      if (story !== lastStory) {
-        lastStory = story;
-        scene.setPointerLight(1 - story * 0.6);
-      }
 
       // Each section fades out from when its end rises past 90% of the
       // screen to when it reaches 40%.
@@ -124,6 +131,7 @@ export function StoryStage() {
       window.removeEventListener("scroll", schedule);
       window.removeEventListener("resize", schedule);
       if (frame) cancelAnimationFrame(frame);
+      root.removeAttribute("data-covered");
       leaving.forEach((_, section) => {
         section.style.removeProperty("--leave");
         section.removeAttribute("data-leaving");

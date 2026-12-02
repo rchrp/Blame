@@ -1,0 +1,460 @@
+/* Kiln, the sample shop (kiln.tsx). Sized in container units (cqw): 100cqw
+   is the width of the copy, whatever the frame around it. */
+
+.container {
+  container-type: inline-size;
+  width: 100%;
+}
+
+.app {
+  --bg: #fbf8f3;
+  --ink: #1f1b16;
+  --ink-2: #6f665c;
+  --line: rgb(31 27 22 / 9%);
+  --button: #1f1b16;
+  --button-ink: #fbf8f3;
+  --sand: #ecdfcc;
+  --sage: #d9e1d1;
+  --clay: #efd3bf;
+  --mist: #d9e2ea;
+  --night: #1b2b47;
+
+  display: flex;
+  flex-direction: column;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  padding: 0 3.6cqw;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 1.2cqw;
+  line-height: 1.3;
+  text-align: left;
+}
+
+.app[data-variant="dark"] {
+  --bg: #14110e;
+  --ink: #f3ede5;
+  --ink-2: #a39a8f;
+  --line: rgb(255 255 255 / 9%);
+  --button: #f3ede5;
+  --button-ink: #14110e;
+  --sand: #2a241e;
+  --sage: #20271f;
+  --clay: #2e221c;
+  --mist: #1d242b;
+}
+
+.app[data-variant="sage"] {
+  --bg: #eef2ea;
+  --ink: #1b2a20;
+  --ink-2: #5d6d61;
+  --line: rgb(27 42 32 / 10%);
+  --button: #2f5a3f;
+  --button-ink: #eef2ea;
+  --sand: #dfe6d6;
+  --sage: #cbd9c4;
+  --clay: #e6dccb;
+  --mist: #d3e0da;
+}
+
+.nav {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 3cqw;
+  height: 6.6cqw;
+  border-bottom: 0.08cqw solid var(--line);
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7cqw;
+  font-family: ui-serif, Georgia, "Times New Roman", serif;
+  font-size: 2cqw;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.logoMark {
+  width: 1.5cqw;
+  height: 1.5cqw;
+  border-radius: 50% 50% 46% 46% / 60% 60% 40% 40%;
+  background: #c4532b;
+}
+
+.app[data-variant="dark"] .logoMark {
+  background: #e07a4b;
+}
+
+.links {
+  display: flex;
+  gap: 2.2cqw;
+  color: var(--ink-2);
+}
+
+.cart {
+  margin-left: auto;
+  padding: 0.55cqw 1.2cqw;
+  border: 0.08cqw solid var(--line);
+  border-radius: 99cqw;
+  color: var(--ink);
+}
+
+.hero {
+  display: grid;
+  flex: none;
+  grid-template-columns: 1fr 1.08fr;
+  gap: 3cqw;
+  align-items: center;
+  height: 27cqw;
+  margin-top: 2.4cqw;
+}
+
+/* US-14: the hero becomes the winter collection, on a deep blue. */
+.app[data-variant="winter"] .hero {
+  margin-top: 1.8cqw;
+  padding: 0 0 0 3cqw;
+  border-radius: 1.4cqw;
+  background: var(--night);
+  color: #f2f5fb;
+}
+
+/* A sale, on an ember red. */
+.app[data-variant="sale"] .hero {
+  margin-top: 1.8cqw;
+  padding: 0 0 0 3cqw;
+  border-radius: 1.4cqw;
+  background: #b4461f;
+  color: #fff4ec;
+}
+
+.app[data-variant="sale"] .heroKicker {
+  color: #ffd2b8;
+}
+
+.app[data-variant="sale"] .heroButton {
+  background: #fff4ec;
+  color: #8a3214;
+}
+
+.heroCopy {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.heroKicker {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 1.2cqw;
+}
+
+.app[data-variant="winter"] .heroKicker {
+  color: #a9bfe3;
+}
+
+.heroTitle {
+  margin: 0.8cqw 0 0;
+  font-family: ui-serif, Georgia, "Times New Roman", serif;
+  font-size: 3.5cqw;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1.08;
+}
+
+.heroButton {
+  margin-top: 2cqw;
+  padding: 0.9cqw 1.8cqw;
+  border-radius: 99cqw;
+  background: var(--button);
+  color: var(--button-ink);
+  font-size: 1.15cqw;
+  font-weight: 500;
+}
+
+.app[data-variant="winter"] .heroButton {
+  background: #f2f5fb;
+  color: var(--night);
+}
+
+.heroPhoto {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  border-radius: 1.4cqw;
+}
+
+.grid {
+  display: grid;
+  flex: none;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1.8cqw;
+  margin-top: 2.6cqw;
+}
+
+.product {
+  display: flex;
+  flex-direction: column;
+}
+
+.photo {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  overflow: hidden;
+  border-radius: 1cqw;
+}
+
+.app [data-backdrop="sand"] {
+  background: var(--sand);
+}
+
+.app [data-backdrop="sage"] {
+  background: var(--sage);
+}
+
+.app [data-backdrop="clay"] {
+  background: var(--clay);
+}
+
+.app [data-backdrop="mist"] {
+  background: var(--mist);
+}
+
+.app [data-backdrop="night"] {
+  background: #24375a;
+}
+
+.app [data-backdrop="ember"] {
+  background: #cf6a3f;
+}
+
+.productName {
+  margin-top: 0.9cqw;
+  font-weight: 500;
+}
+
+.productPrice {
+  margin-top: 0.2cqw;
+  color: var(--ink-2);
+}
+
+/* US-13: what's left in stock. */
+.badge {
+  position: absolute;
+  top: 7%;
+  left: 6%;
+  padding: 0.35cqw 0.8cqw;
+  border-radius: 99cqw;
+  font-size: 1cqw;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.badge[data-stock="low"] {
+  background: #ffcf6e;
+  color: #3a2804;
+}
+
+.badge[data-stock="out"] {
+  background: rgb(24 22 20 / 82%);
+  color: #fff;
+}
+
+.product[data-stock="out"] .piece {
+  filter: grayscale(0.85);
+  opacity: 0.55;
+}
+
+.product[data-stock="out"] .productPrice {
+  text-decoration: line-through;
+}
+
+/* The ceramics: a body with its glaze and a soft shadow on the table. */
+
+.piece {
+  --g1: #f0ebe3;
+  --g2: #bdb6aa;
+  --g3: #8a8378;
+  --in: #9d968b;
+
+  position: absolute;
+  left: 50%;
+  bottom: 18%;
+  width: 54%;
+  aspect-ratio: 1;
+  transform: translateX(-50%);
+}
+
+.piece[data-size="big"] {
+  bottom: 12%;
+  width: 46%;
+}
+
+.piece[data-size="side"] {
+  left: auto;
+  right: 6%;
+  bottom: 12%;
+  width: 22%;
+  transform: none;
+}
+
+.piece[data-glaze="ash"] {
+  --g1: #f2eee7;
+  --g2: #c3bcb0;
+  --g3: #8d867b;
+  --in: #a59e93;
+}
+
+.piece[data-glaze="celadon"] {
+  --g1: #dcebdf;
+  --g2: #93b9a1;
+  --g3: #557f66;
+  --in: #7aa68b;
+}
+
+.piece[data-glaze="ember"] {
+  --g1: #f6a170;
+  --g2: #c8562c;
+  --g3: #7a2913;
+  --in: #a8401f;
+}
+
+.piece[data-glaze="tide"] {
+  --g1: #a9cde4;
+  --g2: #3f7397;
+  --g3: #1d3d55;
+  --in: #2f5d7c;
+}
+
+.piece[data-glaze="snow"] {
+  --g1: #ffffff;
+  --g2: #d4deec;
+  --g3: #8c9db8;
+  --in: #b3c1d6;
+}
+
+.shadow {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  bottom: -4%;
+  height: 9%;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 22%);
+  filter: blur(0.5cqw);
+}
+
+.body {
+  position: absolute;
+  background: radial-gradient(130% 120% at 28% 12%, var(--g1), var(--g2) 52%, var(--g3));
+}
+
+/* Bowl: a deep curve, and the glaze inside seen from above. */
+.piece[data-piece="bowl"] .body {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 50%;
+  border-radius: 6% 6% 50% 50% / 12% 12% 100% 100%;
+}
+
+.piece[data-piece="bowl"] .body::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -15%;
+  height: 32%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--in) 55%, var(--g1) 92%);
+}
+
+/* Cup: straight sides, a handle, and its rim. */
+.piece[data-piece="cup"] .body {
+  left: 24%;
+  right: 24%;
+  bottom: 0;
+  height: 60%;
+  border-radius: 8% 8% 34% 34% / 6% 6% 24% 24%;
+}
+
+.piece[data-piece="cup"] .body::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -7%;
+  height: 16%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--in) 58%, var(--g1) 96%);
+}
+
+.piece[data-piece="cup"] .body::after {
+  content: "";
+  position: absolute;
+  top: 18%;
+  right: -30%;
+  width: 34%;
+  height: 40%;
+  border: 0.7cqw solid var(--g2);
+  border-left: 0;
+  border-radius: 0 50% 50% 0;
+}
+
+.piece[data-size="side"][data-piece="cup"] .body::after {
+  border-width: 0.4cqw;
+}
+
+/* Vase: a round body under a narrow neck. */
+.piece[data-piece="vase"] .body {
+  left: 18%;
+  right: 18%;
+  bottom: 0;
+  height: 70%;
+  border-radius: 46% 46% 42% 42% / 52% 52% 48% 48%;
+}
+
+.piece[data-piece="vase"] .body::before {
+  content: "";
+  position: absolute;
+  left: 32%;
+  right: 32%;
+  top: -24%;
+  height: 34%;
+  border-radius: 10% 10% 0 0 / 8% 8% 0 0;
+  background: linear-gradient(90deg, var(--g2), var(--g1) 35%, var(--g2) 70%, var(--g3));
+}
+
+.piece[data-piece="vase"] .body::after {
+  content: "";
+  position: absolute;
+  left: 28%;
+  right: 28%;
+  top: -28%;
+  height: 9%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--g3) 45%, var(--g1));
+}
+
+/* Plate: a flat ellipse with its well. */
+.piece[data-piece="plate"] .body {
+  left: -4%;
+  right: -4%;
+  bottom: 6%;
+  height: 34%;
+  border-radius: 50%;
+}
+
+.piece[data-piece="plate"] .body::before {
+  content: "";
+  position: absolute;
+  inset: 20% 18%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, var(--g2), var(--in) 80%, var(--g1));
+}
+
+.piece[data-piece="plate"] .shadow {
+  bottom: 0;
+}

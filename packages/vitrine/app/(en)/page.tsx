@@ -1,7 +1,6 @@
 import { JsonLd } from '@/components/json-ld'
 import { SiteHeader } from '@/components/site-header'
-import { ProductStory } from '@/app/product-story'
-import { StoryScroll } from '@/components/story/story-scroll'
+import { HomeStory } from '@/components/home/home-story'
 import { StoryStage } from '@/components/story/story-stage'
 import { LandingHero } from '@/app/scroll-story'
 import { createIndexablePageMetadata } from '@/lib/seo'
@@ -23,8 +22,7 @@ export default function Home() {
         <StoryStage />
         <SiteHeader />
         <LandingHero />
-        <ProductStory />
-        <StoryScroll />
+        <HomeStory />
       </main>
     </>
   )

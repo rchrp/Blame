@@ -1,0 +1,210 @@
+/* The idea (copies.tsx). Static: the three copies as they end up, stacked
+   on phones and side by side from tablets up. Pinned: the copies sit on top
+   of each other in the middle of a held screen, and the scroll splits them. */
+
+.titleBreak {
+  display: none;
+}
+
+@media (min-width: 40rem) {
+  .titleBreak {
+    display: inline;
+  }
+}
+
+.stage {
+  position: relative;
+  margin-top: clamp(3rem, 6vw, 4.5rem);
+}
+
+.copies {
+  display: grid;
+  gap: 2.5rem;
+  width: 100%;
+  max-width: 32rem;
+  margin: 0 auto;
+}
+
+@media (min-width: 48rem) {
+  .copies {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.5rem;
+    max-width: 73.75rem;
+  }
+}
+
+.copy {
+  container-type: inline-size;
+  margin: 0;
+}
+
+.stage[data-mode="static"] .baseLayer,
+.stage[data-mode="static"] .addressBase,
+.stage[data-mode="static"] .captions {
+  display: none;
+}
+
+.baseLayer {
+  position: absolute;
+  inset: 0;
+}
+
+.chips {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 1.25rem;
+  text-align: center;
+}
+
+.task {
+  color: #f5f5f7;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.branch {
+  color: #86868b;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.8125rem;
+}
+
+/* Pinned: a screen-high stage, the copies piled in its middle. */
+.stage[data-mode="pinned"] {
+  height: 100vh;
+  margin-top: 0;
+  padding: 0 var(--gutter);
+}
+
+.stage[data-mode="pinned"] .copies {
+  position: relative;
+  display: block;
+  height: 100%;
+}
+
+.stage[data-mode="pinned"] .copy {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 64%;
+}
+
+.stage[data-mode="pinned"] [data-slot="middle"] {
+  z-index: 2;
+}
+
+.stage[data-mode="pinned"] .chips {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  gap: 0.8cqw;
+  margin-top: 4cqw;
+}
+
+.stage[data-mode="pinned"] .task {
+  font-size: 3.6cqw;
+}
+
+.stage[data-mode="pinned"] .branch {
+  font-size: 2.7cqw;
+}
+
+.captions {
+  display: none;
+}
+
+.baseLayer {
+  position: absolute;
+  inset: 0;
+}
+
+.chips {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin-top: 1.25rem;
+  text-align: center;
+}
+
+.task {
+  color: #f5f5f7;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+
+.branch {
+  color: #86868b;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 0.8125rem;
+}
+
+/* Pinned: a screen-high stage, the copies piled in its middle. */
+.stage[data-mode="pinned"] {
+  height: 100vh;
+  margin-top: 0;
+  padding: 0 var(--gutter);
+}
+
+.stage[data-mode="pinned"] .copies {
+  position: relative;
+  display: block;
+  height: 100%;
+}
+
+.stage[data-mode="pinned"] .copy {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: 64%;
+}
+
+.stage[data-mode="pinned"] [data-slot="middle"] {
+  z-index: 2;
+}
+
+.stage[data-mode="pinned"] .chips {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  gap: 2.6cqw;
+  margin-top: 5cqw;
+}
+
+.stage[data-mode="pinned"] .task {
+  font-size: 5.4cqw;
+}
+
+.stage[data-mode="pinned"] .chip {
+  padding: 1.3cqw 2.6cqw;
+  font-size: 3.9cqw;
+}
+
+.captions {
+  position: absolute;
+  left: var(--gutter);
+  right: var(--gutter);
+  bottom: 7vh;
+  display: grid;
+  justify-items: center;
+}
+
+.caption {
+  grid-area: 1 / 1;
+  max-width: 38rem;
+  margin: 0;
+  color: #86868b;
+  font-size: clamp(1.0625rem, 0.95rem + 0.35vw, 1.3125rem);
+  line-height: 1.4;
+  text-align: center;
+}
+
+.caption strong {
+  color: #f5f5f7;
+  font-weight: 600;
+}

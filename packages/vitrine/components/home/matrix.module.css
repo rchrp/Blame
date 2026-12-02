@@ -1,0 +1,80 @@
+/* What a task gets (matrix.tsx): the dot field fills the section and fades
+   into the black at its top and bottom. */
+
+.section {
+  position: relative;
+  margin-top: var(--section-space);
+  padding: clamp(7rem, 14vw, 12rem) var(--gutter);
+  overflow: hidden;
+}
+
+.canvas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 18%, #000 82%, transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 18%, #000 82%, transparent);
+}
+
+.content {
+  position: relative;
+}
+
+.break {
+  display: none;
+}
+
+@media (min-width: 40rem) {
+  .break {
+    display: inline;
+  }
+}
+
+.grid {
+  display: grid;
+  gap: 3rem 2rem;
+  max-width: 60rem;
+  margin: 2.5rem auto 0;
+  text-align: center;
+}
+
+@media (min-width: 40rem) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 64rem) {
+  .grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4rem 2.5rem;
+  }
+}
+
+.title span {
+  color: #6e6e73;
+}
+
+.intro {
+  margin: clamp(4rem, 8vw, 6.5rem) 0 0;
+  color: var(--text-2);
+  font-size: clamp(1.0625rem, 1rem + 0.25vw, 1.1875rem);
+  font-weight: 600;
+}
+
+.big {
+  margin: 0;
+  color: var(--text);
+  font-size: clamp(2.25rem, 1.7rem + 1.6vw, 3.25rem);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+
+.caption {
+  max-width: 15rem;
+  margin: 0.5rem auto 0;
+  color: var(--text-3);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}

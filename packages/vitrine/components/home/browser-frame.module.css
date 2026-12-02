@@ -1,0 +1,57 @@
+/* A browser window, sized in container units like the app inside it. */
+
+.frame {
+  container-type: inline-size;
+  overflow: hidden;
+  border-radius: 1.6cqw;
+  background: #1c1c1e;
+  box-shadow:
+    0 0 0 1px rgb(255 255 255 / 9%),
+    0 2.4cqw 6cqw rgb(0 0 0 / 50%);
+}
+
+.bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 4.4cqw;
+  padding: 0 1.6cqw;
+}
+
+.dots {
+  position: absolute;
+  left: 1.6cqw;
+  display: flex;
+  gap: 0.7cqw;
+}
+
+.dots span {
+  width: 1.05cqw;
+  height: 1.05cqw;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 16%);
+}
+
+.address {
+  position: relative;
+  display: grid;
+  min-width: 36%;
+  padding: 0.5cqw 1.6cqw;
+  border-radius: 0.9cqw;
+  background: rgb(255 255 255 / 7%);
+  color: rgb(255 255 255 / 72%);
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 1.35cqw;
+  line-height: 1.3;
+  text-align: center;
+}
+
+/* Several addresses can share the bar and take turns. */
+.address > * {
+  grid-area: 1 / 1;
+}
+
+.page {
+  position: relative;
+}

@@ -1,0 +1,52 @@
+/* Setup (setup.tsx). */
+
+.split {
+  display: grid;
+  gap: 3rem;
+  align-items: center;
+}
+
+@media (min-width: 60rem) {
+  .split {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+    gap: 4.5rem;
+  }
+}
+
+.tile {
+  display: grid;
+  place-items: center;
+  padding: clamp(1.25rem, 4vw, 3.5rem);
+}
+
+.card {
+  font-size: clamp(0.75rem, 0.6rem + 0.45vw, 0.9375rem);
+  box-shadow: 0 2rem 4rem rgb(0 0 0 / 45%);
+}
+
+.facts {
+  display: grid;
+  gap: 2.5rem;
+  margin-top: clamp(4.5rem, 9vw, 7rem);
+  text-align: center;
+}
+
+.facts p {
+  max-width: 17rem;
+  margin: 0 auto;
+}
+
+@media (min-width: 48rem) {
+  .facts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2.5rem;
+  }
+}
+
+.factIcon {
+  display: block;
+  width: 1.75rem;
+  height: 1.75rem;
+  margin: 0 auto 1rem;
+  color: var(--text);
+}

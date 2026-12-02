@@ -150,7 +150,7 @@ function frameShape(video: DemoVideo) {
 
 // The browser plays the first source it supports. Once the last one has
 // failed too, there is nothing left to play.
-function VideoSources({
+export function VideoSources({
   onFail,
   video,
 }: {

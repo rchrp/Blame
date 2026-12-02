@@ -1,0 +1,76 @@
+/* Trust (trust.tsx). */
+
+.card {
+  max-width: 50rem;
+  margin: 0 auto;
+  padding: clamp(2.5rem, 7vw, 5rem) clamp(1.5rem, 6vw, 5rem);
+  background: #0a0a0b;
+  text-align: center;
+}
+
+.icon {
+  width: 3.5rem;
+  height: 3.5rem;
+  color: #f5f5f7;
+  filter: drop-shadow(0 0 1.25rem rgb(255 255 255 / 35%));
+}
+
+.title {
+  margin: 1.5rem 0 0;
+  font-size: clamp(2rem, 1.3rem + 2.4vw, 3.25rem);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+
+.break {
+  display: none;
+}
+
+@media (min-width: 40rem) {
+  .break {
+    display: inline;
+  }
+}
+
+.body {
+  max-width: 32rem;
+  margin: 1.5rem auto 0;
+  color: var(--text-3);
+  font-size: clamp(1rem, 0.95rem + 0.2vw, 1.125rem);
+  line-height: 1.5;
+}
+
+.providers {
+  margin-top: clamp(2.5rem, 5vw, 3.5rem);
+  padding-top: clamp(2rem, 4vw, 2.75rem);
+  border-top: 1px solid var(--hairline);
+}
+
+.providersLabel {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+
+.logos {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: clamp(1.25rem, 4vw, 2.5rem);
+  margin-top: 1.5rem;
+  color: #d1d1d6;
+}
+
+.logo {
+  width: 2.25rem;
+  height: 2.25rem;
+}
+
+.cloud {
+  max-width: 50rem;
+  margin: 1.5rem auto 0;
+  text-align: center;
+}

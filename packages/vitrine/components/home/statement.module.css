@@ -1,0 +1,61 @@
+/* The statement (statement.tsx). Each word brightens as the scroll's
+   progress (--progress, 0 to 1) passes it, over about four words. Static,
+   the paragraph reads fully lit with the punch line under it; pinned, the
+   two share the middle of a held screen and take turns. */
+
+.stage {
+  display: grid;
+  gap: clamp(3rem, 7vw, 5rem);
+  max-width: 54rem;
+  margin: 0 auto;
+  text-align: center;
+}
+
+.stage[data-mode="pinned"] {
+  height: 100vh;
+  max-width: none;
+  place-items: center;
+  padding: 0 var(--gutter);
+}
+
+.stage[data-mode="pinned"] > * {
+  grid-area: 1 / 1;
+  max-width: 54rem;
+}
+
+.lit {
+  --progress: 1;
+
+  margin: 0;
+  color: #f5f5f7;
+  font-size: clamp(1.625rem, 1rem + 2vw, 2.875rem);
+  font-weight: 600;
+  letter-spacing: -0.022em;
+  line-height: 1.18;
+  text-wrap: balance;
+}
+
+.lit span {
+  opacity: clamp(0.2, calc((var(--progress) * (var(--words) + 4) - var(--word)) / 4), 1);
+}
+
+.punch {
+  margin: 0;
+  font-size: clamp(2.75rem, 1.2rem + 5.2vw, 6rem);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1.02;
+  text-wrap: balance;
+}
+
+.punch span {
+  display: block;
+}
+
+.punch span:first-child {
+  color: #6e6e73;
+}
+
+.punch span:last-child {
+  color: #f5f5f7;
+}

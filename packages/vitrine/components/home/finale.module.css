@@ -1,0 +1,122 @@
+/* The finale (finale.tsx): no background of its own, so the landscape fixed
+   behind the page shows again, under a fade from the story's black. */
+
+.finale {
+  position: relative;
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 12rem clamp(1.25rem, 4vw, 2.5rem) 8rem;
+  color: #f5f5f7;
+  text-align: center;
+}
+
+.finale::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 45%;
+  background: linear-gradient(to bottom, #000, rgb(0 0 0 / 0%));
+  pointer-events: none;
+}
+
+.content {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.icon {
+  width: clamp(4.5rem, 8vw, 6rem);
+  height: auto;
+  filter: drop-shadow(0 1rem 2.5rem rgb(0 0 0 / 50%));
+}
+
+.title {
+  margin: 2rem 0 0;
+  font-size: clamp(2.5rem, 1.2rem + 4.4vw, 5.25rem);
+  font-weight: 600;
+  letter-spacing: -0.04em;
+  line-height: 1.02;
+  text-shadow: 0 2px 30px rgb(0 0 0 / 45%);
+  text-wrap: balance;
+}
+
+.break {
+  display: none;
+}
+
+@media (min-width: 40rem) {
+  .break {
+    display: inline;
+  }
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-top: 2.5rem;
+}
+
+.primary,
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  height: 3rem;
+  padding: 0 1.375rem;
+  border-radius: 99px;
+  font-size: 1.0625rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background-color 160ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.primary {
+  background: #f5f5f7;
+  color: #000;
+}
+
+.primary:hover {
+  background: #fff;
+}
+
+.secondary {
+  border: 1px solid rgb(255 255 255 / 22%);
+  background: rgb(255 255 255 / 8%);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  color: #f5f5f7;
+}
+
+.secondary:hover {
+  background: rgb(255 255 255 / 14%);
+}
+
+.primary:active,
+.secondary:active {
+  transform: scale(0.98);
+}
+
+.primary:focus-visible,
+.secondary:focus-visible {
+  outline: 2px solid rgb(255 255 255 / 75%);
+  outline-offset: 3px;
+}
+
+.mark {
+  width: 1.1rem;
+  height: 1.1rem;
+}
+
+.meta {
+  margin: 1.75rem 0 0;
+  color: rgb(255 255 255 / 70%);
+  font-size: 0.9375rem;
+  text-shadow: 0 1px 12px rgb(0 0 0 / 50%);
+}
