@@ -58,7 +58,7 @@ export function MatrixSection() {
 // on at their own point of the section's scroll.
 const pitch = 11;
 const size = 2;
-const colours = ["#4d84ff", "#4d84ff", "#4d84ff", "#3fd07c", "#ffb36b", "#b9a1ff"];
+const colours = ["#3d7bff", "#3d7bff", "#5b8cff", "#2fd27a", "#ff9f4a", "#a98bff", "#ff6b8b"];
 
 type Block = { x: number; y: number; w: number; h: number; colour: string; at: number; weight: number };
 
@@ -102,7 +102,7 @@ function drawMatrix(section: HTMLElement, canvas: HTMLCanvasElement) {
 
     // The same blocks on every visit: a seeded random walk over the grid.
     const random = seeded(7);
-    const count = Math.round((columns * rows) / 260);
+    const count = Math.round((columns * rows) / 170);
     blocks = Array.from({ length: count }, () => {
       const w = 3 + Math.floor(random() * 8);
       const h = 2 + Math.floor(random() * 4);
@@ -117,7 +117,7 @@ function drawMatrix(section: HTMLElement, canvas: HTMLCanvasElement) {
         h,
         colour: colours[Math.floor(random() * colours.length)],
         at: 0.08 + random() * 0.6,
-        weight: 0.3 + 0.7 * Math.min(1, fromMiddle * 1.6),
+        weight: 0.22 + 0.78 * Math.min(1, fromMiddle * 1.35) ** 2,
       };
     });
     drawn = -1;
@@ -138,11 +138,11 @@ function drawMatrix(section: HTMLElement, canvas: HTMLCanvasElement) {
     for (const block of blocks) {
       const on = Math.min(1, Math.max(0, (progress - block.at) / 0.06));
       if (!on) continue;
-      context.globalAlpha = on * 0.75 * block.weight;
+      context.globalAlpha = on * block.weight;
       context.fillStyle = block.colour;
       for (let row = 0; row < block.h; row++) {
         for (let column = 0; column < block.w; column++) {
-          context.fillRect((block.x + column) * pitch, (block.y + row) * pitch, size, size);
+          context.fillRect((block.x + column) * pitch - 0.5, (block.y + row) * pitch - 0.5, size + 1, size + 1);
         }
       }
     }
