@@ -86,6 +86,7 @@ async function applyTargetChanges(
   stash: TargetChangesStash,
   git: GitRunner,
 ) {
+  await removeUntrackedCopiesOfHead(cwd, stash, git);
   await git(cwd, ["stash", "apply", "--index", stash.commit]);
   // Git restores newly staged files even when they were deleted from the
   // working tree before stashing. Keep their index blobs, but restore absence.
@@ -94,6 +95,38 @@ async function applyTargetChanges(
       if (error.code !== "ENOENT") throw error;
     });
   }
+}
+
+// Git refuses to restore an untracked file over an existing one, even an
+// identical one. When the merged commit already holds the same file, the local
+// copy is not a conflict: drop it so the stash can write it back unchanged.
+async function removeUntrackedCopiesOfHead(
+  cwd: string,
+  stash: TargetChangesStash,
+  git: GitRunner,
+) {
+  const untracked = await optionalGitRevision(cwd, `${stash.commit}^3`, git);
+  if (!untracked) return;
+  const [stashed, head] = await Promise.all([
+    git(cwd, ["ls-tree", "-r", "-z", untracked]),
+    git(cwd, ["ls-tree", "-r", "-z", "HEAD"]),
+  ]);
+  const headEntries = treeEntries(head);
+  for (const [path, entry] of treeEntries(stashed)) {
+    if (headEntries.get(path) !== entry) continue;
+    await unlink(join(cwd, path)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+  }
+}
+
+function treeEntries(output: string) {
+  const entries = new Map<string, string>();
+  for (const line of output.split("\0")) {
+    const tab = line.indexOf("\t");
+    if (tab > 0) entries.set(line.slice(tab + 1), line.slice(0, tab));
+  }
+  return entries;
 }
 
 async function optionalGitRevision(

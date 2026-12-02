@@ -199,6 +199,118 @@ test("leaves the target branch unchanged when local changes truly conflict", asy
   }
 });
 
+test("merges a story that adds files the target already holds untracked and identical", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "blame-approve-same-"));
+  const repositoryRoot = join(directory, "repository");
+  const worktree = join(directory, "story-worktree");
+
+  try {
+    await mkdir(repositoryRoot);
+    await git(repositoryRoot, ["init", "--initial-branch=main"]);
+    await git(repositoryRoot, ["config", "user.email", "blame@example.com"]);
+    await git(repositoryRoot, ["config", "user.name", "Blame Test"]);
+    await writeFile(join(repositoryRoot, "base.txt"), "base\n");
+    await git(repositoryRoot, ["add", "."]);
+    await git(repositoryRoot, ["commit", "-m", "initial"]);
+
+    await git(repositoryRoot, [
+      "worktree",
+      "add",
+      "-b",
+      "story/test-same-untracked",
+      worktree,
+      "main",
+    ]);
+    await mkdir(join(worktree, "photos"));
+    await writeFile(join(worktree, "photos", "one.txt"), "same\n");
+    await writeFile(join(worktree, "photos", "two.txt"), "story\n");
+    await git(worktree, ["add", "."]);
+    await git(worktree, ["commit", "-m", "story adds photos"]);
+    const storyCommit = await git(worktree, ["rev-parse", "HEAD"]);
+
+    await mkdir(join(repositoryRoot, "photos"));
+    await writeFile(join(repositoryRoot, "photos", "one.txt"), "same\n");
+    await writeFile(join(repositoryRoot, "photos", "extra.txt"), "local\n");
+
+    const runtime = mergeTestRuntime();
+    const result = await runtime.approveAndMerge({
+      model,
+      repositoryRoot,
+      storyBranch: "story/test-same-untracked",
+      summary: "Merge over identical untracked copies.",
+      title: "Identical untracked files",
+      worktree,
+    });
+
+    assert.equal(result.mergeCommit, storyCommit);
+    assert.equal(await git(repositoryRoot, ["rev-parse", "HEAD"]), storyCommit);
+    assert.equal(
+      await readFile(join(repositoryRoot, "photos", "extra.txt"), "utf8"),
+      "local\n",
+    );
+    assert.equal(
+      await git(repositoryRoot, ["status", "--porcelain"]),
+      "?? photos/extra.txt",
+    );
+    assert.equal(
+      await git(repositoryRoot, ["stash", "list", "--format=%gs"]),
+      "",
+    );
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
+test("still refuses a story that adds a file the target holds untracked with other content", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "blame-approve-other-"));
+  const repositoryRoot = join(directory, "repository");
+  const worktree = join(directory, "story-worktree");
+
+  try {
+    await mkdir(repositoryRoot);
+    await git(repositoryRoot, ["init", "--initial-branch=main"]);
+    await git(repositoryRoot, ["config", "user.email", "blame@example.com"]);
+    await git(repositoryRoot, ["config", "user.name", "Blame Test"]);
+    await writeFile(join(repositoryRoot, "base.txt"), "base\n");
+    await git(repositoryRoot, ["add", "."]);
+    await git(repositoryRoot, ["commit", "-m", "initial"]);
+    const baseCommit = await git(repositoryRoot, ["rev-parse", "HEAD"]);
+
+    await git(repositoryRoot, [
+      "worktree",
+      "add",
+      "-b",
+      "story/test-other-untracked",
+      worktree,
+      "main",
+    ]);
+    await writeFile(join(worktree, "added.txt"), "story\n");
+    await git(worktree, ["add", "."]);
+    await git(worktree, ["commit", "-m", "story adds a file"]);
+    await writeFile(join(repositoryRoot, "added.txt"), "local\n");
+
+    const runtime = mergeTestRuntime();
+    await assert.rejects(
+      runtime.approveAndMerge({
+        model,
+        repositoryRoot,
+        storyBranch: "story/test-other-untracked",
+        summary: "Refuse to overwrite a different local file.",
+        title: "Different untracked file",
+        worktree,
+      }),
+      /conflict with local target-branch changes/,
+    );
+    assert.equal(await git(repositoryRoot, ["rev-parse", "HEAD"]), baseCommit);
+    assert.equal(
+      await readFile(join(repositoryRoot, "added.txt"), "utf8"),
+      "local\n",
+    );
+  } finally {
+    await rm(directory, { force: true, recursive: true });
+  }
+});
+
 test("merges a VM story through host credentials and preserves unpublished target commits", async () => {
   const directory = await mkdtemp(join(tmpdir(), "blame-approve-host-"));
   const repositoryRoot = join(directory, "project");
