@@ -91,7 +91,9 @@ almost everywhere, colour only from what the sections show.
 | --- | --- | --- |
 | Tile | Radius 28, surface `#111113`, no border, caption under or inside | Highlights, small feature visuals |
 | Bordered frame | Radius 28, hairline `rgb(255 255 255 / 10%)`, black inside | The shared terminal, the trust card |
-| Laptop | A three.js render of a real MacBook Pro model (CC BY, credited under it), its screen showing Blame, its light on the keys and the floor | The review moment |
+| Laptop | A three.js render of a real MacBook Pro model (CC BY, credited under it, the maker's logo left out), played frame by frame by the scroll: shut in the dark, it opens, its screen comes on and lights the keys and the floor, and the real app works on it | The review moment |
+| App shot | A capture of the real app on Halde (`app-shot.tsx`): a whole window or a part of one, radius 12-14, hairline edge, deep shadow | Highlights, setup, review, epics, extras |
+| Browser window | Safari's dark toolbar redrawn (`browser-frame.tsx`): lights, history, a centred address field, the user's app inside | The copies, the agent's check |
 | Orb | A three.js render of glowing orbs on black, screened into the page: each task alive in its own sphere | The statement, epics, trust |
 | Card | Radius 28, surface `#161618`, centred content | Numbers |
 
@@ -117,6 +119,7 @@ Inter for everything. The scale, at desktop sizes:
   Diff green `#30c46c` and red `#ff5a5f` only inside diffs and statuses.
 - Type: Inter (variable, optical sizes) for the whole site, weights 400, 500
   and 600. Display text uses the display optical size and tight tracking.
+  Code, commands and branches use Geist Mono (`--code`).
 - Radius: 28 tiles and frames, 16 cards inside them, 10 controls, 6 chips.
 - Spacing: sections up to 224 px apart on desktop, 128 on phones. Text
   column at most 980 px, leads at most 576 px, wide media at most 1180 px.
@@ -139,8 +142,11 @@ copy lives in the code.
 2. **Statement** (pinned). Alone on the screen, a paragraph whose words
    light up as you scroll, then "A diff doesn't run. Your app does." over a
    glowing orb: the app, alive in its own sphere.
-3. **Collision.** "Three agents. One localhost:3000." One shared terminal
-   where three agents write, one line at a time, and break each other.
+3. **Collision.** "Three agents. One localhost:3000." One terminal window
+   split in three panes, one per agent, with real commands: the first dev
+   server takes port 3000, the second fails with `EADDRINUSE`, the third
+   migrates a database the others share and its tests run against the
+   wrong app.
 4. **The idea** (pinned). "One task. One branch. One running app." One app
    window splits into three copies of the user's app, each with its change;
    under each, only its task and its branch.
@@ -149,9 +155,12 @@ copy lives in the code.
    branch, ports, containers, database, variables, preview.
 6. **Setup.** "It learns your project once." Text left, the Preview
    Environment card right; then three one-line facts.
-7. **Review** (laptop). "Open the app. Then read the diff." A rendered laptop
-   comes forward and lights up, Blame's review screen on it; two tiles
-   under it: the agent checks its own work, you decide.
+7. **Review** (laptop). "Open the app. Then read the diff." A stage sticks
+   to the screen while the scroll plays 120 rendered frames: the laptop,
+   shut in the dark, opens; its screen comes on and lights the scene; on
+   it, the real app opens US-14's preview, closes it and merges the story.
+   With reduced motion, the preview frame stands alone. Two tiles under
+   it: the agent checks its own work, you decide.
 8. **Parallel.** "Run as many as you like." A wall of coloured copies of the
    app drifting with the scroll, then a card with two numbers: 5 minutes
    until an idle preview pauses, about 1 second to wake it.
@@ -195,21 +204,35 @@ turquoise `photo-1494879540385-bc170b0878a7`.
 
 ## Art pipeline
 
-Renders are made in `~/Documents/blame-demo-motion` (`src/art`), with
-Remotion stills on the installed Chrome, then converted with `cwebp` into
-`public/art`:
+Everything is made in `~/Documents/blame-demo-motion`, then converted with
+`cwebp` into `public/art`.
 
-| Still | Source | Output |
+**Renders** (`src/art`), Remotion on the installed Chrome:
+
+| Composition | Source | Output |
 | --- | --- | --- |
 | `Art-ground-<sky>-wide` / `-tall` | `art-stage.ts`, `palettes.ts`: the hero's ground under five skies | `ground-<sky>-wide.webp` (2000 px), `-tall.webp` (900 px) |
-| `Art-laptop-model-silver` | `laptop-model-scene.ts`: "macbook pro M3 16 inch 2024" by jackbaeten (Sketchfab, CC BY 4.0, `public/art/models`), screen texture `public/art/review-screen.png` | `laptop-review.webp`, `laptop-review-small.webp` |
 | `Art-orb-single`, `-split`, `-cube` | `orb-scene.ts` | `orb-single.webp`, `orb-split.webp`, `orb-small.webp` |
+| `Art-laptop-sequence` (120 frames) | `LaptopSequence.tsx`, `laptop-model-scene.ts`: "macbook pro M3 16 inch 2024" by jackbaeten (Sketchfab, CC BY 4.0, `public/art/models`), its lid turned on its hinge, its screen fed with the app's frames | `laptop/000-119.webp` (1920 px), `laptop/small/` (960 px) |
 
-`npx remotion still src/index.ts <Still> out/art/<name>.png`, then
-`cwebp -q 82 -m 6 -resize <width> 0`. The laptop's screen texture is a 3x
-capture of `ReviewScreen` (`blame-ui.tsx`), rendered alone on a temporary
-page. The model's licence asks for credit: the review section shows it
-under the laptop.
+Stills: `npx remotion still src/index.ts <Still> out/art/<name>.png`, then
+`cwebp -q 82 -m 6 -resize <width> 0`. The laptop: `npx remotion render
+src/index.ts Art-laptop-sequence out/laptop-sequence --sequence
+--image-format=png`, then `scripts/export-laptop.sh`. The model's licence
+asks for credit: the review section shows it under the laptop.
+
+**The real app** on Halde: the demo app (`demo-app`, Blame's
+`packages/app` on a fake API, its clock stepped by the capture) in its
+`?halde&launch` mode.
+
+- Screens: `node scripts/capture-halde.mjs` (2x PNGs in
+  `out/screens-halde`), cropped by `scripts/export-app-shots.sh` into
+  `public/art/app/<shot>.webp` and `-small.webp`, shown with `AppShot`.
+- The laptop's screen: `LAUNCH=1 SCALE=1 node scripts/capture-video.mjs
+  laptop` plays the `laptop` scenario of `src/scenario.ts` (open US-14's
+  preview, close it, Approve & Merge) frame by frame into
+  `public/video-laptop`, with the cursor's path in
+  `src/capture-laptop.json`; the render draws the cursor over each frame.
 
 ## Code
 
@@ -218,9 +241,13 @@ under the laptop.
 - Each section is one file in `components/home/`, with its own CSS module.
   Shared pieces: `home.module.css` (tokens, type, frames), `section.tsx`
   (header and lead), `browser-frame.tsx`, `halde.tsx` (the sample app),
-  `blame-ui.tsx` (Blame's own screens, redrawn) and
-  `use-scroll-progress.ts` (scroll-driven values). Reveals use
+  `app-shot.tsx` (captures of the real app), `laptop-sequence.tsx` (frames
+  played by the scroll) and `use-scroll-progress.ts` (scroll-driven
+  values). Reveals use
   `components/scroll-reveal.tsx`.
+- The laptop's stage sticks with CSS (`position: sticky`) and draws its
+  frames on a canvas as a scrubbed GSAP tween moves; its frames load when
+  the section is a screen and a half away, the first one first.
 - Pinned sequences use GSAP ScrollTrigger with `scrub`, inside
   `gsap.matchMedia` so reduced motion (and, for the copies, phones) get the
   static layout. A pinned element sits in a wrapper of its own, so React

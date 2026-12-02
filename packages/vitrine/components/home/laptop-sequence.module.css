@@ -1,0 +1,50 @@
+/* The laptop played by the scroll (laptop-sequence.tsx): a tall block whose
+   stage sticks to the viewport while the frames play. It runs edge to edge,
+   past the section's gutters. */
+
+.sequence {
+  position: relative;
+  height: 300svh;
+  margin: clamp(1rem, 3vw, 2.5rem) calc(-1 * var(--gutter)) 0;
+}
+
+.stage {
+  position: sticky;
+  top: 0;
+  display: grid;
+  height: 100svh;
+  place-items: center;
+  overflow: clip;
+}
+
+/* The whole frame, as large as the viewport allows. Its floor and glow fade
+   out before its edges, into the page's black. */
+.canvas {
+  display: block;
+  width: min(100%, 150svh);
+  height: auto;
+  aspect-ratio: 3 / 2;
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 72%, transparent 100%);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 72%, transparent 100%);
+}
+
+/* Upright screens: the laptop at nearly their width, the frame's dark sides
+   past their edges. */
+@media (max-aspect-ratio: 1 / 1) {
+  .canvas {
+    width: 155%;
+    max-width: none;
+  }
+}
+
+/* One frame stands alone, without the scroll to play the rest. */
+@media (prefers-reduced-motion: reduce) {
+  .sequence {
+    height: auto;
+  }
+
+  .stage {
+    position: static;
+    height: auto;
+  }
+}
