@@ -8,9 +8,10 @@ import { SectionHeader } from "./section";
 import { useScrollProgress } from "./use-scroll-progress";
 import styles from "./epics.module.css";
 
-// Epics: a goal becomes tasks; as the section scrolls, each task's checks
-// pass and it is merged into the epic's branch, one after the other. The
-// last merge, into main, waits for you.
+// Epics: a goal becomes tasks, as one stem opens into flowers (rendered in
+// three.js, blame-demo-motion src/art); as the section scrolls, each task's
+// checks pass and it is merged into the epic's branch, one after the other.
+// The last merge, into main, waits for you.
 
 const tasks = [
   { title: "Winter Light series in the hero", model: "Claude Sonnet 5.5", tier: "Balanced" },
@@ -55,6 +56,8 @@ export function EpicsSection() {
       <ScrollReveal className={`${home.wide} ${home.tile} ${home.media} ${styles.tile}`} distance={24}>
         <div ref={flowRef} className={styles.flow} aria-hidden="true">
           <div className={styles.goal}>
+            {/* eslint-disable-next-line @next/next/no-img-element -- decorative render */}
+            <img className={styles.branch} src="/art/flower-branch.webp" alt="" decoding="async" loading="lazy" />
             <span className={styles.goalLabel}>Your goal</span>
             <p className={styles.goalText}>
               Get the site ready for the Oslo exhibition: the new series in

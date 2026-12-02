@@ -14,6 +14,7 @@
 .stage[data-mode="pinned"] {
   height: 100vh;
   max-width: none;
+  grid-template-columns: minmax(0, 1fr);
   place-items: center;
   padding: 0 var(--gutter);
 }
@@ -21,6 +22,36 @@
 .stage[data-mode="pinned"] > * {
   grid-area: 1 / 1;
   max-width: 54rem;
+}
+
+.stage[data-mode="pinned"] {
+  overflow: hidden;
+}
+
+/* The flower under the punch line: below it when static, behind it when
+   pinned. */
+.bloom {
+  display: block;
+  order: 1;
+  width: min(100%, 44rem);
+  height: auto;
+  margin: 0 auto;
+  pointer-events: none;
+}
+
+.stage[data-mode="pinned"] .bloom {
+  z-index: 0;
+  width: min(92vw, 60rem);
+  max-width: none;
+  align-self: end;
+  justify-self: center;
+  margin-bottom: -4vh;
+}
+
+.stage[data-mode="pinned"] .punch {
+  z-index: 1;
+  align-self: start;
+  margin-top: 22vh;
 }
 
 .lit {

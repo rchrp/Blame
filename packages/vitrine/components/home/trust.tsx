@@ -1,18 +1,19 @@
-import { Laptop } from "lucide-react";
 import { ScrollReveal } from "@/components/scroll-reveal";
 import { parallelAgentProviders, ProviderLogo } from "@/components/provider-logos";
 import home from "./home.module.css";
 import styles from "./trust.module.css";
 
-// The trust: one centred card, as Apple frames privacy. Free, open source,
-// no account, on your computer, with the AI you already pay for. Blame
-// Cloud gets one quiet line under it.
+// The trust: one centred card, as Apple frames privacy, under a closed glass
+// bud (rendered in three.js, blame-demo-motion src/art): yours, kept whole.
+// Free, open source, no account, on your computer, with the AI you already
+// pay for. Blame Cloud gets one quiet line under it.
 
 export function TrustSection() {
   return (
     <section id="trust" aria-labelledby="trust-title" className={home.section}>
       <ScrollReveal className={`${home.frame} ${styles.card}`} distance={24}>
-        <Laptop aria-hidden="true" className={styles.icon} strokeWidth={1.25} />
+        {/* eslint-disable-next-line @next/next/no-img-element -- decorative render */}
+        <img className={styles.bud} src="/art/flower-bud.webp" alt="" decoding="async" loading="lazy" />
         <h2 id="trust-title" className={styles.title}>
           Your computer. Your code. <br className={styles.break} />
           Your plan.

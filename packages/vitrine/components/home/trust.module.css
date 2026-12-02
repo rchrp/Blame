@@ -8,15 +8,17 @@
   text-align: center;
 }
 
-.icon {
-  width: 3.5rem;
-  height: 3.5rem;
-  color: #f5f5f7;
-  filter: drop-shadow(0 0 1.25rem rgb(255 255 255 / 35%));
+/* The renders have a black ground: screened, it melts into the card. */
+.bud {
+  display: block;
+  mix-blend-mode: screen;
+  width: clamp(7rem, 14vw, 10rem);
+  height: auto;
+  margin: -1.5rem auto -0.5rem;
 }
 
 .title {
-  margin: 1.5rem 0 0;
+  margin: 0.5rem 0 0;
   font-size: clamp(2rem, 1.3rem + 2.4vw, 3.25rem);
   font-weight: 600;
   letter-spacing: -0.03em;

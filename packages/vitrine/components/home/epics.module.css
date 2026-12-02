@@ -14,14 +14,26 @@
   .flow {
     grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
     gap: 3rem;
-    align-items: center;
+    align-items: end;
   }
 }
 
 .goal {
+  position: relative;
   padding: 1.5rem;
   border-radius: 1.25rem;
-  background: var(--surface-raised);
+  background: rgb(29 29 31 / 82%);
+}
+
+/* The flowers stand above the goal, their stems running down to it. */
+.branch {
+  display: block;
+  mix-blend-mode: screen;
+  width: 108%;
+  max-width: none;
+  height: auto;
+  margin: -14% -4% -10%;
+  pointer-events: none;
 }
 
 .goalLabel {

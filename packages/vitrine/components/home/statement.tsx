@@ -7,9 +7,10 @@ import home from "./home.module.css";
 import styles from "./statement.module.css";
 
 // The pain, alone on the screen: a paragraph whose words light up as the
-// page scrolls, then it gives way to the line the whole page answers. The
-// screen holds still while it plays. With reduced motion both read at once,
-// one under the other.
+// page scrolls, then it gives way to the line the whole page answers, over
+// a flower that opens (rendered in three.js, blame-demo-motion src/art):
+// the app, alive. The screen holds still while it plays. With reduced
+// motion everything reads at once, one under the other.
 const paragraph =
   "Your agents write code faster than you can check it. And what you check is a diff. It shows what changed. It can't show you that it works.";
 const words = paragraph.split(" ");
@@ -27,7 +28,9 @@ export function StatementSection() {
       const select = gsap.utils.selector(stage);
       const lit = select(`.${styles.lit}`)[0];
       const lines = select(`.${styles.punch} > span`);
+      const bloom = select(`.${styles.bloom}`)[0];
       gsap.set(lines, { autoAlpha: 0, y: 28 });
+      gsap.set(bloom, { autoAlpha: 0, scale: 0.82, y: 60 });
       gsap
         .timeline({
           defaults: { ease: "none" },
@@ -42,6 +45,7 @@ export function StatementSection() {
         .fromTo(lit, { "--progress": 0 }, { "--progress": 1, duration: 0.55 }, 0)
         .to(lit, { autoAlpha: 0, y: -24, duration: 0.1, ease: "power2.in" }, 0.62)
         .to(lines, { autoAlpha: 1, y: 0, duration: 0.12, stagger: 0.08, ease: "power2.out" }, 0.7)
+        .to(bloom, { autoAlpha: 1, scale: 1, y: 0, duration: 0.3, ease: "power2.out" }, 0.66)
         .to({}, { duration: 0.1 });
       return () => {
         stage.dataset.mode = "static";
@@ -62,6 +66,8 @@ export function StatementSection() {
               </span>
             ))}
           </p>
+          {/* eslint-disable-next-line @next/next/no-img-element -- decorative render */}
+          <img className={styles.bloom} src="/art/flower-bloom.webp" alt="" decoding="async" loading="lazy" />
           <h2 id="statement-title" className={styles.punch}>
             <span>A diff doesn&rsquo;t run.</span> <span>Your app does.</span>
           </h2>
