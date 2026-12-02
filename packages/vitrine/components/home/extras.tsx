@@ -1,4 +1,3 @@
-import { Plug } from "lucide-react";
 import type { ReactNode } from "react";
 import { ScrollReveal } from "@/components/scroll-reveal";
 import { AppShot } from "./app-shot";
@@ -34,7 +33,7 @@ export function ExtrasSection() {
           <DesktopApp />
         </Tile>
         <Tile className={styles.halfTile} lead="Your MCP servers." rest="Connect them once, and every agent can use them.">
-          <McpServers />
+          <AppShot shot="mcp" className={styles.mcp} sizes="(min-width: 48rem) 32rem, 85vw" />
         </Tile>
         <Tile className={styles.halfTile} lead="Start from an empty folder." rest="Pick a web stack. Blame sets up the rest.">
           <AppShot shot="stacks" className={styles.stacks} sizes="(min-width: 48rem) 32rem, 85vw" />
@@ -101,20 +100,6 @@ function DesktopApp() {
           <span />
         </span>
       </div>
-    </div>
-  );
-}
-
-function McpServers() {
-  return (
-    <div className={styles.mcp}>
-      {["github", "linear", "figma", "sentry"].map((server) => (
-        <p key={server} className={styles.mcpRow}>
-          <Plug strokeWidth={1.75} />
-          <span>{server}</span>
-          <span className={styles.toggle} />
-        </p>
-      ))}
     </div>
   );
 }

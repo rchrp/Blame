@@ -18,6 +18,7 @@ const shots = {
   practices: [780, 750],
   stacks: [776, 526],
   models: [358, 270],
+  mcp: [784, 596],
   pip: [400, 520],
 } as const;
 
