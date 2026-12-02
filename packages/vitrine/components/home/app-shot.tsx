@@ -13,7 +13,7 @@ const shots = {
   environment: [1060, 730],
   check: [880, 390],
   note: [900, 155],
-  actions: [365, 142],
+  actions: [422, 182],
   epic: [1245, 695],
   practices: [780, 750],
   stacks: [776, 526],
@@ -29,12 +29,16 @@ export function AppShot({
   className,
   sizes = "(min-width: 48rem) 50vw, 90vw",
   window,
+  bare,
 }: {
   shot: AppShotName;
   className?: string;
   sizes?: string;
   // A whole window, with its rounder corners; otherwise a part of one.
   window?: boolean;
+  // Laid straight on the page, without a frame: the shot has no background
+  // of its own (export-app-shots.sh keys it out).
+  bare?: boolean;
 }) {
   const [width, height] = shots[shot];
   return (
@@ -42,6 +46,7 @@ export function AppShot({
     <img
       className={[styles.shot, className].filter(Boolean).join(" ")}
       data-window={window || undefined}
+      data-bare={bare || undefined}
       src={`/art/app/${shot}.webp`}
       srcSet={`/art/app/${shot}-small.webp ${Math.min(width, 1200)}w, /art/app/${shot}.webp ${Math.min(width * 2, 2400)}w`}
       sizes={sizes}

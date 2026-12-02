@@ -71,12 +71,13 @@ function AgentCheck() {
   );
 }
 
-// A note to send back, and the merge, as Blame shows them.
+// A note to send back, and the merge, as Blame shows them: the buttons sit
+// on the tile itself, as they sit on the app's window.
 function Decision() {
   return (
     <div className={styles.decision}>
       <AppShot shot="note" sizes="(min-width: 48rem) 36vw, 80vw" />
-      <AppShot shot="actions" className={styles.actions} sizes="(min-width: 48rem) 18vw, 40vw" />
+      <AppShot shot="actions" bare className={styles.actions} sizes="(min-width: 48rem) 20vw, 45vw" />
     </div>
   );
 }

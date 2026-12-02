@@ -78,5 +78,6 @@
 
 .actions {
   justify-self: end;
-  width: 48%;
+  width: 56%;
+  margin-right: -2%;
 }

@@ -92,7 +92,7 @@ almost everywhere, colour only from what the sections show.
 | Tile | Radius 28, surface `#111113`, no border, caption under or inside | Highlights, small feature visuals |
 | Bordered frame | Radius 28, hairline `rgb(255 255 255 / 10%)`, black inside | The shared terminal, the trust card |
 | Laptop | A three.js render of a real MacBook Pro model (CC BY, credited under it, the maker's logo left out), played frame by frame by the scroll: shut in the dark, it opens, its screen comes on and lights the keys and the floor, and the real app works on it | The review moment |
-| App shot | A capture of the real app on Halde (`app-shot.tsx`): a whole window or a part of one, radius 12-14, hairline edge, deep shadow | Highlights, setup, review, epics, extras |
+| App shot | A capture of the real app on Halde (`app-shot.tsx`): a whole window or a part of one, radius 12-14, hairline edge, deep shadow; or bare, its background keyed out, laid straight on its tile (the decision's buttons) | Highlights, setup, review, epics, extras |
 | Browser window | Safari's dark toolbar redrawn (`browser-frame.tsx`): lights, history, a centred address field, the user's app inside. Each window is its own stack, so its light edge never shows over a window laid on it | The copies, the agent's check |
 | Orb | A three.js render of glowing orbs on black, screened into the page: each task alive in its own sphere | The statement, epics, trust |
 | Card | Radius 28, surface `#161618`, centred content | Numbers |
