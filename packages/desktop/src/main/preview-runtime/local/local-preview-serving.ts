@@ -4,7 +4,7 @@ import {
   productionServiceIds,
   type PreviewServing,
 } from "@blame/preview-runtime";
-import { ComposeEngine } from "@blame/preview-runtime/compose";
+import { ComposeEngine, composeUnescape } from "@blame/preview-runtime/compose";
 import { parse as parseYaml } from "yaml";
 import { runtimeBackground } from "../../runtime-power.ts";
 import {
@@ -275,8 +275,21 @@ async function buildServices(
       const result = await engine
         .compose(
           // A plain shell, like the service's own command: a login shell
-          // rebuilds PATH and loses what the image's ENV adds.
-          ["run", "--rm", "--no-deps", "-T", id, "/bin/sh", "-c", command],
+          // rebuilds PATH and loses what the image's ENV adds. The plan
+          // writes `$$` for a `$` Compose must leave alone, but Compose does
+          // not interpolate the arguments of `run`: unescaped, the shell
+          // would read `$$COREPACK_HOME` as its PID and create
+          // `<pid>COREPACK_HOME/bin` in the worktree.
+          [
+            "run",
+            "--rm",
+            "--no-deps",
+            "-T",
+            id,
+            "/bin/sh",
+            "-c",
+            composeUnescape(command),
+          ],
           {
             timeoutMs: buildTimeoutMs,
             onOutput: (chunk) => deps.log(worktree, chunk),

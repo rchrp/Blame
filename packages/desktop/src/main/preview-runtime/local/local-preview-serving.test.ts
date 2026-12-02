@@ -160,6 +160,24 @@ test("builds a story in review next to its development server, then serves the b
   assert.equal((await readServingState(worktree)).mode, "development");
 });
 
+// Compose unescapes `$$` only in the file it reads, not in the arguments of
+// `compose run`: the shell would read `$$` as its PID and write
+// `<pid>COREPACK_HOME/bin` into the story's worktree.
+test("runs a review build with the shell's `$`, not Compose's `$$`", async (t) => {
+  const corepack = parsePreviewManifest({
+    ...manifest,
+    services: manifest.services.map((service) => ({
+      ...service,
+      production: { ...service.production!, build: "corepack pnpm build" },
+    })),
+  });
+  const { worktree, host, restarts, logs } = await fixture(t, corepack);
+  await reviewBuild(worktree, dependencies(restarts, logs), Date.now());
+  const script = host.builds()[0]?.at(-1) ?? "";
+  assert.match(script, /--install-directory "\$COREPACK_HOME\/bin"/);
+  assert.doesNotMatch(script, /\$\$/);
+});
+
 test("keeps the development server when a build fails, and does not retry that revision", async (t) => {
   const { worktree, host, restarts, logs } = await fixture(t);
   host.buildExitCode = 1;
@@ -260,7 +278,10 @@ function dependencies(restarts: string[], logs: string[]) {
   };
 }
 
-async function fixture(t: { after: (fn: () => Promise<void> | void) => void }) {
+async function fixture(
+  t: { after: (fn: () => Promise<void> | void) => void },
+  preview = manifest,
+) {
   const worktree = await mkdtemp(join(tmpdir(), "blame-serving-"));
   t.after(() => rm(worktree, { recursive: true, force: true }));
   const directory = join(worktree, ".blame/initialization");
@@ -269,7 +290,7 @@ async function fixture(t: { after: (fn: () => Promise<void> | void) => void }) {
   await writeFile(join(worktree, "page.tsx"), "export default 1\n");
   await writeFile(
     join(directory, "preview-manifest.json"),
-    JSON.stringify(manifest),
+    JSON.stringify(preview),
   );
   await writeFile(
     join(directory, "run-configurations.json"),
@@ -292,7 +313,7 @@ async function fixture(t: { after: (fn: () => Promise<void> | void) => void }) {
   resetServingActivity();
   const ports = await allocatePreviewHostPorts(
     worktree,
-    compilePreviewManifest(manifest),
+    compilePreviewManifest(preview),
   );
   // The containers already publish these ports.
   await mkdir(join(worktree, ".blame/preview"), { recursive: true });
