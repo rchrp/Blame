@@ -25,15 +25,24 @@
   background: rgb(29 29 31 / 82%);
 }
 
-/* The tasks, as orbs, float above the goal. */
+/* The tasks, as orbs, float above the goal. The render is wide enough
+   for their light to fade out before its edges, so it's drawn larger
+   than the room it takes: the rest runs behind the card and the text
+   (a 108% square box, the render 1.5 times that). */
 .orbs {
   display: block;
   mix-blend-mode: screen;
-  width: 108%;
+  width: 162%;
   max-width: none;
   height: auto;
-  margin: -14% -4% -10%;
+  margin: -41% -31% -37%;
   pointer-events: none;
+}
+
+.goalLabel,
+.goalText {
+  position: relative;
+  z-index: 1;
 }
 
 .goalLabel {

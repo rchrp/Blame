@@ -25,31 +25,40 @@
 }
 
 .stage[data-mode="pinned"] {
-  overflow: hidden;
+  overflow-x: clip;
 }
 
 /* The orb under the punch line: below it when static, behind it when
-   pinned. Its render has a black ground: screened, it melts into the
-   page, and its edges fade out. */
+   pinned. Its render (4:3) is wide enough for its light to fade out
+   before its edges, so it's drawn larger than the room it takes (--box,
+   a 16:10 box): the rest of it runs behind the text around it. Its
+   black ground is screened into the page, and its reflection fades out
+   at the bottom. The orb's diameter is 0.315 of the render's width, its
+   centre at 0.507 of its height. */
 .orb {
+  --box: min(100%, 44rem);
+  --width: calc(var(--box) * 1.32);
+
   display: block;
   order: 1;
-  width: min(100%, 44rem);
+  width: var(--width);
+  max-width: none;
   height: auto;
-  margin: 0 auto;
+  margin: calc(var(--box) * -0.182) 0 calc(var(--box) * -0.183) calc((100% - var(--width)) / 2);
   mix-blend-mode: screen;
-  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 70%, transparent);
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 70%, transparent);
+  -webkit-mask-image: linear-gradient(#000 72%, transparent 97%);
+  mask-image: linear-gradient(#000 72%, transparent 97%);
   pointer-events: none;
 }
 
 .stage[data-mode="pinned"] .orb {
+  --box: min(92vw, 60rem);
+
   z-index: 0;
-  width: min(92vw, 60rem);
   max-width: none;
   align-self: end;
   justify-self: center;
-  margin-bottom: -4vh;
+  margin: 0 0 calc(-4vh - var(--box) * 0.183);
 }
 
 .stage[data-mode="pinned"] .punch {

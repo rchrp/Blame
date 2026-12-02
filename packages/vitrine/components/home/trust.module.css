@@ -8,16 +8,25 @@
   text-align: center;
 }
 
-/* The renders have a black ground: screened, it melts into the card. */
+/* The render has a black ground: screened, it melts into the card. It's
+   wide enough for the orb's light to fade out before its edges, so it's
+   drawn larger than the room it takes (--box), the rest behind the
+   title. */
 .orb {
+  --box: clamp(7rem, 14vw, 10rem);
+
   display: block;
   mix-blend-mode: screen;
-  width: clamp(7rem, 14vw, 10rem);
+  width: calc(var(--box) * 5 / 3);
+  max-width: none;
   height: auto;
-  margin: -1.5rem auto -0.5rem;
+  margin: calc(-1.5rem - var(--box) / 3) auto calc(-0.5rem - var(--box) / 3);
+  pointer-events: none;
 }
 
 .title {
+  position: relative;
+  z-index: 1;
   margin: 0.5rem 0 0;
   font-size: clamp(2rem, 1.3rem + 2.4vw, 3.25rem);
   font-weight: 600;
