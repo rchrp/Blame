@@ -218,7 +218,7 @@ Everything is made in `~/Documents/blame-demo-motion`, then converted with
 | --- | --- | --- |
 | `Art-ground-<sky>-wide` / `-tall` | `art-stage.ts`, `palettes.ts`: the hero's ground under five skies | `ground-<sky>-wide.webp` (2000 px), `-tall.webp` (900 px) |
 | `Art-orb-single`, `-split`, `-cube` | `orb-scene.ts` | `orb-single.webp`, `orb-split.webp`, `orb-small.webp` |
-| `Art-laptop-sequence` (120 frames) | `LaptopSequence.tsx`, `laptop-model-scene.ts`: "macbook pro M3 16 inch 2024" by jackbaeten (Sketchfab, CC BY 4.0, `public/art/models`), its lid turned on its hinge, its screen fed with the app's frames | `laptop/000-119.webp` (1920 px), `laptop/small/` (960 px) |
+| `Art-laptop-sequence` (120 frames) | `LaptopSequence.tsx`, `laptop-model-scene.ts`: "macbook pro M3 16 inch 2024" by jackbaeten (Sketchfab, CC BY 4.0, `public/art/models`), its lid turned on its hinge, its screen fed with the app's frames (at 2x, unfogged, at full brightness), 3000 × 2000 | `laptop/000-119.webp` (2550 × 1700), `laptop/small/` (1200 × 800) |
 
 Stills: `npx remotion still src/index.ts <Still> out/art/<name>.png`, then
 `cwebp -q 82 -m 6 -resize <width> 0`. The laptop: `npx remotion render
@@ -233,7 +233,7 @@ asks for credit: the review section shows it under the laptop.
 - Screens: `node scripts/capture-halde.mjs` (2x PNGs in
   `out/screens-halde`), cropped by `scripts/export-app-shots.sh` into
   `public/art/app/<shot>.webp` and `-small.webp`, shown with `AppShot`.
-- The laptop's screen: `LAUNCH=1 SCALE=1 node scripts/capture-video.mjs
+- The laptop's screen: `LAUNCH=1 SCALE=2 node scripts/capture-video.mjs
   laptop` plays the `laptop` scenario of `src/scenario.ts` (open US-14's
   preview, close it, Approve & Merge) frame by frame into
   `public/video-laptop`, with the cursor's path in

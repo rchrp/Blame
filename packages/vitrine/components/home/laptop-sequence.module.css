@@ -18,21 +18,28 @@
 }
 
 /* The whole frame, as large as the viewport allows. Its floor and glow fade
-   out before its edges, into the page's black. */
+   out before its edges, into the page's black; the laptop keeps clear of
+   the fades. */
 .canvas {
+  --fade:
+    linear-gradient(to right, transparent, #000 10%, #000 90%, transparent),
+    linear-gradient(transparent, #000 12%, #000 90%, transparent);
+
   display: block;
   width: min(100%, 150svh);
   height: auto;
   aspect-ratio: 3 / 2;
-  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 72%, transparent 100%);
-  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 72%, transparent 100%);
+  -webkit-mask-image: var(--fade);
+  -webkit-mask-composite: source-in;
+  mask-image: var(--fade);
+  mask-composite: intersect;
 }
 
 /* Upright screens: the laptop at nearly their width, the frame's dark sides
    past their edges. */
 @media (max-aspect-ratio: 1 / 1) {
   .canvas {
-    width: 155%;
+    width: 145%;
     max-width: none;
   }
 }

@@ -16,8 +16,8 @@ import styles from "./laptop-sequence.module.css";
 const FRAMES = 120;
 const STILL_FRAME = 88;
 const SETS = {
-  large: { folder: "/art/laptop", width: 1920, height: 1280 },
-  small: { folder: "/art/laptop/small", width: 960, height: 640 },
+  large: { folder: "/art/laptop", width: 2550, height: 1700 },
+  small: { folder: "/art/laptop/small", width: 1200, height: 800 },
 };
 
 const frameUrl = (folder: string, index: number) => `${folder}/${String(index).padStart(3, "0")}.webp`;
