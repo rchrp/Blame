@@ -48,7 +48,7 @@ export function ParallelSection() {
                 className={styles.copy}
                 address={`localhost:${46021 + (rowIndex * row.length + index) * 2}`}
               >
-                <HaldeSite variant={variant} />
+                <HaldeSite variant={variant} sizes="22rem" />
               </BrowserFrame>
             ))}
           </div>
