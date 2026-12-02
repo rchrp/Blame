@@ -27,22 +27,22 @@ const copies: Copy[] = [
   {
     slot: "left",
     variant: "winter",
-    title: "Winter Light series in the hero",
-    branch: "story/us-12-winter-light",
+    title: "Winter Light in the hero",
+    branch: "blame/story-12-winter-light-in-the-hero",
     port: "46021",
   },
   {
     slot: "middle",
     variant: "dark",
-    title: "Dark theme for the site",
-    branch: "story/us-13-dark-theme",
+    title: "Dark theme",
+    branch: "blame/story-13-dark-theme",
     port: "46023",
   },
   {
     slot: "right",
     variant: "editions",
-    title: "Show what's left of each edition",
-    branch: "story/us-14-editions",
+    title: "Edition badges",
+    branch: "blame/story-14-edition-badges",
     port: "46025",
   },
 ];

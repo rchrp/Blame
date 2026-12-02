@@ -189,9 +189,14 @@ series fills the hero under a clear header, with the title in white.
 
 | Task | Branch | Port | Change |
 | --- | --- | --- | --- |
-| US-12 Winter Light series in the hero | `story/us-12-winter-light` | `:46021` | The hero shows the new series |
-| US-13 Dark theme for the site | `story/us-13-dark-theme` | `:46023` | Whole site in dark |
-| US-14 Show what's left of each edition | `story/us-14-editions` | `:46025` | "3 of 25 left" and "Sold out" on prints |
+| US-12 Winter Light in the hero | `blame/story-12-winter-light-in-the-hero` | `:46021` | The hero shows the new series |
+| US-13 Dark theme | `blame/story-13-dark-theme` | `:46023` | Whole site in dark |
+| US-14 Edition badges | `blame/story-14-edition-badges` | `:46025` | "3 of 25 left" and "Sold out" on prints |
+
+These are the names the real app shows: the demo app's `?halde` mode
+(`demo-app/src/halde.ts`) gives its stories Halde's titles, branches,
+diffs and previews. The collision's agents, before Blame, work in plain
+folders (`halde-us-12`...) on branches of their own.
 
 Two more variants, `exhibition` and `aurora`, only appear in the wall of
 copies. The photographs are free Unsplash photos (Unsplash License):
