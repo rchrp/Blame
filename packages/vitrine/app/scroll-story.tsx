@@ -151,12 +151,12 @@ function HeroCopy() {
     // cta-scene.module.css), with the hero's own eyebrow and subtitle.
     <div className={`${endCard.scene} ${endCard.heroScene}`}>
       <p className={endCard.heroEyebrow}>
-        <span className={endCard.heroEyebrowName}>Blame ADE</span>
+        <span className={endCard.heroEyebrowName}>Blame</span>
         <span aria-hidden="true">·</span>
         <span className="hidden sm:inline">
-          The open-source agentic development environment
+          Free and open source, for macOS, Windows and Linux
         </span>
-        <span className="sm:hidden">Open-source agentic dev environment</span>
+        <span className="sm:hidden">Free and open source</span>
       </p>
       <h1 id="hero-title" className={`${endCard.title} ${endCard.heroTitle}`}>
         <span className="whitespace-nowrap">Run coding agents</span>{' '}
