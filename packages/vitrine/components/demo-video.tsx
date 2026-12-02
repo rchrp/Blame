@@ -1,6 +1,5 @@
 "use client";
 
-import { ScrollTrigger } from "gsap/ScrollTrigger";
 import {
   useEffect,
   useRef,
@@ -9,13 +8,14 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { ScrollReveal } from "@/components/scroll-reveal";
 import type { DemoVideo } from "@/lib/demo-media";
 import styles from "./demo-video.module.css";
 
-// The home page's demo videos (configured in lib/demo-media.ts). A video
-// that is off, or whose files fail to load, gives way to its fallback, so
-// the page never shows a broken player.
+// The home page's demo videos (configured in lib/demo-media.ts): the hero's
+// loop here, the full demo in the highlights' film dialog
+// (components/home/highlights.tsx). A video that is off, or whose files fail
+// to load, gives way to its fallback, so the page never shows a broken
+// player.
 
 const reducedMotionQuery = "(prefers-reduced-motion: reduce)";
 
@@ -79,67 +79,6 @@ export function HeroLoop({
         </video>
       )}
     </div>
-  );
-}
-
-// The full demo, with the browser's controls. Nothing loads until the
-// visitor presses play, except the poster. Off, it isn't part of the story.
-export function FullDemoSection({ video }: { video: DemoVideo }) {
-  const [failed, setFailed] = useState(false);
-
-  // The poster stands for the files: if it is missing, so are they.
-  useEffect(() => {
-    if (!video.enabled) return;
-    const poster = new Image();
-    poster.onerror = () => setFailed(true);
-    poster.src = video.poster;
-    return () => {
-      poster.onerror = null;
-    };
-  }, [video]);
-
-  // Leaving the page changes its height: the pinned scenes measure again.
-  useEffect(() => {
-    if (failed) ScrollTrigger.refresh();
-  }, [failed]);
-
-  if (!video.enabled || failed) return null;
-
-  return (
-    <section
-      id="demo"
-      aria-labelledby="demo-title"
-      data-story-section
-      className="flex min-h-[100svh] flex-col justify-center px-5 py-24 sm:px-8 lg:px-10"
-      style={frameShape(video)}
-    >
-      <div className="mx-auto w-full max-w-7xl">
-        <ScrollReveal className="text-center">
-          <p className="story-eyebrow">The full demo</p>
-          <h2 id="demo-title" className="story-title mx-auto mt-5 max-w-6xl">
-            Backlog to merge in under a minute.
-          </h2>
-          <p className="story-copy mx-auto mt-7 max-w-3xl">
-            Plan the stories, start the agents, try each change in its own
-            running app, then review and merge.
-          </p>
-        </ScrollReveal>
-        <ScrollReveal delay={120} className={styles.demoSlot}>
-          <div className={styles.frame}>
-            <video
-              className={styles.media}
-              aria-label={video.label}
-              controls
-              playsInline
-              preload="none"
-              poster={video.poster}
-            >
-              <VideoSources video={video} onFail={() => setFailed(true)} />
-            </video>
-          </div>
-        </ScrollReveal>
-      </div>
-    </section>
   );
 }
 

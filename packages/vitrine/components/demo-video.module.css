@@ -21,16 +21,3 @@
   height: 100%;
   object-fit: cover;
 }
-
-/* The full demo stays whole on screen under its heading: the section's top
-   padding, the heading and this margin take about 25rem. */
-.demoSlot {
-  width: min(100%, 64rem, calc((100svh - 25rem) * var(--video-ratio)));
-  margin: 3rem auto 0;
-}
-
-@media (min-width: 64rem) {
-  .demoSlot {
-    margin-top: 3.5rem;
-  }
-}
