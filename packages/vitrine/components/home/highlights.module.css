@@ -97,6 +97,16 @@
   object-fit: cover;
 }
 
+/* A soft shade at the top of the picture, under the caption, for skies
+   that run light. */
+.ground::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 55%;
+  background: linear-gradient(to bottom, rgb(0 0 0 / 42%), rgb(0 0 0 / 0%));
+}
+
 .caption {
   position: relative;
   z-index: 1;
