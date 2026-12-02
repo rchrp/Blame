@@ -168,12 +168,13 @@ copy lives in the code.
 8. **Parallel.** "Run as many as you like." A wall of coloured copies of the
    app drifting with the scroll, then a card with two numbers: 5 minutes
    until an idle preview pauses, about 1 second to wake it.
-9. **Epics.** "Hand it a whole goal." The real orchestrator laid on the
-   page's black, no tile: the goal, the stories it created, the ones
-   running, and a message typed in its composer. Its background is keyed
-   out; three live orbs (violet, amber, emerald), larger than the app's
-   panels, sit behind it at scattered places, dimmed and blurred through
-   it by a veil that fades out before its edges.
+9. **Epics.** "Hand it a whole goal." The real orchestrator on the page's
+   black, no tile: the goal, the stories it created, the ones running, and
+   a message typed in its composer. Its background is keyed out and its
+   window is glass, with a hairline edge and rounded corners; three live
+   orbs (violet, amber, emerald) sit behind it at scattered places, dimmed
+   and blurred through it. Only the app fades in: a fading parent would
+   switch the glass's blur off until the fade ends.
 10. **There's more to like.** Tiles of different sizes, one feature and one
     line each: a model per task, component previews, Picture in Picture,
     Code Practices, desktop apps, MCP servers, new projects.

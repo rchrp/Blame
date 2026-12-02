@@ -9,7 +9,7 @@ import styles from "./epics.module.css";
 // itself: the goal, the stories it created, the ones still running, and a
 // message on its way in the composer. Behind it, three orbs lit like
 // working stories (orb.tsx), each in a colour of its own, its glass and
-// glow showing, dimmed, through the app.
+// glow showing, dimmed and blurred, through the app's window.
 
 const orbs: { palette: OrbPaletteName; turn: number; start: number; slot: string }[] = [
   { palette: "violet", turn: 7, start: 0.1, slot: styles.violet },
@@ -40,9 +40,13 @@ export function EpicsSection() {
             className={`${styles.orb} ${orb.slot}`}
           />
         ))}
-        <ScrollReveal className={styles.app} distance={24}>
-          <AppShot shot="epic" bare className={styles.shot} sizes="(min-width: 75rem) 70rem, 96vw" />
-        </ScrollReveal>
+        {/* The window's glass stays out of the reveal: a fading parent
+            would switch its blur off until the fade ends. */}
+        <div className={styles.window}>
+          <ScrollReveal distance={16}>
+            <AppShot shot="epic" bare className={styles.shot} sizes="(min-width: 75rem) 70rem, 96vw" />
+          </ScrollReveal>
+        </div>
       </div>
     </section>
   );

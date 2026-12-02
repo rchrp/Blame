@@ -18,46 +18,35 @@
 }
 
 .violet {
-  --d: min(30rem, 46vw);
-  --x: 14%;
-  --y: 14%;
+  --d: min(24rem, 38vw);
+  --x: 12%;
+  --y: 12%;
 }
 
 .amber {
-  --d: min(21rem, 32vw);
+  --d: min(17rem, 27vw);
   --x: 90%;
   --y: 4%;
 }
 
 .emerald {
-  --d: min(34rem, 50vw);
+  --d: min(27rem, 41vw);
   --x: 70%;
   --y: 92%;
 }
 
-/* The app, over the orbs. Where its own background was, a veil dims and
-   blurs them, as a window's glass would, fading out before its edges so no
-   card shows. */
-.app {
+/* The app's window, over the orbs: its edge and corners, and where its
+   own background was, glass that dims and blurs them. */
+.window {
   position: relative;
   z-index: 1;
-}
-
-.app::before {
-  content: "";
-  position: absolute;
-  inset: -2%;
-  z-index: -1;
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 11%);
+  border-radius: clamp(0.75rem, 1.4vw, 1.25rem);
   background: rgb(0 0 0 / 52%);
   -webkit-backdrop-filter: blur(32px);
   backdrop-filter: blur(32px);
-  --fade:
-    linear-gradient(to right, transparent, #000 6%, #000 94%, transparent),
-    linear-gradient(transparent, #000 6%, #000 94%, transparent);
-  -webkit-mask-image: var(--fade);
-  -webkit-mask-composite: source-in;
-  mask-image: var(--fade);
-  mask-composite: intersect;
+  box-shadow: 0 2rem 5rem rgb(0 0 0 / 45%);
 }
 
 .shot {
