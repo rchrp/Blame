@@ -151,7 +151,7 @@ function playCopies(stage: HTMLElement) {
   gsap.set([left, middle, right], { xPercent: -50, yPercent: -50 });
   gsap.set([left, right], { autoAlpha: 0, scale: 0.8 });
   gsap.set(select(`.${styles.chips}`), { autoAlpha: 0, y: 16 });
-  gsap.set(select(`.${styles.addressOwn}`), { autoAlpha: 0 });
+  gsap.set(select(`.${styles.addressOwn}`), { autoAlpha: 0, yPercent: 100 });
   gsap.set(captionLines.slice(1), { autoAlpha: 0, y: 12 });
 
   const timeline = gsap.timeline({
@@ -172,8 +172,10 @@ function playCopies(stage: HTMLElement) {
     .to(right, { autoAlpha: 1, scale: finalScale, x: offset, duration: 0.34 }, 0.16)
     .to(captionLines[0], { autoAlpha: 0, y: -12, duration: 0.08 }, 0.16)
     .to(captionLines[1], { autoAlpha: 1, y: 0, duration: 0.08 }, 0.26)
-    .to(select(`.${styles.addressBase}`), { autoAlpha: 0, duration: 0.06 }, 0.5)
-    .to(select(`.${styles.addressOwn}`), { autoAlpha: 1, duration: 0.06 }, 0.53)
+    // Each address rolls over to the copy's own, like a counter: the two
+    // never sit on top of each other.
+    .to(select(`.${styles.addressBase}`), { autoAlpha: 0, yPercent: -100, duration: 0.06 }, 0.5)
+    .to(select(`.${styles.addressOwn}`), { autoAlpha: 1, yPercent: 0, duration: 0.06 }, 0.5)
     .to(select(`.${styles.baseLayer}`), { autoAlpha: 0, duration: 0.12, stagger: 0.04 }, 0.5)
     .to(captionLines[1], { autoAlpha: 0, y: -12, duration: 0.08 }, 0.64)
     .to(captionLines[2], { autoAlpha: 1, y: 0, duration: 0.08 }, 0.7)

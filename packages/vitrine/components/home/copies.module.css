@@ -49,76 +49,10 @@
   inset: 0;
 }
 
-.chips {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-  margin-top: 1.25rem;
-  text-align: center;
-}
-
-.task {
-  color: #f5f5f7;
-  font-size: 1.0625rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  line-height: 1.25;
-}
-
-.branch {
-  color: #86868b;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 0.8125rem;
-}
-
-/* Pinned: a screen-high stage, the copies piled in its middle. */
-.stage[data-mode="pinned"] {
-  height: 100vh;
-  margin-top: 0;
-  padding: 0 var(--gutter);
-}
-
-.stage[data-mode="pinned"] .copies {
-  position: relative;
+/* The address each copy starts with, and its own, which rolls in. */
+.addressBase,
+.addressOwn {
   display: block;
-  height: 100%;
-}
-
-.stage[data-mode="pinned"] .copy {
-  position: absolute;
-  left: 50%;
-  top: 46%;
-  width: 64%;
-}
-
-.stage[data-mode="pinned"] [data-slot="middle"] {
-  z-index: 2;
-}
-
-.stage[data-mode="pinned"] .chips {
-  position: absolute;
-  top: 100%;
-  left: 0;
-  right: 0;
-  gap: 0.8cqw;
-  margin-top: 4cqw;
-}
-
-.stage[data-mode="pinned"] .task {
-  font-size: 3.6cqw;
-}
-
-.stage[data-mode="pinned"] .branch {
-  font-size: 2.7cqw;
-}
-
-.captions {
-  display: none;
-}
-
-.baseLayer {
-  position: absolute;
-  inset: 0;
 }
 
 .chips {
@@ -139,7 +73,7 @@
 
 .branch {
   color: #86868b;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--code);
   font-size: 0.8125rem;
 }
 
@@ -180,9 +114,8 @@
   font-size: 5.4cqw;
 }
 
-.stage[data-mode="pinned"] .chip {
-  padding: 1.3cqw 2.6cqw;
-  font-size: 3.9cqw;
+.stage[data-mode="pinned"] .branch {
+  font-size: 2.7cqw;
 }
 
 .captions {
