@@ -1,8 +1,11 @@
 /* A browser window (browser-frame.tsx), after Safari's dark toolbar. Sized
    in container units: 1cqw is about 14 px of a 1440 px window. */
 
+/* Its own stack: its edge (::after) stays on it, under any window laid
+   over it. */
 .frame {
   position: relative;
+  isolation: isolate;
   container-type: inline-size;
   overflow: hidden;
   border-radius: 1.1cqw;
