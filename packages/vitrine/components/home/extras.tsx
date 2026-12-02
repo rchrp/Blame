@@ -92,9 +92,9 @@ function ComponentStates() {
     <div className={styles.states}>
       {(["light", "dark"] as const).map((theme) => (
         <div key={theme} className={styles.state} data-theme={theme}>
-          <span className={styles.stateButton}>Add to cart</span>
+          <span className={styles.stateButton}>Buy print</span>
           <span className={styles.stateButton} data-hover>
-            Add to cart
+            Buy print
           </span>
         </div>
       ))}
@@ -105,9 +105,9 @@ function ComponentStates() {
 function PictureInPicture() {
   return (
     <div className={styles.pip}>
-      <p className={styles.pipTitle}>kiln-shop</p>
+      <p className={styles.pipTitle}>halde-site</p>
       <p className={styles.pipRow}>
-        <span>Winter collection</span>
+        <span>Winter Light series</span>
         <StatusChip status="Running" />
       </p>
       <p className={styles.pipRow}>
@@ -115,7 +115,7 @@ function PictureInPicture() {
         <StatusChip status="Running" />
       </p>
       <p className={styles.pipRow}>
-        <span>Stock badges</span>
+        <span>Edition badges</span>
         <StatusChip status="Review" />
       </p>
     </div>

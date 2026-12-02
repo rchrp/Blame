@@ -11,7 +11,7 @@ import {
   Workflow,
 } from "lucide-react";
 import { BrowserFrame } from "./browser-frame";
-import { KilnApp } from "./kiln";
+import { HaldeSite } from "./halde";
 import styles from "./blame-ui.module.css";
 
 // Pieces of Blame's own interface, redrawn for the story from the real app
@@ -30,29 +30,29 @@ export function StatusChip({ status }: { status: Status }) {
 
 type DiffLine = { n: number; kind?: "add" | "remove"; code: string };
 
-const stockDiff: DiffLine[] = [
-  { n: 12, code: '<div className="photo">' },
-  { n: 13, code: "  <Image src={product.image} alt=\"\" />" },
-  { n: 14, kind: "add", code: "  {product.stock > 0 && product.stock <= 3 && (" },
-  { n: 15, kind: "add", code: "    <Badge tone=\"amber\">Only {product.stock} left</Badge>" },
+const editionDiff: DiffLine[] = [
+  { n: 12, code: '<figure className="print">' },
+  { n: 13, code: "  <Image src={print.photo} alt={print.title} />" },
+  { n: 14, kind: "add", code: "  {print.left > 0 && print.left <= 5 && (" },
+  { n: 15, kind: "add", code: "    <Badge>{print.left} of {print.edition} left</Badge>" },
   { n: 16, kind: "add", code: "  )}" },
-  { n: 17, kind: "add", code: "  {product.stock === 0 && <Badge>Sold out</Badge>}" },
-  { n: 18, code: "</div>" },
-  { n: 19, kind: "remove", code: "<p className=\"price\">{product.price}</p>" },
-  { n: 19, kind: "add", code: "<Price value={product.price} struck={!product.stock} />" },
+  { n: 17, kind: "add", code: "  {print.left === 0 && <Badge tone=\"dark\">Sold out</Badge>}" },
+  { n: 18, code: "</figure>" },
+  { n: 19, kind: "remove", code: "<p className=\"price\">{print.price}</p>" },
+  { n: 19, kind: "add", code: "<Price value={print.price} struck={!print.left} />" },
 ];
 
 export function DiffPanel({ className }: { className?: string }) {
   return (
     <div className={[styles.diff, className].filter(Boolean).join(" ")} aria-hidden="true">
       <div className={styles.diffHead}>
-        <span className={styles.diffFile}>components/product-card.tsx</span>
+        <span className={styles.diffFile}>components/print-card.tsx</span>
         <span className={styles.diffCount}>
           <span className={styles.add}>+18</span> <span className={styles.remove}>−4</span>
         </span>
       </div>
       <div className={styles.diffBody}>
-        {stockDiff.map((line, index) => (
+        {editionDiff.map((line, index) => (
           <div key={index} className={styles.diffLine} data-kind={line.kind}>
             <span className={styles.diffNumber}>{line.n}</span>
             <span className={styles.diffSign}>{line.kind === "add" ? "+" : line.kind === "remove" ? "−" : " "}</span>
@@ -128,8 +128,8 @@ export function ReviewScreen() {
     <div className={styles.screen} aria-hidden="true">
       <aside className={styles.sidebar}>
         <span className={styles.project}>
-          <span className={styles.projectMark}>K</span>
-          kiln-shop
+          <span className={styles.projectMark}>H</span>
+          halde-site
         </span>
         <span className={styles.navItem}>
           <Workflow className={styles.navIcon} strokeWidth={1.75} />
@@ -140,13 +140,13 @@ export function ReviewScreen() {
           Backlog
         </span>
         <span className={styles.navStory}>
-          Show what&rsquo;s left… <em>Review</em>
+          What&rsquo;s left of ea… <em>Review</em>
         </span>
         <span className={styles.navStory}>
           Dark theme for t… <em>Progress</em>
         </span>
         <span className={styles.navStory}>
-          Winter collectio… <em>Progress</em>
+          Winter Light seri… <em>Progress</em>
         </span>
         <span className={styles.navItem}>
           <MessageCircle className={styles.navIcon} strokeWidth={1.75} />
@@ -177,10 +177,10 @@ export function ReviewScreen() {
 
       <div className={styles.drawer}>
         <div className={styles.drawerHead}>
-          <span className={styles.drawerTitle}>Show what&rsquo;s left in stock</span>
+          <span className={styles.drawerTitle}>Show what&rsquo;s left of each edition</span>
           <span className={styles.drawerMeta}>
             <StatusChip status="Review" />
-            US-14 · story/us-14-stock
+            US-14 · story/us-14-editions
           </span>
         </div>
         <div className={styles.tabs}>
@@ -190,7 +190,7 @@ export function ReviewScreen() {
         </div>
         <div className={styles.drawerBody}>
           <BrowserFrame className={styles.preview} address="localhost:46025">
-            <KilnApp variant="stock" />
+            <HaldeSite variant="editions" />
           </BrowserFrame>
           <div className={styles.side}>
             <p className={styles.sideHead}>
@@ -228,33 +228,33 @@ const board: { title: string; hint: string; cards: BoardCard[] }[] = [
     hint: "Ready for agents",
     cards: [
       { id: "US-19", title: "Gift cards at checkout", status: "Queued" },
-      { id: "US-20", title: "Order history page", status: "Queued" },
+      { id: "US-20", title: "Journal page for each series", status: "Queued" },
     ],
   },
   {
     title: "In Progress",
     hint: "Active worktrees",
     cards: [
-      { id: "US-12", title: "Winter collection in the hero", status: "Running", diff: "+64 −12" },
-      { id: "US-13", title: "Dark theme for the shop", status: "Running", diff: "+146 −39" },
-      { id: "US-16", title: "Faster product search", status: "Running", diff: "+31 −8" },
-      { id: "US-17", title: "Email receipts", status: "Running", diff: "+52 −3" },
+      { id: "US-12", title: "Winter Light series in the hero", status: "Running", diff: "+64 −12" },
+      { id: "US-13", title: "Dark theme for the site", status: "Running", diff: "+146 −39" },
+      { id: "US-16", title: "Zoom into each photograph", status: "Running", diff: "+31 −8" },
+      { id: "US-17", title: "Email receipts for prints", status: "Running", diff: "+52 −3" },
     ],
   },
   {
     title: "In Review",
     hint: "Waiting for validation",
     cards: [
-      { id: "US-14", title: "Show what's left in stock", status: "Review", diff: "+18 −4" },
-      { id: "US-15", title: "Free shipping banner", status: "Review", diff: "+22 −6" },
+      { id: "US-14", title: "Show what's left of each edition", status: "Review", diff: "+18 −4" },
+      { id: "US-15", title: "Exhibition dates on the home page", status: "Review", diff: "+22 −6" },
     ],
   },
   {
     title: "Done",
     hint: "Merged user stories",
     cards: [
-      { id: "US-09", title: "Product reviews", status: "Merged" },
-      { id: "US-10", title: "Wishlist", status: "Merged" },
+      { id: "US-09", title: "Framing options", status: "Merged" },
+      { id: "US-10", title: "Newsletter sign-up", status: "Merged" },
       { id: "US-11", title: "Fix the mobile menu", status: "Merged" },
     ],
   },

@@ -5,7 +5,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { BrowserFrame } from "./browser-frame";
 import home from "./home.module.css";
-import { KilnApp, type KilnVariant } from "./kiln";
+import { HaldeSite, type HaldeVariant } from "./halde";
 import { SectionHeader } from "./section";
 import styles from "./copies.module.css";
 
@@ -17,7 +17,7 @@ import styles from "./copies.module.css";
 
 type Copy = {
   slot: "left" | "middle" | "right";
-  variant: KilnVariant;
+  variant: HaldeVariant;
   title: string;
   branch: string;
   port: string;
@@ -27,22 +27,22 @@ const copies: Copy[] = [
   {
     slot: "left",
     variant: "winter",
-    title: "Winter collection in the hero",
-    branch: "story/us-12-winter",
+    title: "Winter Light series in the hero",
+    branch: "story/us-12-winter-light",
     port: "46021",
   },
   {
     slot: "middle",
     variant: "dark",
-    title: "Dark theme for the shop",
+    title: "Dark theme for the site",
     branch: "story/us-13-dark-theme",
     port: "46023",
   },
   {
     slot: "right",
-    variant: "stock",
-    title: "Show what's left in stock",
-    branch: "story/us-14-stock",
+    variant: "editions",
+    title: "Show what's left of each edition",
+    branch: "story/us-14-editions",
     port: "46025",
   },
 ];
@@ -108,9 +108,9 @@ export function CopiesSection() {
                     </>
                   }
                 >
-                  <KilnApp variant={copy.variant} />
+                  <HaldeSite variant={copy.variant} />
                   <div className={styles.baseLayer}>
-                    <KilnApp variant="base" />
+                    <HaldeSite variant="base" />
                   </div>
                 </BrowserFrame>
                 <figcaption className={styles.chips}>

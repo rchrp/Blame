@@ -4,7 +4,7 @@ import { useRef } from "react";
 import { ScrollReveal } from "@/components/scroll-reveal";
 import { BrowserFrame } from "./browser-frame";
 import home from "./home.module.css";
-import { KilnApp, type KilnVariant } from "./kiln";
+import { HaldeSite, type HaldeVariant } from "./halde";
 import { SectionHeader } from "./section";
 import { useScrollProgress } from "./use-scroll-progress";
 import styles from "./parallel.module.css";
@@ -14,10 +14,10 @@ import styles from "./parallel.module.css";
 // that holds only two numbers about what an idle copy costs (measured in
 // the README).
 
-const rows: KilnVariant[][] = [
-  ["winter", "base", "dark", "sale", "stock", "sage", "winter"],
-  ["sage", "stock", "winter", "dark", "base", "sale", "dark"],
-  ["dark", "sale", "base", "winter", "sage", "stock", "base"],
+const rows: HaldeVariant[][] = [
+  ["winter", "base", "dark", "exhibition", "editions", "aurora", "winter"],
+  ["aurora", "editions", "winter", "dark", "base", "exhibition", "dark"],
+  ["dark", "exhibition", "base", "winter", "aurora", "editions", "base"],
 ];
 
 export function ParallelSection() {
@@ -48,7 +48,7 @@ export function ParallelSection() {
                 className={styles.copy}
                 address={`localhost:${46021 + (rowIndex * row.length + index) * 2}`}
               >
-                <KilnApp variant={variant} />
+                <HaldeSite variant={variant} />
               </BrowserFrame>
             ))}
           </div>

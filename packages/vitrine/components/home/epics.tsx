@@ -13,8 +13,8 @@ import styles from "./epics.module.css";
 // last merge, into main, waits for you.
 
 const tasks = [
-  { title: "Winter collection in the hero", model: "Claude Sonnet 5.5", tier: "Balanced" },
-  { title: "Show what's left in stock", model: "Claude Haiku 5.5", tier: "Cheaper" },
+  { title: "Winter Light series in the hero", model: "Claude Sonnet 5.5", tier: "Balanced" },
+  { title: "Show what's left of each edition", model: "Claude Haiku 5.5", tier: "Cheaper" },
   { title: "Gift cards at checkout", model: "Claude Opus 5.5", tier: "Smarter" },
   { title: "A faster checkout", model: "GPT-6.2", tier: "Balanced" },
 ];
@@ -57,15 +57,15 @@ export function EpicsSection() {
           <div className={styles.goal}>
             <span className={styles.goalLabel}>Your goal</span>
             <p className={styles.goalText}>
-              Get the shop ready for the winter sale: a winter hero, stock
-              badges, gift cards and a faster checkout.
+              Get the site ready for the Oslo exhibition: the new series in
+              the hero, edition badges, gift cards and a faster checkout.
             </p>
           </div>
 
           <div className={styles.epic}>
             <p className={styles.epicHead}>
               <GitBranch strokeWidth={1.75} />
-              <code>epic/winter-sale</code>
+              <code>epic/oslo-exhibition</code>
               <span className={styles.epicCount}>
                 {merged} of {tasks.length} merged
               </span>
@@ -97,7 +97,7 @@ export function EpicsSection() {
             </ul>
             <div className={styles.final} data-ready={merged === tasks.length || undefined}>
               <span>
-                <code>epic/winter-sale</code> → <code>main</code>
+                <code>epic/oslo-exhibition</code> → <code>main</code>
               </span>
               <span className={styles.finalButton}>
                 {merged === tasks.length ? "Ready for your merge" : "Waiting for the tasks"}

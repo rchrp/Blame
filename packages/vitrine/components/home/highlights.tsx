@@ -8,7 +8,7 @@ import { fullDemoVideo } from "@/lib/demo-media";
 import { BacklogBoard, DiffPanel, PreviewEnvironmentCard } from "./blame-ui";
 import { BrowserFrame } from "./browser-frame";
 import home from "./home.module.css";
-import { KilnApp, type KilnVariant } from "./kiln";
+import { HaldeSite, type HaldeVariant } from "./halde";
 import { Strong } from "./section";
 import styles from "./highlights.module.css";
 
@@ -264,16 +264,16 @@ function useReducedMotion() {
 }
 
 function CopiesVisual() {
-  const copies: { variant: KilnVariant; port: string }[] = [
+  const copies: { variant: HaldeVariant; port: string }[] = [
     { variant: "winter", port: "46021" },
     { variant: "dark", port: "46023" },
-    { variant: "stock", port: "46025" },
+    { variant: "editions", port: "46025" },
   ];
   return (
     <div className={styles.copies}>
       {copies.map((copy) => (
         <BrowserFrame key={copy.port} className={styles.copy} address={`localhost:${copy.port}`}>
-          <KilnApp variant={copy.variant} />
+          <HaldeSite variant={copy.variant} />
         </BrowserFrame>
       ))}
     </div>
@@ -284,7 +284,7 @@ function ReviewVisual() {
   return (
     <div className={styles.review}>
       <BrowserFrame className={styles.reviewApp} address="localhost:46025">
-        <KilnApp variant="stock" />
+        <HaldeSite variant="editions" />
       </BrowserFrame>
       <DiffPanel className={styles.reviewDiff} />
     </div>

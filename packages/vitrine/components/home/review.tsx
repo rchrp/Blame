@@ -8,7 +8,7 @@ import { ScrollReveal } from "@/components/scroll-reveal";
 import { ReviewScreen } from "./blame-ui";
 import { BrowserFrame } from "./browser-frame";
 import home from "./home.module.css";
-import { KilnApp } from "./kiln";
+import { HaldeSite } from "./halde";
 import { Laptop } from "./laptop";
 import { SectionHeader, Strong } from "./section";
 import styles from "./review.module.css";
@@ -89,7 +89,7 @@ function AgentCheck() {
   return (
     <div className={styles.check}>
       <BrowserFrame className={styles.checkBrowser} address="localhost:46025">
-        <KilnApp variant="stock" />
+        <HaldeSite variant="editions" />
         <MousePointer2 className={styles.cursor} strokeWidth={1.5} />
       </BrowserFrame>
       <div className={styles.checkList}>
@@ -97,7 +97,7 @@ function AgentCheck() {
           <Check strokeWidth={2.25} /> Opened <code>localhost:46025</code>
         </p>
         <p>
-          <Check strokeWidth={2.25} /> Saw &ldquo;Only 3 left&rdquo; on the Ash bowl
+          <Check strokeWidth={2.25} /> Saw &ldquo;3 of 25 left&rdquo; on Dune
         </p>
         <p>
           <Check strokeWidth={2.25} /> 24 tests passed on the final code
