@@ -94,8 +94,8 @@ almost everywhere, colour only from what the sections show.
 | Laptop | A three.js render of a real MacBook Pro model (CC BY, credited under it, the maker's logo left out), played frame by frame by the scroll: shut in the dark, it opens, its screen comes on and lights the keys and the floor, and the real app works on it | The review moment |
 | App shot | A capture of the real app on Halde (`app-shot.tsx`): a whole window or a part of one, radius 12-14, hairline edge, deep shadow; or bare, its background keyed out, laid straight on its tile (the decision's buttons) | Highlights, setup, review, epics, extras |
 | Browser window | Safari's dark toolbar redrawn (`browser-frame.tsx`): lights, history, a centred address field, the user's app inside. Each window is its own stack, so its light edge never shows over a window laid on it | The copies, the agent's check |
-| Live orb | A glass sphere drawn in WebGL (`orb.tsx`), lit by the light that runs around a working story's card in Blame (its "story-progress" border effect: the same blue to sky ramp, stroke, near and far glow), turning around its rim and scattered into the glass | The statement |
-| Orb | A three.js render of glowing orbs on black, screened into the page: each task alive in its own sphere | Epics, trust |
+| Live orb | A glass sphere drawn in WebGL (`orb.tsx`), lit by the light that runs around a working story's card in Blame (its "story-progress" border effect: the same blue to sky ramp, stroke, near and far glow), turning around its rim and scattered into the glass. The statement's has the app's blue; the epics' are violet, amber and emerald | The statement, epics |
+| Orb | A three.js render of a glowing orb on black, screened into the page | Trust |
 | Card | Radius 28, surface `#161618`, centred content | Numbers |
 
 ### Tokens
@@ -168,9 +168,12 @@ copy lives in the code.
 8. **Parallel.** "Run as many as you like." A wall of coloured copies of the
    app drifting with the scroll, then a card with two numbers: 5 minutes
    until an idle preview pauses, about 1 second to wake it.
-9. **Epics.** "Hand it a whole goal." A tile where four orbs float above the
-   goal, and its tasks pass their checks and join the epic branch one after
-   the other; the last merge waits for you.
+9. **Epics.** "Hand it a whole goal." The real orchestrator laid on the
+   page's black, no tile: the goal, the stories it created, the ones
+   running, and a message typed in its composer. Its background is keyed
+   out; three live orbs (violet, amber, emerald), larger than the app's
+   panels, sit behind it at scattered places, dimmed and blurred through
+   it by a veil that fades out before its edges.
 10. **There's more to like.** Tiles of different sizes, one feature and one
     line each: a model per task, component previews, Picture in Picture,
     Code Practices, desktop apps, MCP servers, new projects.
@@ -221,7 +224,7 @@ Everything is made in `~/Documents/blame-demo-motion`, then converted with
 | Composition | Source | Output |
 | --- | --- | --- |
 | `Art-ground-<sky>-wide` / `-tall` | `art-stage.ts`, `palettes.ts`: the hero's ground under five skies | `ground-<sky>-wide.webp` (2000 px), `-tall.webp` (900 px) |
-| `Art-orb-split`, `-cube` | `orb-scene.ts` | `orb-split.webp`, `orb-small.webp` |
+| `Art-orb-cube` | `orb-scene.ts` | `orb-small.webp` |
 | `Art-laptop-sequence` (120 frames) | `LaptopSequence.tsx`, `laptop-model-scene.ts`: "macbook pro M3 16 inch 2024" by jackbaeten (Sketchfab, CC BY 4.0, `public/art/models`), its lid turned on its hinge, its screen fed with the app's frames (at 2x, unfogged, at full brightness), 3000 × 2000 | `laptop/000-119.webp` (2550 × 1700), `laptop/small/` (1200 × 800) |
 
 Stills: `npx remotion still src/index.ts <Still> out/art/<name>.png`, then
@@ -237,6 +240,9 @@ asks for credit: the review section shows it under the laptop.
 - Screens: `node scripts/capture-halde.mjs` (2x PNGs in
   `out/screens-halde`), cropped by `scripts/export-app-shots.sh` into
   `public/art/app/<shot>.webp` and `-small.webp`, shown with `AppShot`.
+  A shot laid bare on the page has the app's background keyed out by the
+  export (the decision's buttons, `#0d0d0d`; the orchestrator from the
+  `epic-composer` screen, `#0a0a0a`).
 - The laptop's screen: `LAUNCH=1 SCALE=2 node scripts/capture-video.mjs
   laptop` plays the `laptop` scenario of `src/scenario.ts` (open US-14's
   preview, close it, Approve & Merge) frame by frame into

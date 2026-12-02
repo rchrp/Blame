@@ -2,21 +2,38 @@
 
 import { useEffect, useRef, type RefObject } from "react";
 
-// The statement's orb: a glass sphere drawn live in WebGL, lit by the light
-// that runs around a story's card in Blame while its agent works (the app's
-// "story-progress" border effect, packages/app/src/hooks): the same blue to
-// sky ramp, turning around the sphere's rim, its glow spilling out around it
-// and into the glass. Its light (0 to 1, set by the page's scroll) turns it
-// on from dark glass; once on, the light keeps turning and the glow breathes
-// like a card in review. With reduced motion it is drawn once, still.
+// A glass sphere drawn live in WebGL, lit by the light that runs around a
+// story's card in Blame while its agent works (the app's "story-progress"
+// border effect, packages/app/src/hooks): the same ramp, turning around the
+// sphere's rim, its glow spilling out around it and into the glass. The
+// statement's orb has the app's own blue to sky; the epics' have colours of
+// their own. A light (0 to 1, set by the page's scroll) can turn it on from
+// dark glass; once on, the light keeps turning and the glow breathes like a
+// card in review. With reduced motion it is drawn once, still.
 
 export type OrbLight = { on: number };
+
+// The ramp's head and tail colours, in sRGB. An orb takes one by its name,
+// which a server component can pass.
+type OrbPalette = { head: [number, number, number]; tail: [number, number, number] };
+
+const palettes = {
+  // The app's colours for a running story: oklch(0.65 0.22 255) and
+  // oklch(0.85 0.12 235).
+  progress: { head: [0, 0.545, 1], tail: [0.47, 0.855, 1] },
+  violet: { head: [0.56, 0.4, 1], tail: [0.94, 0.67, 0.99] },
+  emerald: { head: [0.03, 0.72, 0.5], tail: [0.6, 0.97, 0.82] },
+  amber: { head: [0.98, 0.45, 0.09], tail: [1, 0.86, 0.5] },
+} satisfies Record<string, OrbPalette>;
+
+export type OrbPaletteName = keyof typeof palettes;
+
+const LIT: RefObject<OrbLight> = { current: { on: 1 } };
 
 // The sphere's diameter, as a part of the canvas's width: the rest is room
 // for its glow to fade out.
 export const ORB_SHARE = 0.625;
-// One turn of the light, and one breath of the glow, in seconds.
-const TURN = 6;
+// One breath of the glow, in seconds.
 const BREATH = 4.2;
 
 const vertexSource = `
@@ -34,14 +51,16 @@ const fragmentSource = `
   uniform float on;
   uniform float breath;
 
-  // The app's colours for a running story, resolved to sRGB:
-  // oklch(0.65 0.22 255) and oklch(0.85 0.12 235 / 75%).
-  const vec3 BLUE = vec3(0.0, 0.545, 1.0);
-  const vec4 SKY = vec4(0.47, 0.855, 1.0, 0.75);
+  // The ramp's colours: its head (the app's blue) and its tail (its sky,
+  // at 75%).
+  uniform vec3 head;
+  uniform vec3 tail;
+  #define BLUE head
+  #define SKY vec4(tail, 0.75)
   const float PI2 = 6.28318530718;
 
-  // The app's ramp (progressRamp): nothing, then sky rising, sky to blue,
-  // and the blue fading at the head.
+  // The app's ramp (progressRamp): nothing, then the tail rising, tail to
+  // head, and the head fading.
   vec4 ramp(float v) {
     if (v < 0.68056) return vec4(BLUE, 0.0);
     if (v < 0.79167) return mix(vec4(SKY.rgb, 0.0), SKY, (v - 0.68056) / 0.11111);
@@ -99,7 +118,7 @@ const fragmentSource = `
 
       // On: a deep blue body, darkest in its middle, lit from its rim
       // where the light runs, its edge catching the sky.
-      vec3 body = vec3(0.003, 0.01, 0.04);
+      vec3 body = vec3(0.004, 0.006, 0.012) + BLUE * 0.03;
       body += BLUE * (0.2 * pow(edge, 2.2) + 0.06 * smoothstep(0.1, -1.0, n.y));
       body += SKY.rgb * pow(edge, 6.0) * 0.16;
       vec3 light = scatter(n);
@@ -131,7 +150,24 @@ const fragmentSource = `
   }
 `;
 
-export function Orb({ light, className }: { light: RefObject<OrbLight>; className?: string }) {
+export function Orb({
+  light = LIT,
+  palette = "progress",
+  turn = 6,
+  start = 0.62,
+  maxRatio = 2,
+  className,
+}: {
+  light?: RefObject<OrbLight>;
+  palette?: OrbPaletteName;
+  // One turn of the light, in seconds, and where it starts (0 to 1, from
+  // the top, clockwise).
+  turn?: number;
+  start?: number;
+  // The most device pixels per CSS pixel it draws.
+  maxRatio?: number;
+  className?: string;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
@@ -156,21 +192,23 @@ export function Orb({ light, className }: { light: RefObject<OrbLight>; classNam
       on: uniform("on"),
       breath: uniform("breath"),
     };
+    gl.uniform3fv(uniform("head"), palettes[palette].head);
+    gl.uniform3fv(uniform("tail"), palettes[palette].tail);
 
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const start = performance.now();
+    const began = performance.now();
     const draw = (time: number) => {
-      const seconds = still ? 0 : (time - start) / 1000;
+      const seconds = still ? 0 : (time - began) / 1000;
       // The light sweeps in as it comes on, then keeps turning.
       const { on } = light.current;
-      gl.uniform1f(at.phase, (0.62 + seconds / TURN + on * 0.4) % 1);
+      gl.uniform1f(at.phase, (start + seconds / turn + on * 0.4) % 1);
       gl.uniform1f(at.on, on);
       gl.uniform1f(at.breath, 0.86 + 0.14 * Math.sin((seconds / BREATH) * Math.PI * 2));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
 
     const resize = () => {
-      const ratio = Math.min(window.devicePixelRatio || 1, 2);
+      const ratio = Math.min(window.devicePixelRatio || 1, maxRatio);
       const width = Math.max(1, Math.round(canvas.clientWidth * ratio));
       const height = Math.max(1, Math.round(canvas.clientHeight * ratio));
       if (canvas.width !== width || canvas.height !== height) {
@@ -210,7 +248,7 @@ export function Orb({ light, className }: { light: RefObject<OrbLight>; classNam
       gl.deleteBuffer(buffer);
       gl.deleteProgram(program);
     };
-  }, [light]);
+  }, [light, palette, turn, start, maxRatio]);
 
   return <canvas ref={canvasRef} className={className} aria-hidden="true" />;
 }

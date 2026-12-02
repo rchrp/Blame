@@ -1,27 +1,65 @@
-/* Epics (epics.tsx): the tasks as orbs, over the real orchestrator. */
+/* Epics (epics.tsx): the real orchestrator on the page's black, three orbs
+   behind it. Each orb is --d wide, its canvas larger (the sphere takes
+   0.625 of it) for its glow; its centre sits at --x, --y of the stage. */
 
-.tile {
-  padding: clamp(1.25rem, 4vw, 4rem);
-  padding-top: clamp(1rem, 3vw, 2.5rem);
+.stage {
+  position: relative;
 }
 
-/* The render is wide enough for the orbs' light to fade out before its
-   edges, so it's drawn larger than the room it takes (--box, a square of
-   which the orbs fill the middle): the rest runs behind the tile's edge
-   and the screen under it, where it melts into the black. */
-.orbs {
-  --box: min(28rem, 62%);
-
-  display: block;
-  width: calc(var(--box) * 1.5);
-  max-width: none;
-  height: auto;
-  margin: calc(var(--box) * -0.43) auto calc(var(--box) * -0.4);
-  mix-blend-mode: screen;
+.orb {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  z-index: 0;
+  width: calc(var(--d) * 1.6);
+  height: calc(var(--d) * 1.6);
+  translate: -50% -50%;
   pointer-events: none;
+}
+
+.violet {
+  --d: min(30rem, 46vw);
+  --x: 14%;
+  --y: 14%;
+}
+
+.amber {
+  --d: min(21rem, 32vw);
+  --x: 90%;
+  --y: 4%;
+}
+
+.emerald {
+  --d: min(34rem, 50vw);
+  --x: 70%;
+  --y: 92%;
+}
+
+/* The app, over the orbs. Where its own background was, a veil dims and
+   blurs them, as a window's glass would, fading out before its edges so no
+   card shows. */
+.app {
+  position: relative;
+  z-index: 1;
+}
+
+.app::before {
+  content: "";
+  position: absolute;
+  inset: -2%;
+  z-index: -1;
+  background: rgb(0 0 0 / 52%);
+  -webkit-backdrop-filter: blur(32px);
+  backdrop-filter: blur(32px);
+  --fade:
+    linear-gradient(to right, transparent, #000 6%, #000 94%, transparent),
+    linear-gradient(transparent, #000 6%, #000 94%, transparent);
+  -webkit-mask-image: var(--fade);
+  -webkit-mask-composite: source-in;
+  mask-image: var(--fade);
+  mask-composite: intersect;
 }
 
 .shot {
   position: relative;
-  z-index: 1;
 }
