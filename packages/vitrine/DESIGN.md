@@ -35,6 +35,22 @@ README, which is checked against the stable release, before adding a claim.
 - Measured numbers come from the README with its conditions (idle previews
   pause after 5 minutes and wake in about a second).
 
+## Quality bar
+
+A self-critique against Apple's page (December 2026) set these rules:
+
+- **Every picture is a render or a photograph.** Objects drawn in CSS
+  (gradient ceramics, a flat laptop, blurred "light") read as mock-ups.
+  Products and art come from three.js renders; the sample app shows real
+  photographs. CSS draws interfaces only.
+- **What we stage must be worth looking at.** Apple shows pro work. The
+  sample app is a photographer's portfolio, not a generic shop.
+- **Colour and contrast live in the pictures**: rendered skies behind the
+  highlights, the photographs, flowers in glass, a screen's light on a
+  keyboard. The page around them stays black and quiet.
+- **Depth over decoration.** A laptop is a real 3D object with its light on
+  the floor; images have feathered edges, never a visible box.
+
 ## Art direction
 
 Apple product pages, the MacBook Pro PROLED XDR page in particular: black
@@ -47,10 +63,10 @@ almost everywhere, colour only from what the sections show.
 - **One special background.** The "what a task gets" section sits on a dot
   matrix, a field of tiny lights that switch on like services starting. It is
   the only patterned background on the page.
-- **Colour comes from pictures.** The sample app's ceramics and its themes,
-  the deep colour behind each highlight tile (navy, green, plum, ember,
-  Blame blue, lit from below like a studio backdrop), the wall of coloured
-  copies, the light a laptop screen throws on the page. Chrome stays
+- **Colour comes from pictures.** The sample app's photographs, the
+  hero's ground rendered under five skies behind the highlight tiles (blue
+  hour, aurora, violet, ember, electric blue), the wall of coloured copies,
+  abstract glass flowers, the light of a laptop's screen. Chrome stays
   neutral: no gradients on buttons or text, no glows, no coloured borders.
 - **Every section is different.** Same black, same type, but each section
   changes one thing: layout (centred, text beside its visual, tiles), media frame
@@ -75,7 +91,8 @@ almost everywhere, colour only from what the sections show.
 | --- | --- | --- |
 | Tile | Radius 28, surface `#111113`, no border, caption under or inside | Highlights, small feature visuals |
 | Bordered frame | Radius 28, hairline `rgb(255 255 255 / 10%)`, black inside | The shared terminal, the trust card |
-| Laptop | Coded MacBook, black bezel, light spilling on the page under it | The review moment |
+| Laptop | A three.js render of a space black laptop, its screen showing Blame, its light on the keys and the floor | The review moment |
+| Flower | A three.js render of glass flowers on black, screened into the page | The statement, epics, trust |
 | Card | Radius 28, surface `#161618`, centred content | Numbers |
 
 ### Tokens
@@ -115,12 +132,13 @@ copy lives in the code.
 
 0. **Hero** (unchanged): the 3D landscape, the headline, the demo loop.
 1. **Highlights.** "Get the highlights." and a "Watch the film" link that
-   opens the full demo. Five tall tiles on deep colours that advance by
+   opens the full demo. Five tall tiles on rendered skies that advance by
    themselves, with a progress pill and a pause button (Apple's gallery):
    its own running app; see it before you merge; set up once; as many as
    you like; yours.
 2. **Statement** (pinned). Alone on the screen, a paragraph whose words
-   light up as you scroll, then "A diff doesn't run. Your app does."
+   light up as you scroll, then "A diff doesn't run. Your app does." over a
+   glass flower that opens: the app, alive.
 3. **Collision.** "Three agents. One localhost:3000." One shared terminal
    where three agents write, one line at a time, and break each other.
 4. **The idea** (pinned). "One task. One branch. One running app." One app
@@ -131,19 +149,20 @@ copy lives in the code.
    branch, ports, containers, database, variables, preview.
 6. **Setup.** "It learns your project once." Text left, the Preview
    Environment card right; then three one-line facts.
-7. **Review** (laptop). "Open the app. Then read the diff." A laptop opens
-   on Blame's review screen; two tiles under it: the agent checks its own
-   work, you decide.
+7. **Review** (laptop). "Open the app. Then read the diff." A rendered laptop
+   comes forward and lights up, Blame's review screen on it; two tiles
+   under it: the agent checks its own work, you decide.
 8. **Parallel.** "Run as many as you like." A wall of coloured copies of the
    app drifting with the scroll, then a card with two numbers: 5 minutes
    until an idle preview pauses, about 1 second to wake it.
-9. **Epics.** "Hand it a whole goal." A tile where a goal's tasks pass their
-   checks and join the epic branch one after the other; the last merge waits
-   for you.
+9. **Epics.** "Hand it a whole goal." A tile where one stem opens into four
+   flowers above the goal, and its tasks pass their checks and join the epic
+   branch one after the other; the last merge waits for you.
 10. **There's more to like.** Tiles of different sizes, one feature and one
     line each: a model per task, component previews, Picture in Picture,
     Code Practices, desktop apps, MCP servers, new projects.
-11. **Trust.** One centred card: "Your computer. Your code. Your plan." Free,
+11. **Trust.** One centred card under a closed glass bud: "Your computer.
+    Your code. Your plan." Free,
     open source, no account, the provider you connect; provider logos. One
     quiet line about Blame Cloud under it.
 12. **Finale.** The landscape returns at night. "Don't just read the diff. See
@@ -152,20 +171,43 @@ copy lives in the code.
 ## The sample app
 
 The visuals never show Blame's own website as "the user's app": they show
-**Kiln**, a small ceramics shop with products, a cart and orders, so a
-database makes sense. It is drawn in code in three variants, one per task:
+**Halde**, a landscape photographer's portfolio that sells prints in small
+editions, so orders and a database make sense. It is drawn in code
+(`halde.tsx`) around real photographs, in one variant per task:
 
 | Task | Branch | Port | Change |
 | --- | --- | --- | --- |
-| US-12 Winter collection in the hero | `story/us-12-winter` | `:46021` | The hero on a deep blue |
-| US-13 Dark theme for the shop | `story/us-13-dark-theme` | `:46023` | Whole shop in dark |
-| US-14 Show what's left in stock | `story/us-14-stock` | `:46025` | Stock badges on products |
+| US-12 Winter Light series in the hero | `story/us-12-winter-light` | `:46021` | The hero shows the new series |
+| US-13 Dark theme for the site | `story/us-13-dark-theme` | `:46023` | Whole site in dark |
+| US-14 Show what's left of each edition | `story/us-14-editions` | `:46025` | "3 of 25 left" and "Sold out" on prints |
 
-Two more variants, `sale` (an ember red hero) and `sage` (a green theme),
-only appear in the wall of copies.
+Two more variants, `exhibition` and `aurora`, only appear in the wall of
+copies.
 
-Product photos are coded objects (glazed bowls and cups on coloured
-backdrops), the main source of colour in the story.
+The photographs are free Unsplash photos (Unsplash License), resized to
+WebP in `public/art/photos`: lofoten `photo-1779991830181-f3493f08be2f`,
+bluehour `photo-1705520354258-302bf84134ce`, aurora-violet
+`photo-1531366936337-7c912a4589a7`, dune `photo-1708748513828-2227f6d39c04`,
+aurora `photo-1517928260182-5688aead3066`, roses
+`photo-1502736842968-bcaab72d0700`, wave `photo-1510279770292-4b34de9f5c23`
+(and turquoise, lily, unused yet).
+
+## Art pipeline
+
+Renders are made in `~/Documents/blame-demo-motion` (`src/art`), with
+Remotion stills on the installed Chrome, then converted with `cwebp` into
+`public/art`:
+
+| Still | Source | Output |
+| --- | --- | --- |
+| `Art-ground-<sky>-wide` / `-tall` | `art-stage.ts`, `palettes.ts`: the hero's ground under five skies | `ground-<sky>-wide.webp` (2000 px), `-tall.webp` (900 px) |
+| `Art-laptop-front` | `laptop-scene.ts`, screen texture `public/art/review-screen.png` | `laptop-review.webp`, `laptop-review-small.webp` |
+| `Art-flower-bloom`, `-branch`, `-bud` | `flower-scene.ts` | `flower-*.webp` |
+
+`npx remotion still src/index.ts <Still> out/art/<name>.png`, then
+`cwebp -q 82 -m 6 -resize <width> 0`. The laptop's screen texture is a 3x
+capture of `ReviewScreen` (`blame-ui.tsx`, shown in the page until the
+render replaced it).
 
 ## Code
 
@@ -173,8 +215,8 @@ backdrops), the main source of colour in the story.
   (the black story, then the finale).
 - Each section is one file in `components/home/`, with its own CSS module.
   Shared pieces: `home.module.css` (tokens, type, frames), `section.tsx`
-  (header and lead), `browser-frame.tsx`, `laptop.tsx`, `kiln.tsx` (the
-  sample app), `blame-ui.tsx` (Blame's own screens, redrawn) and
+  (header and lead), `browser-frame.tsx`, `halde.tsx` (the sample app),
+  `blame-ui.tsx` (Blame's own screens, redrawn) and
   `use-scroll-progress.ts` (scroll-driven values). Reveals use
   `components/scroll-reveal.tsx`.
 - Pinned sequences use GSAP ScrollTrigger with `scrub`, inside
