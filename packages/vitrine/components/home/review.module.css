@@ -114,7 +114,7 @@
 }
 
 .checkList code {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--code);
 }
 
 /* The decision: a note to send back, or the merge and its options. */

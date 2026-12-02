@@ -296,7 +296,7 @@
   border-radius: 0.75rem;
   background: rgb(255 255 255 / 5%);
   color: var(--text);
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--code);
   font-size: 0.8125rem;
 }
 

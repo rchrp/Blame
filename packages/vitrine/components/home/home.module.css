@@ -14,6 +14,7 @@
   --green: #30c46c;
   --red: #ff5a5f;
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --code: var(--font-code), ui-monospace, "SF Mono", Menlo, monospace;
   --gutter: clamp(1.25rem, 4vw, 2.5rem);
   --section-space: clamp(8rem, 15vw, 14rem);
 

@@ -81,7 +81,7 @@
 
 .diffCount {
   flex: none;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--code);
 }
 
 .diffBody {
@@ -94,7 +94,7 @@
   align-items: baseline;
   padding: 0.12em 0;
   color: #c7c7cc;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--code);
   font-size: 0.92em;
   line-height: 1.55;
 }
@@ -204,7 +204,7 @@
 
 .stepCommand {
   color: #c7c7cc;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--code);
   font-size: 0.8125rem;
 }
 
@@ -227,7 +227,7 @@
 }
 
 .environmentFoot code {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--code);
 }
 
 .editButton {
@@ -352,7 +352,7 @@
   align-items: center;
   gap: 0.8cqw;
   color: #86868b;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--code);
   font-size: 0.95cqw;
 }
 
@@ -405,7 +405,7 @@
 }
 
 .sideHead span {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--code);
   font-weight: 500;
 }
 
@@ -584,7 +584,7 @@
 .storyDiff span {
   float: right;
   color: #5fd68f;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--code);
 }
 
 .storyPreview {

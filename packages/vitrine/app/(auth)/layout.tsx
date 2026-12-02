@@ -1,4 +1,4 @@
-import { siteFont } from "@/app/document-shell";
+import { fontVariables } from "@/app/document-shell";
 import { rootMetadata } from "@/app/root-document";
 import { GitHubStarsProvider } from "@/components/github-stars";
 import { loadGitHubStars } from "@/lib/github-stars";
@@ -12,7 +12,7 @@ export default async function AuthRootLayout({
   const stars = await loadGitHubStars();
 
   return (
-    <html lang="en" className={siteFont.variable}>
+    <html lang="en" className={fontVariables}>
       <body>
         <GitHubStarsProvider stars={stars}>{children}</GitHubStarsProvider>
       </body>

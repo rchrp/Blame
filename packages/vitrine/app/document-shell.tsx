@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Inter } from "next/font/google";
+import { Geist_Mono, Inter } from "next/font/google";
 import Script from "next/script";
 import { siteUrl } from "@/lib/site";
 
@@ -14,6 +14,16 @@ export const siteFont = Inter({
   variable: "--font-inter",
   display: "swap",
 });
+
+// Geist Mono for code: commands, branches, diffs.
+export const codeFont = Geist_Mono({
+  subsets: ["latin"],
+  variable: "--font-code",
+  display: "swap",
+});
+
+// Both fonts' variables, for each root layout's <html>.
+export const fontVariables = `${siteFont.variable} ${codeFont.variable}`;
 
 const googleTagManagerId = "GTM-P4TLSMCV";
 // Google's snippet, run once the page is interactive (next/script's
