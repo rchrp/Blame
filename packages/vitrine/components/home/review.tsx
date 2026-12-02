@@ -12,9 +12,10 @@ import { SectionHeader, Strong } from "./section";
 import styles from "./review.module.css";
 
 // The check: the task's app beside its diff, on a laptop rendered in
-// three.js (blame-demo-motion, src/art/laptop-scene.ts) that comes forward
-// and lights up as it scrolls in, then how the agent checks its work and how
-// you decide.
+// three.js from a CC BY model (blame-demo-motion, src/art/
+// laptop-model-scene.ts, credited under it) that comes forward and lights
+// up as it scrolls in, then how the agent checks its work and how you
+// decide.
 
 export function ReviewSection() {
   const laptopRef = useRef<HTMLPictureElement>(null);
@@ -56,13 +57,21 @@ export function ReviewSection() {
           <source media="(min-width: 48rem)" srcSet="/art/laptop-review.webp" />
           <img
             src="/art/laptop-review-small.webp"
-            alt="A laptop showing Blame's review screen: the task's running app beside its diff, with Approve & Merge."
+            alt="A laptop showing Blame's review screen: the task's running app, a photographer's portfolio, beside its diff, with Approve & Merge."
             width={2000}
             height={1286}
             decoding="async"
             loading="lazy"
           />
         </picture>
+        <p className={styles.credit}>
+          Laptop model:{" "}
+          <a href="https://sketchfab.com/3d-models/macbook-pro-m3-16-inch-2024-8e34fc2b303144f78490007d91ff57c4">
+            &ldquo;macbook pro M3 16 inch 2024&rdquo;
+          </a>{" "}
+          by jackbaeten,{" "}
+          <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>
+        </p>
       </div>
 
       <div className={`${home.wide} ${styles.tiles}`}>
