@@ -8,8 +8,8 @@ import { SectionHeader } from "./section";
 import { useScrollProgress } from "./use-scroll-progress";
 import styles from "./epics.module.css";
 
-// Epics: a goal becomes tasks, as one stem opens into flowers (rendered in
-// three.js, blame-demo-motion src/art); as the section scrolls, each task's
+// Epics: a goal becomes tasks, as orbs of light, each in its own sphere
+// (rendered in three.js, blame-demo-motion src/art); as the section scrolls, each task's
 // checks pass and it is merged into the epic's branch, one after the other.
 // The last merge, into main, waits for you.
 
@@ -57,7 +57,7 @@ export function EpicsSection() {
         <div ref={flowRef} className={styles.flow} aria-hidden="true">
           <div className={styles.goal}>
             {/* eslint-disable-next-line @next/next/no-img-element -- decorative render */}
-            <img className={styles.branch} src="/art/flower-branch.webp" alt="" decoding="async" loading="lazy" />
+            <img className={styles.orbs} src="/art/orb-split.webp" alt="" decoding="async" loading="lazy" />
             <span className={styles.goalLabel}>Your goal</span>
             <p className={styles.goalText}>
               Get the site ready for the Oslo exhibition: the new series in

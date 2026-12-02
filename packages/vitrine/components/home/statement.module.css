@@ -28,18 +28,22 @@
   overflow: hidden;
 }
 
-/* The flower under the punch line: below it when static, behind it when
-   pinned. */
-.bloom {
+/* The orb under the punch line: below it when static, behind it when
+   pinned. Its render has a black ground: screened, it melts into the
+   page, and its edges fade out. */
+.orb {
   display: block;
   order: 1;
   width: min(100%, 44rem);
   height: auto;
   margin: 0 auto;
+  mix-blend-mode: screen;
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 70%, transparent);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 70%, transparent);
   pointer-events: none;
 }
 
-.stage[data-mode="pinned"] .bloom {
+.stage[data-mode="pinned"] .orb {
   z-index: 0;
   width: min(92vw, 60rem);
   max-width: none;

@@ -9,7 +9,7 @@
 }
 
 /* The renders have a black ground: screened, it melts into the card. */
-.bud {
+.orb {
   display: block;
   mix-blend-mode: screen;
   width: clamp(7rem, 14vw, 10rem);

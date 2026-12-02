@@ -25,8 +25,8 @@
   background: rgb(29 29 31 / 82%);
 }
 
-/* The flowers stand above the goal, their stems running down to it. */
-.branch {
+/* The tasks, as orbs, float above the goal. */
+.orbs {
   display: block;
   mix-blend-mode: screen;
   width: 108%;
