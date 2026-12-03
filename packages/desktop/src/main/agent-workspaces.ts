@@ -1,8 +1,8 @@
 // Which worktrees an agent is writing in, as the process that runs the
 // workspace server knows (the app's main process, or a Blame server): a git
 // flow at work there, or an engine turn running in it. A preview is not
-// suspended or rebuilt under one, the runtime VM keeps running for a git
-// flow in it, and a merge never moves a target branch under a running agent.
+// suspended or rebuilt under one, the runtime VM keeps running while either
+// works in it, and a merge never moves a target branch under a running agent.
 
 import { randomUUID } from "node:crypto";
 import { useAgentWorkspaceCheck } from "./preview-runtime/local/local-preview-idle.ts";
@@ -23,12 +23,20 @@ export function watchAgentWorkspaces(activeWorkspaces: () => string[]) {
   // A preview stays up while an agent works in its worktree.
   useAgentWorkspaceCheck(agentOwnsWorkspace);
   useServingAgentCheck(agentOwnsWorkspace);
-  // A git flow at work in the Blame Runtime keeps it running.
-  keepRuntimeRunningWhile(() =>
-    agentWorkspaceWriters
-      .activeWorkspaces()
-      .some((workspace) => runtimeManagedPath(workspace)),
-  );
+  // A git flow or an engine turn at work in the Blame Runtime keeps it
+  // running: its commands reach the VM without a runtime agent request, so
+  // nothing else counts them as use.
+  keepRuntimeRunningWhile(() => agentWorksInRuntime());
+}
+
+/** Whether a git flow or a running engine turn writes in the runtime VM. */
+export function agentWorksInRuntime(
+  inRuntime: (workspace: string) => boolean = runtimeManagedPath,
+) {
+  return [
+    ...agentWorkspaceWriters.activeWorkspaces(),
+    ...engineActiveWorkspaces(),
+  ].some((workspace) => inRuntime(workspace));
 }
 
 export function agentOwnsWorkspace(worktree: string) {
