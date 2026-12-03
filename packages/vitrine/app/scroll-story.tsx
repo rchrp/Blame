@@ -154,24 +154,23 @@ function HeroCopy() {
         <span className={endCard.heroEyebrowName}>Blame</span>
         <span aria-hidden="true">·</span>
         <span className="hidden sm:inline">
-          Free and open source, for macOS, Windows and Linux
+          Free, open-source desktop app for coding agents
         </span>
-        <span className="sm:hidden">Free and open source</span>
+        <span className="sm:hidden">Open-source app for coding agents</span>
       </p>
       <h1 id="hero-title" className={`${endCard.title} ${endCard.heroTitle}`}>
-        <span className="whitespace-nowrap">Run coding agents</span>{' '}
-        <span className="whitespace-nowrap">in parallel,</span>
+        <span className="whitespace-nowrap">Don’t just read</span>{' '}
+        <span className="whitespace-nowrap">the diff.</span>
         <br className="hidden md:inline" />{' '}
-        <span className="whitespace-nowrap">each with</span>{' '}
-        <span className="whitespace-nowrap">its own</span>{' '}
         <span className={`${endCard.hl} ${endCard.hlIntro}`}>
           <span className={endCard.hlBox}>
-            <span className={endCard.hlText}>live preview.</span>
+            <span className={endCard.hlText}>See your app run.</span>
           </span>
         </span>
       </h1>
       <p className={`hero-subtitle max-w-4xl text-balance text-white/76 ${endCard.heroCopy}`}>
-        No conflicts: every agent gets its own ports, database, and services.
+        Every task you give an agent gets its own running copy of your app: its
+        own containers, ports, and a fresh database if you want one.
       </p>
       <HeroActions />
       <InstallCommand
@@ -179,6 +178,10 @@ function HeroCopy() {
         platform="macOS"
         command="brew install --cask rchrp/tap/blame"
       />
+      {/* A dark halo keeps it readable over the landscape's crosses. */}
+      <p className="mt-4 text-sm text-white/70 [text-shadow:0_0_6px_rgb(0_0_0/95%),0_0_14px_rgb(0_0_0/85%)]">
+        macOS, Windows and Linux · No account needed
+      </p>
     </div>
   )
 }

@@ -82,7 +82,7 @@
   height: 0;
 }
 
-/* The highlight ("No account needed." on the end card, "live preview." in
+/* The highlight ("No account needed." on the end card, "See your app run." in
    the hero) opens: its column grows from nothing to its full width while the
    blue box is revealed */
 .hl {
@@ -422,7 +422,7 @@ a.pill:focus-visible,
   background: rgb(255 255 255 / 14%);
 }
 
-/* In the hero, "live preview." opens on its own once the page shows, the way
+/* In the hero, "See your app run." opens on its own once the page shows, the way
    the end card's timeline opens its highlight */
 .hlIntro {
   animation: hlOpen 0.7s cubic-bezier(0.87, 0, 0.13, 1) 0.9s both;

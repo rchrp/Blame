@@ -134,7 +134,13 @@ Inter for everything. The scale, at desktop sizes:
 Copy is English. Each line below is the actual copy, or its intent when the
 copy lives in the code.
 
-0. **Hero** (unchanged): the 3D landscape, the headline, the demo loop.
+0. **Hero.** The 3D landscape and the demo loop. "Free, open-source desktop
+   app for coding agents" above "Don't just read the diff. See your app
+   run.", the second line in the blue highlight, then the explainer as in
+   the README: "Every task you give an agent gets its own running copy of
+   your app: its own containers, ports, and a fresh database if you want
+   one." Under the buttons: "macOS, Windows and Linux · No account needed".
+   The finale repeats the slogan, so the page opens and closes on it.
 1. **Highlights.** "Get the highlights." and a "Watch the film" link that
    opens the full demo. Five tall tiles on rendered skies that advance by
    themselves, with a progress pill and a pause button (Apple's gallery):
