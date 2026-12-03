@@ -9,6 +9,10 @@ import {
   createSpeechSessionStore,
   type SpeechTarget,
 } from "./speech-session-store"
+import {
+  readSpeechRecording,
+  saveSpeechRecording,
+} from "./speech-recording-store"
 import { appendComposerDraftText } from "./composer-draft-storage"
 import { useLatestCallback } from "@/lib/use-latest-callback"
 import { useCloudAuth } from "@/context/cloud-auth"
@@ -38,7 +42,30 @@ function useSpeechSession() {
   )
   const [activeKey, setActiveKey] = React.useState<string>()
   const [container] = React.useState(() => document.createElement("div"))
-  return { store, activeKey, setActiveKey, container }
+  const restored = useRestoredRecording(store, setActiveKey)
+  return { store, activeKey, setActiveKey, container, restored }
+}
+
+// A voice note left untranscribed comes back when the app opens again.
+function useRestoredRecording(
+  store: ReturnType<typeof createSpeechSessionStore>,
+  setActiveKey: React.Dispatch<React.SetStateAction<string | undefined>>
+) {
+  const [restored, setRestored] = React.useState<{
+    audio: Blob
+    key: string
+  }>()
+  React.useEffect(() => {
+    void readSpeechRecording().then((recording) => {
+      if (!recording) return
+      const { audio, key, target } = recording
+      if (target) store.remember(key, target)
+      setRestored({ audio, key })
+      setActiveKey((current) => current ?? key)
+    })
+  }, [store, setActiveKey])
+  const forget = React.useCallback(() => setRestored(undefined), [])
+  return { recording: restored, forget }
 }
 
 export function SpeechToTextProvider({
@@ -79,8 +106,15 @@ function useSpeechContainer() {
 
 // Move the same recording control without restarting capture.
 function SpeechRecordingHost() {
-  const { store, activeKey, container, setActiveKey, fallback, floating } =
-    useSpeechContainer()
+  const {
+    store,
+    activeKey,
+    container,
+    setActiveKey,
+    fallback,
+    floating,
+    restored,
+  } = useSpeechContainer()
   const deliver = useLatestCallback((key: string, text: string) => {
     const target = store.target(key)
     const reachedEditor = store.deliver(key, text)
@@ -110,7 +144,22 @@ function SpeechRecordingHost() {
             <SpeechRecordingControl
               key={activeKey}
               floating={floating}
-              onFinished={() => setActiveKey(undefined)}
+              saved={
+                restored.recording?.key === activeKey
+                  ? restored.recording.audio
+                  : undefined
+              }
+              keep={(audio) =>
+                saveSpeechRecording({
+                  audio,
+                  key: activeKey,
+                  target: store.target(activeKey),
+                })
+              }
+              onFinished={() => {
+                restored.forget()
+                setActiveKey(undefined)
+              }}
               onTranscription={(text) => deliver(activeKey, text)}
             />,
             container

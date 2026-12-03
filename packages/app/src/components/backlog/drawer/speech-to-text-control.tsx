@@ -1,5 +1,11 @@
 import * as React from "react"
-import { CheckIcon, LoaderCircleIcon, MicIcon, XIcon } from "lucide-react"
+import {
+  CheckIcon,
+  LoaderCircleIcon,
+  MicIcon,
+  RotateCwIcon,
+  XIcon,
+} from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import { toast } from "sonner"
 
@@ -21,21 +27,33 @@ import {
   maxRecordingDurationMs,
   recordingToSpeechInput,
 } from "./speech-recording-audio"
+import { removeSpeechRecording } from "./speech-recording-store"
 
-type RecordingStatus = "idle" | "starting" | "recording" | "transcribing"
+type RecordingStatus =
+  "idle" | "starting" | "recording" | "transcribing" | "failed"
+
+const keptDescription = "Your voice note is kept. Retry when you are ready."
 
 export function SpeechRecordingControl({
   floating,
+  keep,
   onFinished,
   onTranscription,
+  saved,
 }: {
   floating: boolean
+  keep: (audio: Blob) => Promise<void>
   onFinished: () => void
   onTranscription: (text: string) => void
+  // A recording that was never transcribed: offered again instead of a new one.
+  saved?: Blob
 }) {
   const { apiConnection } = useCloudAuth()
   const platform = usePlatform()
-  const [status, setStatus] = React.useState<RecordingStatus>("idle")
+  const [status, setStatus] = React.useState<RecordingStatus>(
+    saved ? "failed" : "idle"
+  )
+  const keptRef = React.useRef<Blob | null>(saved ?? null)
   const [elapsedMs, setElapsedMs] = React.useState(0)
   const [analyser, setAnalyser] = React.useState<AnalyserNode | null>(null)
   const mediaRecorderRef = React.useRef<MediaRecorder | null>(null)
@@ -55,7 +73,7 @@ export function SpeechRecordingControl({
   const start = useLatestCallback(startRecording)
   const startedRef = React.useRef(false)
   React.useEffect(() => {
-    if (startedRef.current) return
+    if (startedRef.current || keptRef.current) return
     startedRef.current = true
     void start()
   }, [start])
@@ -96,14 +114,55 @@ export function SpeechRecordingControl({
         void speechOwnKeyStore(speechKey).refresh()
         toast.error(result.message, {
           action: { label: "Open settings", onClick: openSpeechKeySettings },
+          description: keptDescription,
           duration: 10_000,
         })
       } else {
-        toast.error(result.message)
+        toast.error(result.message, { description: keptDescription })
       }
       return undefined
     }
     return createCloudApi(apiConnection).transcribeAudio(input)
+  }
+
+  function finish() {
+    setElapsedMs(0)
+    setStatus("idle")
+    onFinished()
+  }
+
+  // The recording is let go only once its text is back or it is discarded.
+  const send = useLatestCallback(async () => {
+    const audio = keptRef.current
+    if (!audio) return
+    setStatus("transcribing")
+    try {
+      const result = await transcribe(await recordingToSpeechInput(audio))
+      if (result?.text) {
+        onTranscription(result.text)
+        await removeSpeechRecording()
+        finish()
+        return
+      }
+      if (result) {
+        toast.info("No speech was detected.", { description: keptDescription })
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to transcribe the recording.",
+        { description: keptDescription }
+      )
+    }
+    finishingRef.current = false
+    setStatus("failed")
+  })
+
+  async function discard() {
+    keptRef.current = null
+    await removeSpeechRecording()
+    finish()
   }
 
   const finishRecording = useLatestCallback(
@@ -113,28 +172,21 @@ export function SpeechRecordingControl({
       if (action === "transcribe") setStatus("transcribing")
       try {
         const audio = await stopRecording()
-        if (action === "cancel") return
+        if (action === "cancel") return finish()
         if (!audio) {
           toast.info("No audio was recorded.")
-          return
+          return finish()
         }
-        const result = await transcribe(await recordingToSpeechInput(audio))
-        if (!result) return
-        if (!result.text) {
-          toast.info("No speech was detected.")
-          return
-        }
-        onTranscription(result.text)
+        keptRef.current = audio
+        await keep(audio)
+        await send()
       } catch (error) {
         toast.error(
           error instanceof Error
             ? error.message
             : "Unable to transcribe the recording."
         )
-      } finally {
-        setElapsedMs(0)
-        setStatus("idle")
-        onFinished()
+        finish()
       }
     }
   )
@@ -268,8 +320,12 @@ export function SpeechRecordingControl({
       floating={floating}
       analyser={analyser}
       elapsedMs={elapsedMs}
-      onCancel={() => void finishRecording("cancel")}
-      onConfirm={() => void finishRecording("transcribe")}
+      onCancel={() =>
+        void (status === "failed" ? discard() : finishRecording("cancel"))
+      }
+      onConfirm={() =>
+        void (status === "failed" ? send() : finishRecording("transcribe"))
+      }
     />
   )
 }
@@ -309,7 +365,9 @@ export function SpeechCapturePill({
           ? "Starting voice input"
           : status === "recording"
             ? "Recording voice input"
-            : "Transcribing voice input"}
+            : status === "failed"
+              ? "Voice note not transcribed"
+              : "Transcribing voice input"}
       </span>
       <span
         className="relative grid size-5 shrink-0 place-items-center"
@@ -361,6 +419,34 @@ export function SpeechCapturePill({
       )}
       {status === "transcribing" && (
         <span className="ml-1 text-xs whitespace-nowrap">Transcribing…</span>
+      )}
+      {status === "failed" && (
+        <>
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="ml-1 text-foreground"
+            title="Transcribe the voice note again"
+            onClick={onConfirm}
+            onPointerDown={(event) => event.preventDefault()}
+          >
+            <RotateCwIcon />
+            Retry
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            className="ml-auto"
+            aria-label="Discard voice note"
+            title="Discard voice note"
+            onClick={onCancel}
+            onPointerDown={(event) => event.preventDefault()}
+          >
+            <XIcon />
+          </Button>
+        </>
       )}
     </motion.div>
   )

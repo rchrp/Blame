@@ -48,6 +48,11 @@ class SpeechSessionStore {
     return this.slots.get(key)?.target ?? this.targets.get(key)
   }
 
+  // For a recording restored after a restart, before its editor opens.
+  remember(key: string, target: SpeechTarget) {
+    this.targets.set(key, target)
+  }
+
   register(key: string, slot: SpeechSlot) {
     this.slots.set(key, slot)
     if (slot.target) this.targets.set(key, slot.target)
