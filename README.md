@@ -269,7 +269,7 @@ No. You press Approve & Merge, Request Changes, or Reject. In an epic, the orche
 
 No. The first screen offers to sign in or to continue without an account, in the same panel. Without an account, Blame keeps your projects, tasks, conversations, Code Practices, and provider connections on your computer, in a local database. Provider keys are encrypted with a key held by your system keychain. Agents, worktrees, previews, review, and merge work without a Blame account: agents call your AI provider and the MCP servers you connect.
 
-A free account adds what needs a server: sync between computers and web research for agents. Blame Cloud adds Cloud Previews, voice transcription, hosted uploads, and deployment to Vercel. When you sign in, your local workspace is copied into the account and stays on your computer too. Signing in again later only adds what is missing.
+A free account adds what needs a server: sync between computers and web research for agents. Blame Cloud adds Cloud Sandboxes, voice transcription, hosted uploads, and deployment to Vercel. When you sign in, your local workspace is copied into the account and stays on your computer too. Signing in again later only adds what is missing.
 
 </details>
 
