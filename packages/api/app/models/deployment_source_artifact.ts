@@ -22,7 +22,7 @@ export default class DeploymentSourceArtifact extends BaseModel {
   @column()
   declare objectKey: string
 
-  @column()
+  @column({ columnName: 'sha256' })
   declare sha256: string
 
   @column()
