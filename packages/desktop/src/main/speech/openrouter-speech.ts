@@ -4,6 +4,7 @@ import {
   openRouterErrorMessage,
   openRouterSpeechFailure,
   openRouterTranscriptionBody,
+  requestSpeechTranscription,
   speechFailure,
   speechTranscriptionMaxAudioBytes,
   speechTranscriptionMaxEncodedChars,
@@ -19,6 +20,7 @@ export type OpenRouterSpeechOptions = {
   baseUrl?: string;
   fetcher?: typeof fetch;
   timeoutMs?: number;
+  wait?: (milliseconds: number) => Promise<void>;
 };
 
 const transcriptionTimeoutMs = 60_000;
@@ -60,9 +62,8 @@ export async function transcribeWithOpenRouter(
   const audio = checkAudio(data);
   if (audio) return { ok: false, ...audio };
   const fetcher = options.fetcher ?? fetch;
-  let response: Response;
-  try {
-    response = await fetcher(
+  const send = (model: string) =>
+    fetcher(
       `${options.baseUrl ?? openRouterBaseUrl()}/audio/transcriptions`,
       {
         body: JSON.stringify(openRouterTranscriptionBody({ data, format, model })),
@@ -79,6 +80,13 @@ export async function transcribeWithOpenRouter(
         ),
       },
     );
+  let response: Response;
+  try {
+    ({ response } = await requestSpeechTranscription({
+      model,
+      send,
+      wait: options.wait,
+    }));
   } catch (error) {
     return { ok: false, ...requestFailure(error) };
   }

@@ -85,6 +85,7 @@ test("tells apart what OpenRouter refuses", async () => {
   const failure = async (status: number, body: unknown = {}) => {
     const result = await transcribeWithOpenRouter(input, {
       fetcher: fakeFetch(() => json(body, status)),
+      wait: async () => {},
     });
     return result.ok ? "ok" : result.code;
   };
@@ -100,6 +101,31 @@ test("tells apart what OpenRouter refuses", async () => {
   );
   assert.equal(await failure(429), "rate-limited");
   assert.equal(await failure(502), "unavailable");
+});
+
+test("falls back to the default model when the chosen one is busy", async () => {
+  const calls: Call[] = [];
+  const result = await transcribeWithOpenRouter(
+    { ...input, model: "microsoft/mai-transcribe-2" },
+    {
+      fetcher: fakeFetch(
+        ({ init }) =>
+          String(init.body).includes("mai-transcribe-2")
+            ? json({}, 429)
+            : json({ text: "hello" }),
+        calls,
+      ),
+      wait: async () => {},
+    },
+  );
+
+  assert.deepEqual(result, { ok: true, text: "hello" });
+  assert.equal(calls.length, 3);
+  assert.deepEqual(JSON.parse(String(calls[2].init.body)), {
+    input_audio: { data: audio, format: "webm" },
+    model: "openai/gpt-transcribe",
+    temperature: 0,
+  });
 });
 
 test("never repeats the key or the upstream message", async () => {

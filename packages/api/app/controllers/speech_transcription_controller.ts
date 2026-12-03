@@ -24,7 +24,13 @@ export default class SpeechTranscriptionController {
 
     try {
       const input = await request.validateUsing(transcribeSpeechValidator)
-      return await new SpeechTranscriptionService().transcribe(input)
+      const service = new SpeechTranscriptionService(config, fetch, (diagnostics) => {
+        logger.warn(
+          { event_name: 'blame.speech_transcription.upstream_retry', ...diagnostics },
+          'Speech transcription retried after an upstream failure'
+        )
+      })
+      return await service.transcribe(input)
     } catch (error) {
       if (error instanceof SpeechTranscriptionError) {
         if (error.diagnostics) {

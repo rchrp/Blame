@@ -4,7 +4,7 @@ import {
   type SpeechTranscriptionFormat,
   type SpeechTranscriptionConfig,
 } from '#config/speech_transcription'
-import { openRouterTranscriptionBody } from '@blame/speech-contract'
+import { openRouterTranscriptionBody, requestSpeechTranscription } from '@blame/speech-contract'
 
 type SpeechTranscriptionInput = {
   data: string
@@ -37,7 +37,9 @@ export class SpeechTranscriptionError extends Error {
 export default class SpeechTranscriptionService {
   constructor(
     private readonly config: SpeechTranscriptionConfig = speechTranscriptionConfig(),
-    private readonly fetcher: typeof fetch = fetch
+    private readonly fetcher: typeof fetch = fetch,
+    private readonly onRetry?: (diagnostics: SpeechTranscriptionDiagnostics) => void,
+    private readonly wait?: (milliseconds: number) => Promise<void>
   ) {}
 
   async transcribe(input: SpeechTranscriptionInput) {
@@ -50,34 +52,34 @@ export default class SpeechTranscriptionService {
       throw new SpeechTranscriptionError('Audio recording is too large.', 413)
     }
 
-    const diagnostics = {
-      audioBytes: audio.byteLength,
-      format: input.format,
-      model: this.config.model,
-    }
-
+    const request = { audioBytes: audio.byteLength, format: input.format }
+    let model = this.config.model
     let response: Response
     try {
-      response = await this.fetcher('https://openrouter.ai/api/v1/audio/transcriptions', {
-        body: JSON.stringify(openRouterTranscriptionBody({ ...input, model: this.config.model })),
-        headers: {
-          'Accept': 'application/json',
-          'Authorization': `Bearer ${this.config.apiKey}`,
-          'Content-Type': 'application/json',
-          'HTTP-Referer': envSiteUrl(),
-          'X-OpenRouter-Title': 'Blame',
+      ;({ response, model } = await requestSpeechTranscription({
+        model: this.config.model,
+        onRetry: async (failure) => {
+          const body = await failure.response.json().catch(() => null)
+          this.onRetry?.(
+            responseDiagnostics({ ...request, model: failure.model }, failure.response, body)
+          )
         },
-        method: 'POST',
-        signal: AbortSignal.timeout(this.config.timeoutMs),
-      })
+        send: (next) => {
+          model = next
+          return this.send(input, next)
+        },
+        wait: this.wait,
+      }))
     } catch (error) {
       throw new SpeechTranscriptionError('Speech transcription is temporarily unavailable.', 503, {
-        ...diagnostics,
+        ...request,
         cause: errorMessage(error),
+        model,
         phase: 'request',
       })
     }
 
+    const diagnostics = { ...request, model }
     const body = await response.json().catch(() => null)
     if (!response.ok) {
       throw new SpeechTranscriptionError(
@@ -85,14 +87,7 @@ export default class SpeechTranscriptionService {
           ? 'Speech transcription is temporarily busy.'
           : 'Speech transcription is temporarily unavailable.',
         response.status === 429 ? 503 : 502,
-        {
-          ...diagnostics,
-          phase: 'response',
-          upstreamError: upstreamError(body),
-          upstreamGenerationId: response.headers.get('x-generation-id') ?? undefined,
-          upstreamRequestId: response.headers.get('x-request-id') ?? undefined,
-          upstreamStatus: response.status,
-        }
+        responseDiagnostics(diagnostics, response, body)
       )
     }
 
@@ -101,16 +96,41 @@ export default class SpeechTranscriptionService {
       throw new SpeechTranscriptionError(
         'Speech transcription returned an invalid response.',
         502,
-        {
-          ...diagnostics,
-          phase: 'response',
-          upstreamGenerationId: response.headers.get('x-generation-id') ?? undefined,
-          upstreamRequestId: response.headers.get('x-request-id') ?? undefined,
-          upstreamStatus: response.status,
-        }
+        responseDiagnostics(diagnostics, response)
       )
     }
     return { text }
+  }
+
+  private send(input: SpeechTranscriptionInput, model: string) {
+    return this.fetcher('https://openrouter.ai/api/v1/audio/transcriptions', {
+      body: JSON.stringify(openRouterTranscriptionBody({ ...input, model })),
+      headers: {
+        'Accept': 'application/json',
+        'Authorization': `Bearer ${this.config.apiKey}`,
+        'Content-Type': 'application/json',
+        'HTTP-Referer': envSiteUrl(),
+        'X-OpenRouter-Title': 'Blame',
+      },
+      method: 'POST',
+      signal: AbortSignal.timeout(this.config.timeoutMs),
+    })
+  }
+}
+
+function responseDiagnostics(
+  request: Pick<SpeechTranscriptionDiagnostics, 'audioBytes' | 'format' | 'model'>,
+  response: Response,
+  body?: unknown
+): SpeechTranscriptionDiagnostics {
+  const error = upstreamError(body)
+  return {
+    ...request,
+    phase: 'response',
+    ...(error === undefined ? {} : { upstreamError: error }),
+    upstreamGenerationId: response.headers.get('x-generation-id') ?? undefined,
+    upstreamRequestId: response.headers.get('x-request-id') ?? undefined,
+    upstreamStatus: response.status,
   }
 }
 

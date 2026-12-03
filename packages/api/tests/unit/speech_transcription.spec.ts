@@ -90,6 +90,40 @@ test.group('speech transcription', () => {
     assert.isFalse(called)
   })
 
+  test('retries a busy model, then falls back to GPT Transcribe', async ({ assert }) => {
+    const asked: string[] = []
+    const retried: [string, number | undefined][] = []
+    const fetcher: typeof fetch = async (_input, init) => {
+      const { model } = JSON.parse(String(init?.body)) as { model: string }
+      asked.push(model)
+      return model === 'microsoft/mai-transcribe-2'
+        ? jsonResponse({ error: { message: 'rate limited' } }, 429)
+        : jsonResponse({ text: 'Create a story.' })
+    }
+    const service = new SpeechTranscriptionService(
+      { ...testConfig(), model: 'microsoft/mai-transcribe-2' },
+      fetcher,
+      (diagnostics) => retried.push([diagnostics.model, diagnostics.upstreamStatus]),
+      async () => {}
+    )
+
+    const result = await service.transcribe({
+      data: Buffer.from('voice').toString('base64'),
+      format: 'wav',
+    })
+
+    assert.deepEqual(result, { text: 'Create a story.' })
+    assert.deepEqual(asked, [
+      'microsoft/mai-transcribe-2',
+      'microsoft/mai-transcribe-2',
+      'openai/gpt-transcribe',
+    ])
+    assert.deepEqual(retried, [
+      ['microsoft/mai-transcribe-2', 429],
+      ['microsoft/mai-transcribe-2', 429],
+    ])
+  })
+
   test('keeps safe upstream diagnostics when OpenRouter rejects the audio', async ({ assert }) => {
     const fetcher = async () =>
       jsonResponse(

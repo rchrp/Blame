@@ -8,6 +8,8 @@ export {
 } from "./limits.js";
 export type { SpeechTranscriptionFormat } from "./limits.js";
 export { openRouterTranscriptionBody } from "./openrouter.js";
+export { requestSpeechTranscription } from "./retry.js";
+export type { SpeechAttemptFailure } from "./retry.js";
 export {
   checkOpenRouterKey,
   checkSpeechModel,
