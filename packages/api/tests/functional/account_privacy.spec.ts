@@ -307,6 +307,7 @@ async function assertUserDataDeleted(userId: string, ids: OwnedDataIds, assert: 
     ['provider_credentials', 'user_id'],
     ['user_ai_preferences', 'user_id'],
     ['user_mcp_configurations', 'user_id'],
+    ['user_skill_configurations', 'user_id'],
   ] as const
   for (const [table, column] of tables) {
     const rows = await db.from(table).where(column, userId)

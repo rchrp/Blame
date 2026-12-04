@@ -43,9 +43,11 @@ export default class AccountExportService {
   private async settings(queries: AccountExportQueries, userId: string) {
     const aiPreferences = await queries.aiPreferences(userId)
     const mcpConfiguration = await queries.mcpConfiguration(userId)
+    const skillConfiguration = await queries.skillConfiguration(userId)
     return {
       aiPreferences,
       mcpConfiguration: normalizeRow(mcpConfiguration, ['servers']),
+      skillConfiguration: normalizeRow(skillConfiguration, ['skills']),
     }
   }
 

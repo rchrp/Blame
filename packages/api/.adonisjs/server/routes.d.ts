@@ -33,6 +33,8 @@ export type ScannedRoutes = {
     'preview_sessions.preview_sessions.access_ticket': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'preview_sessions.preview_sessions.bridge_grant': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'preview_sessions.preview_sessions.component_preview': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'preview_sessions.preview_sessions.agent_server': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'preview_sessions.preview_sessions.keep_awake': { paramsTuple?: []; params?: {} }
     'billing.billing.show': { paramsTuple?: []; params?: {} }
     'billing.billing.checkout': { paramsTuple?: []; params?: {} }
     'billing.billing.portal': { paramsTuple?: []; params?: {} }
@@ -60,7 +62,12 @@ export type ScannedRoutes = {
     'profile.user_ai_preferences.update': { paramsTuple?: []; params?: {} }
     'profile.user_mcp_configurations.show': { paramsTuple?: []; params?: {} }
     'profile.user_mcp_configurations.update': { paramsTuple?: []; params?: {} }
+    'profile.user_skill_configurations.show': { paramsTuple?: []; params?: {} }
+    'profile.user_skill_configurations.update': { paramsTuple?: []; params?: {} }
     'profile.access_tokens.destroy': { paramsTuple?: []; params?: {} }
+    'profile.server_tokens.index': { paramsTuple?: []; params?: {} }
+    'profile.server_tokens.store': { paramsTuple: [ParamValue]; params: {'serverId': ParamValue} }
+    'profile.server_tokens.destroy': { paramsTuple: [ParamValue]; params: {'serverId': ParamValue} }
     'projects.projects.index': { paramsTuple?: []; params?: {} }
     'projects.projects.store': { paramsTuple?: []; params?: {} }
     'projects.project_agent_memories.index': { paramsTuple: [ParamValue]; params: {'projectId': ParamValue} }
@@ -142,6 +149,8 @@ export type ScannedRoutes = {
     'profile.profile.show': { paramsTuple?: []; params?: {} }
     'profile.user_ai_preferences.show': { paramsTuple?: []; params?: {} }
     'profile.user_mcp_configurations.show': { paramsTuple?: []; params?: {} }
+    'profile.user_skill_configurations.show': { paramsTuple?: []; params?: {} }
+    'profile.server_tokens.index': { paramsTuple?: []; params?: {} }
     'projects.projects.index': { paramsTuple?: []; params?: {} }
     'projects.project_agent_memories.index': { paramsTuple: [ParamValue]; params: {'projectId': ParamValue} }
     'projects.project_code_practices.index': { paramsTuple: [ParamValue]; params: {'projectId': ParamValue} }
@@ -185,6 +194,8 @@ export type ScannedRoutes = {
     'profile.profile.show': { paramsTuple?: []; params?: {} }
     'profile.user_ai_preferences.show': { paramsTuple?: []; params?: {} }
     'profile.user_mcp_configurations.show': { paramsTuple?: []; params?: {} }
+    'profile.user_skill_configurations.show': { paramsTuple?: []; params?: {} }
+    'profile.server_tokens.index': { paramsTuple?: []; params?: {} }
     'projects.projects.index': { paramsTuple?: []; params?: {} }
     'projects.project_agent_memories.index': { paramsTuple: [ParamValue]; params: {'projectId': ParamValue} }
     'projects.project_code_practices.index': { paramsTuple: [ParamValue]; params: {'projectId': ParamValue} }
@@ -220,6 +231,8 @@ export type ScannedRoutes = {
     'preview_sessions.preview_sessions.access_ticket': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'preview_sessions.preview_sessions.bridge_grant': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'preview_sessions.preview_sessions.component_preview': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'preview_sessions.preview_sessions.agent_server': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
+    'preview_sessions.preview_sessions.keep_awake': { paramsTuple?: []; params?: {} }
     'billing.billing.checkout': { paramsTuple?: []; params?: {} }
     'billing.billing.portal': { paramsTuple?: []; params?: {} }
     'desktop_auth.exchange': { paramsTuple?: []; params?: {} }
@@ -232,6 +245,7 @@ export type ScannedRoutes = {
     'project_deployments.project_deployments.complete_source': { paramsTuple: [ParamValue,ParamValue]; params: {'projectId': ParamValue,'id': ParamValue} }
     'project_deployments.project_deployments.cancel': { paramsTuple: [ParamValue,ParamValue]; params: {'projectId': ParamValue,'id': ParamValue} }
     'profile.access_tokens.destroy': { paramsTuple?: []; params?: {} }
+    'profile.server_tokens.store': { paramsTuple: [ParamValue]; params: {'serverId': ParamValue} }
     'projects.projects.store': { paramsTuple?: []; params?: {} }
     'projects.project_agent_memories.store': { paramsTuple: [ParamValue]; params: {'projectId': ParamValue} }
     'projects.project_code_practice_analyses.start': { paramsTuple: [ParamValue]; params: {'projectId': ParamValue} }
@@ -263,6 +277,7 @@ export type ScannedRoutes = {
     'integrations.vercel.vercel_connections.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'project_github.project_github.unlink_repository': { paramsTuple: [ParamValue]; params: {'projectId': ParamValue} }
     'auth.better': { paramsTuple: [...ParamValue[]]; params: {'*': ParamValue[]} }
+    'profile.server_tokens.destroy': { paramsTuple: [ParamValue]; params: {'serverId': ParamValue} }
     'providers.provider_credentials.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'engine.engine_sessions.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
     'projects.quick_chats.quick_chats.destroy': { paramsTuple: [ParamValue]; params: {'id': ParamValue} }
@@ -277,6 +292,7 @@ export type ScannedRoutes = {
     'project_deployments.deploy_targets.update': { paramsTuple: [ParamValue]; params: {'projectId': ParamValue} }
     'profile.user_ai_preferences.update': { paramsTuple?: []; params?: {} }
     'profile.user_mcp_configurations.update': { paramsTuple?: []; params?: {} }
+    'profile.user_skill_configurations.update': { paramsTuple?: []; params?: {} }
     'projects.security_audits.update': { paramsTuple: [ParamValue,ParamValue]; params: {'projectId': ParamValue,'auditId': ParamValue} }
     'engine.engine_blobs.store': { paramsTuple: [ParamValue]; params: {'sha256': ParamValue} }
     'projects.user_stories.user_stories.store_screenshot': { paramsTuple: [ParamValue,ParamValue]; params: {'id': ParamValue,'screenshotId': ParamValue} }

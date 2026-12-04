@@ -29,6 +29,8 @@ const QuickChatsController = () => import('#controllers/quick_chats_controller')
 const UserAiPreferencesController = () => import('#controllers/user_ai_preferences_controller')
 const UserMcpConfigurationsController = () =>
   import('#controllers/user_mcp_configurations_controller')
+const UserSkillConfigurationsController = () =>
+  import('#controllers/user_skill_configurations_controller')
 const FileAttachmentsController = () => import('#controllers/file_attachments_controller')
 const ServerTokensController = () => import('#controllers/server_tokens_controller')
 
@@ -51,6 +53,8 @@ router
         router.put('ai-preferences', [UserAiPreferencesController, 'update'])
         router.get('mcp-configurations', [UserMcpConfigurationsController, 'show'])
         router.put('mcp-configurations', [UserMcpConfigurationsController, 'update'])
+        router.get('skill-configurations', [UserSkillConfigurationsController, 'show'])
+        router.put('skill-configurations', [UserSkillConfigurationsController, 'update'])
         router.post('logout', [controllers.AccessTokens, 'destroy'])
         // The person's Blame servers: their tokens, minted by the app.
         router.get('servers', [ServerTokensController, 'index'])

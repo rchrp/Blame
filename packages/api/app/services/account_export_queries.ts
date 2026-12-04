@@ -313,6 +313,14 @@ export default class AccountExportQueries {
       .first()
   }
 
+  skillConfiguration(userId: string) {
+    return this.client
+      .from('user_skill_configurations')
+      .select(['user_id', 'skills', 'created_at', 'updated_at'])
+      .where('user_id', userId)
+      .first()
+  }
+
   subscription(userId: string) {
     return this.client
       .from('user_subscriptions')

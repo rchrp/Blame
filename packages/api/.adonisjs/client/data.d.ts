@@ -15,6 +15,7 @@ import type ProviderCredentialTransformer from '#transformers/provider_credentia
 import type QuickChatTransformer from '#transformers/quick_chat_transformer'
 import type UserAiPreferenceTransformer from '#transformers/user_ai_preference_transformer'
 import type UserMcpConfigurationTransformer from '#transformers/user_mcp_configuration_transformer'
+import type UserSkillConfigurationTransformer from '#transformers/user_skill_configuration_transformer'
 import type UserStoryTransformer from '#transformers/user_story_transformer'
 import type UserTransformer from '#transformers/user_transformer'
 
@@ -58,6 +59,10 @@ export namespace Data {
   export type UserMcpConfiguration = InferData<UserMcpConfigurationTransformer>
   export namespace UserMcpConfiguration {
     export type Variants = InferVariants<UserMcpConfigurationTransformer>
+  }
+  export type UserSkillConfiguration = InferData<UserSkillConfigurationTransformer>
+  export namespace UserSkillConfiguration {
+    export type Variants = InferVariants<UserSkillConfigurationTransformer>
   }
   export type UserStory = InferData<UserStoryTransformer>
   export namespace UserStory {

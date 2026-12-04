@@ -180,6 +180,18 @@ const routes = {
     tokens: [[0,"api"],[0,"v1"],[0,"preview-sessions"],[1,"id"],[0,"component-preview"]],
     types: placeholder as Registry['preview_sessions.preview_sessions.component_preview']['types'],
   },
+  'preview_sessions.preview_sessions.agent_server': {
+    methods: ["POST"],
+    pattern: '/api/v1/preview-sessions/:id/agent-server',
+    tokens: [[0,"api"],[0,"v1"],[0,"preview-sessions"],[1,"id"],[0,"agent-server"]],
+    types: placeholder as Registry['preview_sessions.preview_sessions.agent_server']['types'],
+  },
+  'preview_sessions.preview_sessions.keep_awake': {
+    methods: ["POST"],
+    pattern: '/api/v1/preview-sessions/keep-awake',
+    tokens: [[0,"api"],[0,"v1"],[0,"preview-sessions"],[0,"keep-awake"]],
+    types: placeholder as Registry['preview_sessions.preview_sessions.keep_awake']['types'],
+  },
   'billing.billing.show': {
     methods: ["GET","HEAD"],
     pattern: '/api/v1/billing',
@@ -342,11 +354,41 @@ const routes = {
     tokens: [[0,"api"],[0,"v1"],[0,"account"],[0,"mcp-configurations"]],
     types: placeholder as Registry['profile.user_mcp_configurations.update']['types'],
   },
+  'profile.user_skill_configurations.show': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/account/skill-configurations',
+    tokens: [[0,"api"],[0,"v1"],[0,"account"],[0,"skill-configurations"]],
+    types: placeholder as Registry['profile.user_skill_configurations.show']['types'],
+  },
+  'profile.user_skill_configurations.update': {
+    methods: ["PUT"],
+    pattern: '/api/v1/account/skill-configurations',
+    tokens: [[0,"api"],[0,"v1"],[0,"account"],[0,"skill-configurations"]],
+    types: placeholder as Registry['profile.user_skill_configurations.update']['types'],
+  },
   'profile.access_tokens.destroy': {
     methods: ["POST"],
     pattern: '/api/v1/account/logout',
     tokens: [[0,"api"],[0,"v1"],[0,"account"],[0,"logout"]],
     types: placeholder as Registry['profile.access_tokens.destroy']['types'],
+  },
+  'profile.server_tokens.index': {
+    methods: ["GET","HEAD"],
+    pattern: '/api/v1/account/servers',
+    tokens: [[0,"api"],[0,"v1"],[0,"account"],[0,"servers"]],
+    types: placeholder as Registry['profile.server_tokens.index']['types'],
+  },
+  'profile.server_tokens.store': {
+    methods: ["POST"],
+    pattern: '/api/v1/account/servers/:serverId/token',
+    tokens: [[0,"api"],[0,"v1"],[0,"account"],[0,"servers"],[1,"serverId"],[0,"token"]],
+    types: placeholder as Registry['profile.server_tokens.store']['types'],
+  },
+  'profile.server_tokens.destroy': {
+    methods: ["DELETE"],
+    pattern: '/api/v1/account/servers/:serverId/token',
+    tokens: [[0,"api"],[0,"v1"],[0,"account"],[0,"servers"],[1,"serverId"],[0,"token"]],
+    types: placeholder as Registry['profile.server_tokens.destroy']['types'],
   },
   'projects.projects.index': {
     methods: ["GET","HEAD"],

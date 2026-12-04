@@ -63,6 +63,8 @@ export interface ApiDefinition {
       accessTicket: typeof routes['preview_sessions.preview_sessions.access_ticket']
       bridgeGrant: typeof routes['preview_sessions.preview_sessions.bridge_grant']
       componentPreview: typeof routes['preview_sessions.preview_sessions.component_preview']
+      agentServer: typeof routes['preview_sessions.preview_sessions.agent_server']
+      keepAwake: typeof routes['preview_sessions.preview_sessions.keep_awake']
     }
     previewSurfaces: {
       action: typeof routes['preview_sessions.preview_surfaces.action']
@@ -117,8 +119,17 @@ export interface ApiDefinition {
       show: typeof routes['profile.user_mcp_configurations.show']
       update: typeof routes['profile.user_mcp_configurations.update']
     }
+    userSkillConfigurations: {
+      show: typeof routes['profile.user_skill_configurations.show']
+      update: typeof routes['profile.user_skill_configurations.update']
+    }
     accessTokens: {
       destroy: typeof routes['profile.access_tokens.destroy']
+    }
+    serverTokens: {
+      index: typeof routes['profile.server_tokens.index']
+      store: typeof routes['profile.server_tokens.store']
+      destroy: typeof routes['profile.server_tokens.destroy']
     }
   }
   projects: {

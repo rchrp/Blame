@@ -384,6 +384,32 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/preview_sessions_controller').default['componentPreview']>>>
     }
   }
+  'preview_sessions.preview_sessions.agent_server': {
+    methods: ["POST"]
+    pattern: '/api/v1/preview-sessions/:id/agent-server'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { id: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/preview_sessions_controller').default['agentServer']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/preview_sessions_controller').default['agentServer']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/preview_sessions_controller').default['agentServer']>>>
+    }
+  }
+  'preview_sessions.preview_sessions.keep_awake': {
+    methods: ["POST"]
+    pattern: '/api/v1/preview-sessions/keep-awake'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/preview_sessions_controller').default['keepAwake']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/preview_sessions_controller').default['keepAwake']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/preview_sessions_controller').default['keepAwake']>>>
+    }
+  }
   'billing.billing.show': {
     methods: ["GET","HEAD"]
     pattern: '/api/v1/billing'
@@ -735,6 +761,32 @@ export interface Registry {
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/user_mcp_configurations_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
     }
   }
+  'profile.user_skill_configurations.show': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/account/skill-configurations'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/user_skill_configurations_controller').default['show']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/user_skill_configurations_controller').default['show']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/user_skill_configurations_controller').default['show']>>>
+    }
+  }
+  'profile.user_skill_configurations.update': {
+    methods: ["PUT"]
+    pattern: '/api/v1/account/skill-configurations'
+    types: {
+      body: ExtractBody<InferInput<(typeof import('#validators/user_skill_configuration').saveUserSkillConfigurationValidator)>>
+      paramsTuple: []
+      params: {}
+      query: ExtractQuery<InferInput<(typeof import('#validators/user_skill_configuration').saveUserSkillConfigurationValidator)>>
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/user_skill_configurations_controller').default['update']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/user_skill_configurations_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/user_skill_configurations_controller').default['update']>>> | { status: 422; response: { errors: SimpleError[] } }
+    }
+  }
   'profile.access_tokens.destroy': {
     methods: ["POST"]
     pattern: '/api/v1/account/logout'
@@ -746,6 +798,45 @@ export interface Registry {
       response: ExtractResponse<Awaited<ReturnType<import('#controllers/access_tokens_controller').default['destroy']>>>
       errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/access_tokens_controller').default['destroy']>>>
       rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/access_tokens_controller').default['destroy']>>>
+    }
+  }
+  'profile.server_tokens.index': {
+    methods: ["GET","HEAD"]
+    pattern: '/api/v1/account/servers'
+    types: {
+      body: {}
+      paramsTuple: []
+      params: {}
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/server_tokens_controller').default['index']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/server_tokens_controller').default['index']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/server_tokens_controller').default['index']>>>
+    }
+  }
+  'profile.server_tokens.store': {
+    methods: ["POST"]
+    pattern: '/api/v1/account/servers/:serverId/token'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { serverId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/server_tokens_controller').default['store']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/server_tokens_controller').default['store']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/server_tokens_controller').default['store']>>>
+    }
+  }
+  'profile.server_tokens.destroy': {
+    methods: ["DELETE"]
+    pattern: '/api/v1/account/servers/:serverId/token'
+    types: {
+      body: {}
+      paramsTuple: [ParamValue]
+      params: { serverId: ParamValue }
+      query: {}
+      response: ExtractResponse<Awaited<ReturnType<import('#controllers/server_tokens_controller').default['destroy']>>>
+      errorResponse: ExtractErrorResponse<Awaited<ReturnType<import('#controllers/server_tokens_controller').default['destroy']>>>
+      rawResponse: ExtractRawResponse<Awaited<ReturnType<import('#controllers/server_tokens_controller').default['destroy']>>>
     }
   }
   'projects.projects.index': {
