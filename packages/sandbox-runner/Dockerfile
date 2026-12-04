@@ -10,6 +10,9 @@ ARG NPM_TAR_VERSION=7.5.21
 ARG NPM_TAR_SHA512=5dd86d0af94ccb0c31a425bc604ab794e5c126950f4d1d8e1c77302cf3b71f0b09a8e1dad8e93fa09eebb86ce9f89acaa113d50b327001d123a8b5bfbcd44f1c
 ARG BLAME_NPM_VERSION=11.19.0
 ARG BLAME_PNPM_VERSION=10.34.4
+# pnpm 10 vendors cross-spawn in its standalone distribution.
+ARG PNPM_CROSS_SPAWN_VERSION=7.1.0
+ARG PNPM_CROSS_SPAWN_SHA512=fcf1d4215d71fe164ba4937c2a6c95d9a6244fca65978463439f539a1c242fff41e0774eb65050da9a2cea207671f551ce91879371d79516bcb1d558acf8c863
 ARG BLAME_YARN_VERSION=1.22.22
 ARG DOCKER_VERSION=29.9.2
 ARG DOCKER_SHA256=9ac225999fd5e863f7694c728ef23d480616b1e5639328fa309befd4243d69eb
@@ -61,6 +64,17 @@ RUN dnf upgrade -y \
     && test "$(node -p "require('/usr/local/lib/node_modules/npm/node_modules/tar/package.json').version")" = "${NPM_TAR_VERSION}" \
     && test "$(node -p "require('/opt/blame/package-managers/npm/${BLAME_NPM_VERSION}/node_modules/npm/node_modules/tar/package.json').version")" = "${NPM_TAR_VERSION}" \
     && test "$(node -p "require('/opt/blame/package-managers/pnpm/${BLAME_PNPM_VERSION}/node_modules/pnpm/dist/node_modules/tar/package.json').version")" = "${NPM_TAR_VERSION}" \
+    && curl --fail --silent --show-error --location \
+      "https://registry.npmjs.org/cross-spawn/-/cross-spawn-${PNPM_CROSS_SPAWN_VERSION}.tgz" \
+      --output /tmp/pnpm-cross-spawn.tgz \
+    && echo "${PNPM_CROSS_SPAWN_SHA512}  /tmp/pnpm-cross-spawn.tgz" | sha512sum --check --strict \
+    && pnpm_cross_spawn="/opt/blame/package-managers/pnpm/${BLAME_PNPM_VERSION}/node_modules/pnpm/dist/node_modules/cross-spawn" \
+    && test -f "${pnpm_cross_spawn}/package.json" \
+    && rm -rf "${pnpm_cross_spawn}" \
+    && mkdir -p "${pnpm_cross_spawn}" \
+    && tar -xzf /tmp/pnpm-cross-spawn.tgz --strip-components=1 -C "${pnpm_cross_spawn}" \
+    && test "$(node -p 'require(process.argv[1]).version' "${pnpm_cross_spawn}/package.json")" = "${PNPM_CROSS_SPAWN_VERSION}" \
+    && rm /tmp/pnpm-cross-spawn.tgz \
     && curl --fail --silent --show-error --location \
       "https://download.docker.com/linux/static/stable/x86_64/docker-${DOCKER_VERSION}.tgz" \
       --output /tmp/docker.tar.gz \
