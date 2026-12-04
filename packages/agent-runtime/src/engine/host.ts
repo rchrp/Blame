@@ -81,6 +81,7 @@ import {
   clientToolPolicy,
   type PreviewRuntimeContext,
 } from "./tools/index.js";
+import { skillCatalog } from "./tools/skill-catalog.js";
 import { pickerSkills } from "./tools/skills.js";
 import { webResearchClientTools } from "./tools/web-research.js";
 
@@ -670,6 +671,7 @@ export class EngineHost {
     connectClaudeCode: ({ label }) => this.providers.connectClaudeCode(label),
     planUsage: (input) => this.providers.planUsage(input),
     listSkills: ({ workspaceRoot }) => pickerSkills({ workspaceRoot }),
+    skillsCatalog: ({ workspaceRoot }) => skillCatalog({ workspaceRoot }),
     shutdown: async () => {
       await this.shutdown();
       return null;

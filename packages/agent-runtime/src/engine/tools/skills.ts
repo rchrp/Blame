@@ -82,8 +82,9 @@ export function pluginSkillsDirectory(pluginPath: string) {
     : join(pluginPath, "skills");
 }
 
+/** Without a workspace (Settings with no project open), the user's alone. */
 export function skillDirectories(input: {
-  workspaceRoot: string;
+  workspaceRoot?: string;
   pluginPaths?: readonly string[];
   builtIn?: boolean;
   home?: string;
@@ -93,11 +94,16 @@ export function skillDirectories(input: {
     directory,
     commands: true,
   });
+  const workspace = input.workspaceRoot;
   return uniqueSources([
-    ...[".clinerules", ".cline", ".claude", ".agents"].map((folder) =>
-      join(input.workspaceRoot, folder, "skills"),
-    ),
-    commands(join(input.workspaceRoot, ".claude", "commands")),
+    ...(workspace
+      ? [
+          ...[".clinerules", ".cline", ".claude", ".agents"].map((folder) =>
+            join(workspace, folder, "skills"),
+          ),
+          commands(join(workspace, ".claude", "commands")),
+        ]
+      : []),
     join(home, ".claude", "skills"),
     join(home, ".agents", "skills"),
     commands(join(home, ".claude", "commands")),
@@ -106,9 +112,14 @@ export function skillDirectories(input: {
   ]);
 }
 
-/** Every skill of these folders; the first folder wins a name both hold. */
+/**
+ * Every skill of these folders; the first folder wins a name both hold. A
+ * skill turned off in Settings (`skills-settings.json`) still loads, marked
+ * disabled, so it keeps its name from the folders after it.
+ */
 export async function loadSkills(sources: readonly SkillSource[]) {
   const skills = new Map<string, Skill>();
+  const turnedOff = await skillsTurnedOff();
   for (const source of sources) {
     const commands = typeof source !== "string";
     const directory = commands ? source.directory : source;
@@ -120,10 +131,37 @@ export async function loadSkills(sources: readonly SkillSource[]) {
         file,
         commands ? commandName(directory, file) : undefined,
       ).catch(() => undefined);
-      if (skill && !skills.has(skill.id)) skills.set(skill.id, skill);
+      if (!skill || skills.has(skill.id)) continue;
+      skills.set(
+        skill.id,
+        turnedOff.has(skill.file) ? { ...skill, disabled: true } : skill,
+      );
     }
   }
   return [...skills.values()];
+}
+
+/**
+ * The skill files Settings turned off, from the file the desktop names in
+ * `BLAME_SKILLS_SETTINGS_PATH` (its `disabled` list of `SKILL.md` and command
+ * paths). A missing or unreadable file turns nothing off.
+ */
+export async function skillsTurnedOff(
+  path = process.env.BLAME_SKILLS_SETTINGS_PATH,
+): Promise<ReadonlySet<string>> {
+  if (!path) return new Set();
+  try {
+    const data = JSON.parse(await readFile(path, "utf8")) as {
+      disabled?: unknown;
+    };
+    return new Set(
+      Array.isArray(data.disabled)
+        ? data.disabled.filter((item) => typeof item === "string")
+        : [],
+    );
+  } catch {
+    return new Set();
+  }
 }
 
 // A SKILL.md in the folder itself, or one in each of its subfolders.

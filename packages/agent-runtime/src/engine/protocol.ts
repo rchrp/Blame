@@ -58,6 +58,7 @@ export { engineMainOnlyMethods } from "./task-protocol.js";
 // What the app answers the self-repair tools (`blameApp` service).
 export type { BlameAppLog, BlameAppState } from "./tools/blame-types.js";
 import type { DesktopServiceMethods } from "./desktop-services.js";
+import type { SkillCatalogEntry } from "./tools/skill-catalog.js";
 import type { PreviewInitialization } from "../preview-selection.js";
 
 /** What a conversation is for; each has its own config builder in the host. */
@@ -284,6 +285,11 @@ export type EngineHostMethods = {
       argumentHint?: string;
     }[];
   };
+  /** Settings → Skills: every skill, where it lives and whether it is on. */
+  skillsCatalog: {
+    input: { workspaceRoot?: string };
+    result: SkillCatalogEntry[];
+  };
   shutdown: { input: undefined; result: null };
   /** An epic's conversation, spend and unreported turns (docs/orchestrator.md). */
   epicState: { input: { epicId: string }; result: EpicState };
@@ -354,6 +360,7 @@ export const engineHostMethods = [
   "connectClaudeCode",
   "planUsage",
   "listSkills",
+  "skillsCatalog",
   "shutdown",
   "status",
   "epicState",
