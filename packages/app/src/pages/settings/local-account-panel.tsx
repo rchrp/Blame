@@ -15,6 +15,7 @@ export function LocalAccountPanel() {
         description="Projects, stories, conversations and provider connections are stored on this computer. Agents use your own AI providers."
       >
         <SettingsRow
+          id="sign-in"
           title="No account"
           description="Sign in to sync this workspace across computers and to use hosted services: Cloud Sandboxes, cloud voice transcription and hosted uploads. Your workspace moves into the account."
         >

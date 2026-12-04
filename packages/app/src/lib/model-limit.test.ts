@@ -68,7 +68,7 @@ test("the message is short: the model, until when, and where to pick another", (
   assert.match(text, /^claude-opus-5 is used up until (tomorrow, )?\S+/)
   assert.match(
     text,
-    /To keep going now, pick another Alternative model in Settings › Models & Providers\.$/
+    /To keep going now, pick another Alternative model in Settings › Models\.$/
   )
   assert.doesNotMatch(
     text,
@@ -82,7 +82,7 @@ test("the message is short: the model, until when, and where to pick another", (
   )
   assert.equal(
     modelLimitText(modelLimit(credit)!, "alternative", now),
-    "Anthropic has no credit left for claude-sonnet-5. Add credit, or pick another Alternative model in Settings › Models & Providers."
+    "Anthropic has no credit left for claude-sonnet-5. Add credit, or pick another Alternative model in Settings › Models."
   )
 })
 

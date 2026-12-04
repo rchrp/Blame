@@ -7,12 +7,6 @@ import {
 } from "lucide-react"
 import { toast } from "sonner"
 
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -40,6 +34,7 @@ import {
   type CloudAccountExport,
   type CloudAccountClosureReceipt,
 } from "@/lib/cloud-api"
+import { SettingsGroup, SettingsRow } from "./settings-layout"
 
 type PrivacyAction = "export" | "closure" | undefined
 
@@ -48,9 +43,24 @@ export function AccountPrivacyPanel() {
   const [action, setAction] = React.useState<PrivacyAction>()
 
   return (
-    <section>
-      <PrivacyPanelHeader />
-      <PrivacyActions onAction={setAction} />
+    <>
+      <SettingsGroup
+        title="Your data"
+        description="Everything your account keeps in Blame Cloud."
+      >
+        <ExportPrivacyAction onClick={() => setAction("export")} />
+      </SettingsGroup>
+      <section data-setting-id="closure" className="scroll-mt-4">
+        <div className="mb-2.5 px-1">
+          <h3 className="flex items-center gap-2 text-sm font-semibold text-destructive">
+            <TriangleAlertIcon className="size-4" />
+            Danger zone
+          </h3>
+        </div>
+        <div className="rounded-xl border border-destructive/30 px-4">
+          <ClosurePrivacyAction onClick={() => setAction("closure")} />
+        </div>
+      </section>
       {action === "export" ? (
         <ExportDialog open onOpenChange={dialogChange(setAction, "export")} />
       ) : null}
@@ -61,80 +71,34 @@ export function AccountPrivacyPanel() {
           onOpenChange={dialogChange(setAction, "closure")}
         />
       ) : null}
-    </section>
-  )
-}
-
-function PrivacyPanelHeader() {
-  return (
-    <div className="mb-3">
-      <h3 className="text-sm font-semibold">Data and account closure</h3>
-      <p className="mt-1 text-sm text-muted-foreground">
-        Export your cloud data or permanently close your Blame account.
-      </p>
-    </div>
-  )
-}
-
-function PrivacyActions({
-  onAction,
-}: {
-  onAction(action: PrivacyAction): void
-}) {
-  return (
-    <div>
-      <ExportPrivacyAction onClick={() => onAction("export")} />
-      <AccountClosureAccordion onClose={() => onAction("closure")} />
-    </div>
-  )
-}
-
-function AccountClosureAccordion({ onClose }: { onClose(): void }) {
-  return (
-    <Accordion type="single" collapsible>
-      <AccordionItem value="account-closure" className="border-b-0">
-        <AccordionTrigger className="py-4 hover:no-underline">
-          <span className="flex items-start gap-3">
-            <TriangleAlertIcon className="mt-0.5 size-4 shrink-0 text-destructive" />
-            <span className="grid gap-1">
-              <span>Danger zone</span>
-              <span className="font-normal text-muted-foreground">
-                Reveal irreversible account actions.
-              </span>
-            </span>
-          </span>
-        </AccordionTrigger>
-        <AccordionContent className="pb-0">
-          <ClosurePrivacyAction onClick={onClose} />
-        </AccordionContent>
-      </AccordionItem>
-    </Accordion>
+    </>
   )
 }
 
 function ExportPrivacyAction({ onClick }: { onClick(): void }) {
   return (
-    <PrivacyRow
+    <SettingsRow
+      id="export"
       title="Export account data"
       description="Download structured JSON. Stored authentication fields are excluded; free-form content may still contain secrets you supplied."
     >
       <Button type="button" variant="outline" onClick={onClick}>
         <DownloadIcon /> Export
       </Button>
-    </PrivacyRow>
+    </SettingsRow>
   )
 }
 
 function ClosurePrivacyAction({ onClick }: { onClick(): void }) {
   return (
-    <PrivacyRow
+    <SettingsRow
       title="Close account"
       description="Disable access and delete active cloud data. Local files and logs remain on your device."
     >
       <Button type="button" variant="destructive" onClick={onClick}>
         <Trash2Icon /> Close account
       </Button>
-    </PrivacyRow>
+    </SettingsRow>
   )
 }
 
@@ -289,28 +253,6 @@ function PrivacyDialogFooter({
         {action}
       </Button>
     </DialogFooter>
-  )
-}
-
-function PrivacyRow({
-  children,
-  description,
-  title,
-}: {
-  children: React.ReactNode
-  description: string
-  title: string
-}) {
-  return (
-    <div className="flex flex-col gap-3 border-b py-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
-        <div className="text-sm font-medium">{title}</div>
-        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
-      </div>
-      <div className="flex min-w-0 shrink-0 items-center gap-2 sm:justify-end">
-        {children}
-      </div>
-    </div>
   )
 }
 

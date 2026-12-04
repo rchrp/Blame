@@ -75,7 +75,7 @@ export function registerDesktopUpdateIpcHandlers(
   });
 }
 
-// Settings → Desktop can turn this off; the user can still check by hand.
+// Settings → Updates & privacy can turn this off; the user can still check by hand.
 export function checkForUpdatesOnStartup() {
   if (!isUpdaterSupported() || !privacyPreferences().updateChecks) return;
   setTimeout(() => {

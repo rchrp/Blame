@@ -1,4 +1,4 @@
-import { LoaderCircleIcon } from "lucide-react"
+import { BoxIcon, LoaderCircleIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { useBlameRuntime } from "@/context/blame-runtime"
@@ -8,22 +8,48 @@ import {
   runtimeProgressText,
 } from "@/lib/blame-runtime-state"
 import { cn } from "@/lib/utils"
-import { SettingsGroup, SettingsRow } from "./settings-layout"
+import {
+  EmptySettingsState,
+  SettingsGroup,
+  SettingsPanel,
+  SettingsRow,
+} from "./settings-layout"
 
 // Where to find the Blame Runtime after onboarding: its state, and the
 // rarely needed repair and reset actions that used to live in popups.
-export function RuntimeSettingsGroup() {
+export function RuntimeSettingsPanel() {
   const runtime = useBlameRuntime()
-  if (runtime.phase === "unavailable") return null
+  if (runtime.phase === "unavailable")
+    return (
+      <SettingsPanel>
+        <div className="rounded-xl border">
+          <EmptySettingsState
+            icon={<BoxIcon />}
+            title="Not available here"
+            message="Blame Runtime runs Local Container stories, from the desktop app on a computer that supports it."
+          />
+        </div>
+      </SettingsPanel>
+    )
+  return (
+    <SettingsPanel>
+      <RuntimeSettingsGroup />
+    </SettingsPanel>
+  )
+}
+
+function RuntimeSettingsGroup() {
+  const runtime = useBlameRuntime()
   const busy = runtimeBusy(runtime.phase)
   const ready = runtime.phase === "ready"
 
   return (
     <SettingsGroup
-      title="Blame Runtime"
+      title="Sandbox"
       description="Runs Local Container stories and their previews in an isolated sandbox on this computer. It starts when a local story needs it and stops after 10 minutes unused; updates install on their own once no local story is running."
     >
       <SettingsRow
+        id="runtime-status"
         title={
           <span className="flex items-center gap-2">
             <span
@@ -62,6 +88,7 @@ export function RuntimeSettingsGroup() {
       </SettingsRow>
       {runtime.canInstall && (ready || runtime.phase === "needs-repair") ? (
         <SettingsRow
+          id="runtime-reset"
           title="Start over"
           description="Deletes the sandbox and installs a fresh one. Your projects are not touched; running local previews stop."
         >

@@ -13,9 +13,16 @@ import {
 } from "@/components/ui/dialog"
 import { usePlatform, type AgentImportScan } from "@/context/platform"
 
-// Settings → MCP: the first-run import, whenever the person wants it again.
-// A re-run only offers what Blame does not have yet.
-export function AgentImportButton({ onImported }: { onImported(): void }) {
+// Settings → MCP servers and Skills: the first-run import, whenever the
+// person wants it again. A re-run only offers what Blame does not have yet.
+export function AgentImportButton({
+  anchor,
+  onImported,
+}: {
+  /** The button's `data-setting-id`, for the settings search. */
+  anchor?: string
+  onImported(): void
+}) {
   const client = usePlatform().agentImport
   const [open, setOpen] = React.useState(false)
   const [scan, setScan] = React.useState<AgentImportScan>()
@@ -40,7 +47,13 @@ export function AgentImportButton({ onImported }: { onImported(): void }) {
 
   return (
     <>
-      <Button type="button" variant="outline" onClick={() => void start()}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        data-setting-id={anchor}
+        onClick={() => void start()}
+      >
         <DownloadIcon />
         Import from other tools
       </Button>

@@ -909,7 +909,7 @@ async function dismissOffers(ui) {
 
 async function openMcp(context) {
   const { ui } = context.app;
-  await ui.openSettings("MCP Servers");
+  await ui.openSettings("MCP servers");
   await until(async () => !(await ui.has("Loading servers", "[role=dialog]")), 20_000, "the MCP servers to load");
   await delay(800);
 }
@@ -1387,7 +1387,7 @@ const scenarios = [
         await delay(900);
       };
       const credentialsOf = (providerId) => localApi(app.local, "/providers/credentials").then((value) => (value.data ?? value).filter((entry) => entry.providerId === providerId));
-      await ui.openSettings("Models & Providers");
+      await ui.openSettings("Models");
       await delay(1500);
       let row = await providerRow("OpenAI-compatible");
       await ui.shot("P2-01-models-providers");

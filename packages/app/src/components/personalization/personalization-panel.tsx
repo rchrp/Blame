@@ -13,12 +13,16 @@ export function PersonalizationSettingsPanel() {
   return (
     <SettingsPanel>
       <SettingsGroup
-        title="Personalization"
-        description="How your agents talk and work. Response style, Experience and Autonomy apply everywhere. Ambition is the default for new stories and conversations, and can be changed for one of them from the composer."
+        title="Agents"
+        description="Response style, Experience and Autonomy apply everywhere. Ambition is the default for new stories and conversations; change it for one of them from its composer."
       >
         <div className="grid">
           {personalizationOrder.map((setting) => (
-            <div key={setting} className="border-b py-4 last:border-b-0">
+            <div
+              key={setting}
+              data-setting-id={setting}
+              className="scroll-mt-4 border-b py-4 last:border-b-0"
+            >
               <PersonalizationSlider
                 disabled={!ready}
                 setting={setting}

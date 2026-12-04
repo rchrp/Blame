@@ -40,9 +40,18 @@ export function PrivacySettingsGroup() {
   return (
     <SettingsGroup
       title="Privacy"
-      description="Choose what Blame sends on its own. Your code and prompts are never part of it."
+      description="What Blame sends on its own. Your code and prompts are never part of it."
+      footer={
+        error ?? (
+          <>
+            The <LegalLink page="privacy">privacy policy</LegalLink> lists
+            everything Blame sends and where.
+          </>
+        )
+      }
     >
       <SettingsRow
+        id="update-checks"
         title="Check for updates at launch"
         description="Ask download.blame.so for a newer version each time Blame starts. You can still check by hand above."
       >
@@ -53,14 +62,6 @@ export function PrivacySettingsGroup() {
           onCheckedChange={(updateChecks) => void update({ updateChecks })}
         />
       </SettingsRow>
-      <p className="pt-3 text-sm text-muted-foreground">
-        {error ?? (
-          <>
-            The <LegalLink page="privacy">privacy policy</LegalLink> lists
-            everything Blame sends and where.
-          </>
-        )}
-      </p>
     </SettingsGroup>
   )
 }

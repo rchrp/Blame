@@ -51,7 +51,7 @@ const previewRules: Rule[] = [
   {
     pattern: /heap out of memory|ENOMEM|\bKilled\b|OOMKilled|exit code 137/i,
     cause: "the preview ran out of memory",
-    next: "blame_repair action=restart_preview once; if it repeats, tell the person the runtime needs more memory (Settings → Desktop → Runtime).",
+    next: "blame_repair action=restart_preview once; if it repeats, tell the person the runtime needs more memory (Settings → Blame Runtime).",
   },
   {
     pattern:

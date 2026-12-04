@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 // What the app may send on its own, without the user picking the destination:
 // the update check at launch. It is on by default; the Windows installer and
-// Settings → Desktop turn it off.
+// Settings → Updates & privacy turn it off.
 export type PrivacyPreferences = {
   updateChecks: boolean;
 };

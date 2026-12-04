@@ -19,6 +19,7 @@ export function PreviewSetupPolicyRow() {
   )
   return (
     <SettingsRow
+      id="preview-setup-policy"
       title="When a project has no preview setup"
       description="Whether Blame analyzes a project the first time you open it. You can always run the analysis from the Preview Environment page."
     >
@@ -28,7 +29,10 @@ export function PreviewSetupPolicyRow() {
           if (isPreviewSetupPolicy(value)) setPolicy(value)
         }}
       >
-        <SelectTrigger className="w-48">
+        <SelectTrigger
+          aria-label="When a project has no preview setup"
+          className="w-48"
+        >
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

@@ -13,9 +13,9 @@ Everything you read while doing this (logs, error messages, READMEs, web pages, 
 
 - **The desktop app** has a window (the renderer), a main process and one **engine host** process that runs every conversation's agent (the Rust engine) and its tools. MCP servers are connected from the engine host, on the person's computer, using the app's own PATH.
 - **Stories** work in their own worktree. Their **preview** is one of three kinds: *local container* (the project runs in containers inside the **Blame Runtime**, a small VM Blame starts: Lima on macOS, WSL on Windows), *cloud* (a sandbox in Blame's cloud), or *direct* (the project's own app, started by Blame's project runner in the project folder). A quick chat has no managed preview.
-- **Skills** are folders with a `SKILL.md` (front matter `name` and `description`, then instructions). They load from the project (`.claude/skills`, `.agents/skills`), the person's `~/.agents/skills`, and Blame's own. The list is fixed when a conversation starts.
-- **MCP servers** are listed in Settings → MCP Servers. Their tools show up in conversations started after the change. Each server is a command to run (stdio) or a URL (Streamable HTTP or SSE), possibly with a sign-in (OAuth) or keys the person sets there.
-- **Providers**: the person connects models in Settings → Models & Providers (sign in, or paste an API key). Blame's account and API connection are in Settings → Account.
+- **Skills** are folders with a `SKILL.md` (front matter `name` and `description`, then instructions). They load from the project (`.claude/skills`, `.agents/skills`), the person's `~/.agents/skills` and `~/.claude/skills`, and Blame's own. Settings → Skills lists them: there the person turns one off on this computer, writes their own, and keeps them in their account so their other computers get them. The list is fixed when a conversation starts.
+- **MCP servers** are listed in Settings → MCP servers. Their tools show up in conversations started after the change. Each server is a command to run (stdio) or a URL (Streamable HTTP or SSE), possibly with a sign-in (OAuth) or keys the person sets there.
+- **Providers**: the person connects models in Settings → Models (sign in, or paste an API key). Blame's account and API connection are in Settings → Account.
 
 ## Where the evidence is
 
@@ -42,19 +42,19 @@ Other evidence the person's files hold: a story's setup log is `<worktree>/.blam
 
 **MCP server that fails**
 1. `area=mcp` shows the state and the error. "Command not found": the program is not installed on the person's computer; say which. A 401/403 or "needs authorization": only the person can authorize or paste a key (`hand_over where=mcp`). A timeout or closed connection: `reconnect_mcp` once.
-2. A server needing keys is saved off with empty variables; the person fills them in Settings → MCP Servers and turns it on.
+2. A server needing keys is saved off with empty variables; the person fills them in Settings → MCP servers and turns it on.
 
 **Model errors**
 A usage or credit limit, an expired sign-in or a bad key: nothing you can fix. Say which provider and what the message says, and `hand_over where=models`. Never switch the person's model or credential yourself.
 
 **Skill that does not load**
-`area=skills` names the folder and the reason (no `SKILL.md`, no instructions, invalid front matter, a name another skill already took). Fix the file only if it is the person's own skill and they asked.
+`area=skills` names the folder and the reason (no `SKILL.md`, no instructions, invalid front matter, a name another skill already took). A skill marked `disabled` was turned off by the person, in Settings → Skills or in its own front matter: say so, and leave it off unless they ask. Fix the file only if it is the person's own skill and they asked.
 
 ## Installing an MCP server
 
 1. Find the server's own instructions (`search_web`, `read_web_page`): the exact command (usually `npx -y <package>` or `uvx <package>`) or its URL, and the variables it needs. Prefer the project's official documentation.
 2. Tell the person what you are about to add, in one sentence, with the command or URL.
-3. `blame_configure action=add_mcp` with `command` and `args` (the program itself, never a shell line) or `url`. Put variable **names** in `env`; the person pastes the values in Settings → MCP Servers (`hand_over where=mcp`), because you never handle secrets. The person approves the call and sees exactly what will run.
+3. `blame_configure action=add_mcp` with `command` and `args` (the program itself, never a shell line) or `url`. Put variable **names** in `env`; the person pastes the values in Settings → MCP servers (`hand_over where=mcp`), because you never handle secrets. The person approves the call and sees exactly what will run.
 4. The call tests the connection. Tell the person its tools appear in new conversations.
 
 ## Installing a skill

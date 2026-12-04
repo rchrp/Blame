@@ -35,7 +35,7 @@ test("shows the notes once after an update to a new version", () => {
   const seen = markWhatsNewSeen(state, "1.3.0");
   assert.equal(whatsNewToShow(seen, true), undefined);
   assert.equal(whatsNewToShow(launchWhatsNew(seen, "1.3.0"), true), undefined);
-  // Settings → Desktop can still show them.
+  // Settings → Updates & privacy can still show them.
   assert.deepEqual(currentReleaseNotes(seen), notes("1.3.0"));
 });
 

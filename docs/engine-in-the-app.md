@@ -720,7 +720,7 @@ demand, not in the schemas.
   the engine (it would interrupt other conversations), installs or repairs the
   runtime, nor touches approvals, permissions, credentials or the API
   connection: those steps go to the person with `hand_over`.
-- **A hand-over names the Settings section** (`Settings → MCP Servers`) in the
+- **A hand-over names the Settings section** (`Settings → MCP servers`) in the
   result, and the timeline shows it as a button (`settings-link` body) that
   opens the section when the person clicks, so nothing moves under them while
   they read. The agent is told to wait, not to retry or work around it.

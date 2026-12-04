@@ -246,7 +246,7 @@ describe(
       );
       assert.match(sent[4]!, /removed/);
       // The hand-over names the exact Settings tab.
-      assert.match(sent[5]!, /Settings → Models & Providers/);
+      assert.match(sent[5]!, /Settings → Models/);
       const calls = (await records()).filter(
         (record) => record.type === "tool_call_started",
       );

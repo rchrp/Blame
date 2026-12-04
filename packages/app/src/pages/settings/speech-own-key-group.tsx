@@ -3,7 +3,6 @@ import {
   CheckIcon,
   LoaderCircleIcon,
   LockKeyholeIcon,
-  MicIcon,
   XIcon,
 } from "lucide-react"
 import {
@@ -13,27 +12,20 @@ import {
   type SpeechOwnKeyStatus,
 } from "@blame/speech-contract"
 
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useCloudAuth } from "@/context/cloud-auth"
 import { usePlatform } from "@/context/platform"
 import { useSpeechOwnKey } from "@/lib/use-speech-own-key"
-import { requestedSettingsItem } from "./settings-section"
+import { SettingsGroup } from "./settings-layout"
 
 type Notice = { tone: "error" | "success"; text: string }
 
 /**
  * Voice input with the person's own OpenRouter key, so it works without
- * Blame Cloud. Collapsed unless Settings was opened on it. The key goes to
- * the desktop to be stored in the system keychain; this page only ever gets
- * its last four characters back.
+ * Blame Cloud. The key goes to the desktop to be stored in the system
+ * keychain; this page only ever gets its last four characters back.
  */
 export function SpeechOwnKeyGroup({
   openRouterConnected,
@@ -41,59 +33,31 @@ export function SpeechOwnKeyGroup({
   openRouterConnected: boolean
 }) {
   const { client, status, store } = useSpeechOwnKey()
-  const [requested] = React.useState(
-    () => requestedSettingsItem() === "speech-own-key"
-  )
-  const [openItem, setOpenItem] = React.useState(
-    requested ? "speech-own-key" : ""
-  )
-  const section = React.useRef<HTMLElement>(null)
-  const present = Boolean(client && store)
-  // Settings opened on this accordion: bring it into view.
-  React.useEffect(() => {
-    if (requested && present)
-      section.current?.scrollIntoView({ block: "start" })
-  }, [requested, present])
   if (!client || !store) return null
   return (
-    <section ref={section} className="border-t pt-5">
-      <div className="mb-1">
-        <h3 className="text-sm font-semibold">Voice input</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Dictate with the microphone button. Use your own OpenRouter key, or
-          Blame Cloud.
-        </p>
+    <SettingsGroup
+      id="speech-own-key"
+      title="Transcription"
+      description="Use your own OpenRouter key, or Blame Cloud."
+    >
+      <div className="py-4 text-sm">
+        <div className="mb-4 flex items-center gap-2 font-medium">
+          Your own OpenRouter key
+          {status?.configured ? (
+            <Badge variant="secondary">Connected</Badge>
+          ) : null}
+        </div>
+        {status ? (
+          <SpeechKeyForm
+            openRouterConnected={openRouterConnected}
+            status={status}
+            onStatus={store.set}
+          />
+        ) : (
+          <p className="text-muted-foreground">Loading…</p>
+        )}
       </div>
-      <Accordion
-        type="single"
-        collapsible
-        value={openItem}
-        onValueChange={setOpenItem}
-      >
-        <AccordionItem value="speech-own-key">
-          <AccordionTrigger>
-            <span className="flex min-w-0 items-center gap-2">
-              <MicIcon className="size-4 shrink-0 text-muted-foreground" />
-              <span className="truncate">Your own OpenRouter key</span>
-              {status?.configured ? (
-                <Badge variant="secondary">Connected</Badge>
-              ) : null}
-            </span>
-          </AccordionTrigger>
-          <AccordionContent>
-            {status ? (
-              <SpeechKeyForm
-                openRouterConnected={openRouterConnected}
-                status={status}
-                onStatus={store.set}
-              />
-            ) : (
-              <p className="text-muted-foreground">Loading…</p>
-            )}
-          </AccordionContent>
-        </AccordionItem>
-      </Accordion>
-    </section>
+    </SettingsGroup>
   )
 }
 

@@ -104,7 +104,9 @@ export function AgentGithubAccessGroup() {
 
   return (
     <SettingsGroup
-      title="Agent GitHub access"
+      id="agent-github-access"
+      project={project?.name}
+      title="Agent access to GitHub"
       description="Credentials the agent can use in this project's Local Container stories and cloud sessions."
     >
       <SettingsRow

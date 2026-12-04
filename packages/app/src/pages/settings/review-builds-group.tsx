@@ -36,7 +36,9 @@ export function ReviewBuildsGroup() {
 
   return (
     <SettingsGroup
-      title="Story previews"
+      id="review-builds"
+      project={project?.name}
+      title="Review"
       description="How local previews run while you review a story."
     >
       <SettingsRow

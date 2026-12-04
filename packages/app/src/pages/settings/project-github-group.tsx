@@ -28,6 +28,8 @@ export function ProjectGithubSettings({
 }) {
   return (
     <SettingsGroup
+      id="github-repository"
+      project={state.project?.name}
       title="GitHub repository"
       description="The repository the agent works with in this project's cloud sessions, through the Blame GitHub App."
     >

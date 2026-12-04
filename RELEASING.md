@@ -37,9 +37,9 @@ Users never download from GitHub URLs directly. [`download.blame.so`](deploy/dow
 
 ### Release notes in the app
 
-After an update, the app shows the new version's notes once, in a **What's new in Blame vX.Y.Z** screen; **Settings → Desktop → What's new** shows them again. A fresh install shows nothing.
+After an update, the app shows the new version's notes once, in a **What's new in Blame vX.Y.Z** screen; **Settings → Updates & privacy → What's new** shows them again. A fresh install shows nothing.
 
-The app never downloads the notes on its own. They come with the update check, inside the update metadata it already reads: `releaseNotes` in `latest.yml`, `latest-mac.yml` and `latest-linux.yml`. The app keeps the notes of the running version and of the newest update it found in `whats-new.json`, in its user data folder. With update checks turned off in **Settings → Desktop**, the screen never opens.
+The app never downloads the notes on its own. They come with the update check, inside the update metadata it already reads: `releaseNotes` in `latest.yml`, `latest-mac.yml` and `latest-linux.yml`. The app keeps the notes of the running version and of the newest update it found in `whats-new.json`, in its user data folder. With update checks turned off in **Settings → Updates & privacy**, the screen never opens.
 
 The **GitHub Release** job of **Release desktop** writes them, in this order:
 
@@ -53,7 +53,7 @@ Editing the notes on GitHub does not change the metadata. To ship an edit, re-ru
 
 In the notes, the app renders the Markdown that GitHub generates: lists, links, pull request and compare URLs, and `@` mentions. To put a picture or GIF at the top of the screen, upload it to the release and reference it from the notes: `![Short description](https://github.com/rchrp/Blame/releases/download/v1.2.0/whats-new.gif)`. The app only loads images from the release's own downloads (`github.com/rchrp/Blame/releases/download/…` or `download.blame.so`), where the updater already downloads from; any other image, `github.com/user-attachments` included, is shown as a link.
 
-To test the screen, install a packaged build that already includes it, then update it in the app to a newer published version: a beta tag works, with **Beta channel** turned on. Versions without the screen keep no state, so the first launch after updating from one of them counts as a fresh install. A version whose metadata has no notes shows no screen; **Settings → Desktop** then links to its GitHub release.
+To test the screen, install a packaged build that already includes it, then update it in the app to a newer published version: a beta tag works, with **Beta channel** turned on. Versions without the screen keep no state, so the first launch after updating from one of them counts as a fresh install. A version whose metadata has no notes shows no screen; **Settings → Updates & privacy** then links to its GitHub release.
 
 ### Windows signing
 
@@ -91,7 +91,7 @@ git tag v1.2.0-beta.1
 git push origin v1.2.0-beta.1
 ```
 
-A tag with a suffix is published right away as a prerelease, without a draft. GitHub never treats a prerelease as the latest release, so `download.blame.so/latest` and apps on the stable channel never see it. Apps with **Settings → Desktop → Beta channel** turned on update to the newest published release, prereleases included, by reading its update metadata from GitHub. Once `v1.2.0` is published, they move to it, since it is newer than its betas. Turning the channel off keeps the installed beta until a newer stable release ships.
+A tag with a suffix is published right away as a prerelease, without a draft. GitHub never treats a prerelease as the latest release, so `download.blame.so/latest` and apps on the stable channel never see it. Apps with **Settings → Updates & privacy → Beta channel** turned on update to the newest published release, prereleases included, by reading its update metadata from GitHub. Once `v1.2.0` is published, they move to it, since it is newer than its betas. Turning the channel off keeps the installed beta until a newer stable release ships.
 
 If a job fails, use **Re-run failed jobs** on the workflow run. To abandon a release, delete the draft and the tag (`git push origin :v1.2.0`).
 

@@ -40,7 +40,7 @@ const steps = [
   { tool: "blame_configure", input: { action: "remove_mcp", name: "notes" } },
   { tool: "blame_configure", input: { action: "add_mcp", name: "notes", command: process.execPath, args: [testServer] } },
   { tool: "blame_repair", input: { action: "reconnect_mcp", name: "notes" } },
-  { tool: "blame_repair", input: { action: "hand_over", where: "mcp", why: "check the server in Settings → MCP Servers and add a key if it asks for one" } },
+  { tool: "blame_repair", input: { action: "hand_over", where: "mcp", why: "check the server in Settings → MCP servers and add a key if it asks for one" } },
 ];
 
 function userBlocks(message) {
@@ -60,7 +60,7 @@ function decide(body) {
     pieces: [
       "The notes server pointed at a program that is not installed on this computer, so it never started. ",
       "I replaced it with a working command and tested it: it connects. Its tools appear in new conversations. ",
-      "Open Settings → MCP Servers if you want to check it.",
+      "Open Settings → MCP servers if you want to check it.",
     ],
   };
 }
@@ -317,7 +317,7 @@ async function scenario(cdp, options, model, profile) {
   await shot("02-add-awaiting-approval");
   await clickButton("Allow");
 
-  await until(() => text("Settings → MCP Servers if you want"), 90_000, "the final answer");
+  await until(() => text("Settings → MCP servers if you want"), 90_000, "the final answer");
   await delay(1200);
   // The settings file holds the replacement, and it is the test server.
   const saved = (await settingsFile()).mcpServers.notes;

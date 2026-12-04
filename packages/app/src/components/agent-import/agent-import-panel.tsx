@@ -204,7 +204,8 @@ export function AgentImportPanel({
       <p className="text-xs text-foreground/50">
         Values like tokens stay on this computer, in Blame's settings, and are
         hidden here. Sign-ins (OAuth) and connectors kept on claude.ai or
-        ChatGPT cannot be copied: authorize or add them again in Settings → MCP.
+        ChatGPT cannot be copied: authorize or add them again in Settings → MCP
+        servers.
       </p>
       {error ? (
         <p className="flex items-center gap-1.5 text-sm text-destructive">

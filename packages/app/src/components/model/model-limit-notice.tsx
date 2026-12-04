@@ -14,7 +14,7 @@ import { openSettings } from "@/pages/settings/settings-section"
 
 export const chooseModelLabel = "Change model"
 
-/** Opens Settings at Models & Providers, where the default models are. */
+/** Opens Settings at Models, where the default models are. */
 export function openModelSettings() {
   openSettings("models")
 }

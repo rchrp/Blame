@@ -24,6 +24,7 @@ export function OpenProjectTargetRow() {
   if (!platform.projectWindows) return null
   return (
     <SettingsRow
+      id="open-projects"
       title="Open projects"
       description="Where a project opens while another one is already open."
     >
@@ -33,7 +34,7 @@ export function OpenProjectTargetRow() {
           if (isOpenProjectTarget(value)) setTarget(value)
         }}
       >
-        <SelectTrigger className="w-40">
+        <SelectTrigger aria-label="Open projects" className="w-40">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>

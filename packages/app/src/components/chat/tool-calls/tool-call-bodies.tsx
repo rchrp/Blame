@@ -12,8 +12,9 @@ import {
 import { cn } from "@/lib/utils"
 import {
   openSettings,
-  type SettingsSectionId,
+  settingsSectionId,
 } from "@/pages/settings/settings-section"
+import { settingsSection } from "@/pages/settings/settings-catalog"
 
 import { ScreenshotToolCallBody } from "../screenshots/screenshot-tool-call"
 import type {
@@ -68,24 +69,17 @@ export function ToolCallBodyView({
   return <ErrorBody message={body.message} recovery={body.recovery} />
 }
 
-const settingsSectionLabels: Record<string, string> = {
-  models: "Models & Providers",
-  mcp: "MCP Servers",
-  desktop: "Desktop",
-  account: "Account",
-  general: "General",
-}
-
 // A step only the person can take (blame_repair hand_over): one click opens
 // the Settings section, so nothing moves under them before they choose.
 function SettingsLinkBody({ section }: { section: string }) {
-  const label = settingsSectionLabels[section]
-  if (!label) return null
+  const id = settingsSectionId(section)
+  if (!id) return null
+  const label = settingsSection(id).title
   return (
     <button
       type="button"
       className="inline-flex w-fit items-center gap-1.5 rounded-lg border bg-background px-3 py-1.5 text-xs font-medium hover:bg-muted"
-      onClick={() => openSettings(section as SettingsSectionId)}
+      onClick={() => openSettings(id)}
     >
       Open Settings → {label}
       <ExternalLinkIcon className="size-3" />

@@ -58,7 +58,7 @@ body:
     id: version
     attributes:
       label: Blame version
-      description: Shown under Settings → Desktop → Current version.
+      description: Shown under Settings → Updates & privacy → Software update.
       placeholder: v1.1.46
     validations:
       required: true

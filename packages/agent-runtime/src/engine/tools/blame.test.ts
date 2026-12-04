@@ -1036,8 +1036,8 @@ describe("Blame's self-repair tools", () => {
         why: "authorize the Linear server",
       });
       assert.equal(value.handedOver, true);
-      assert.equal(value.where, "Settings → MCP Servers");
-      assert.match(value.next, /Settings → MCP Servers/);
+      assert.equal(value.where, "Settings → MCP servers");
+      assert.match(value.next, /Settings → MCP servers/);
       assert.match(value.next, /do not retry/);
       const missing = await call(tools(), "blame_repair", {
         action: "hand_over",

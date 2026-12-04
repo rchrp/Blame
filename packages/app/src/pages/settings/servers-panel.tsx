@@ -6,6 +6,11 @@ import { Button } from "@/components/ui/button"
 import { usePlatform } from "@/context/platform"
 import { useStoryServers } from "@/lib/story-servers"
 import { cn } from "@/lib/utils"
+import {
+  EmptySettingsState,
+  SettingsGroup,
+  SettingsPanel,
+} from "./settings-layout"
 
 // Settings → Servers: the Linux computers of the person's own that run
 // stories, as the run-mode selector of a story offers them.
@@ -15,24 +20,39 @@ export function ServersSettingsPanel() {
   const [dialog, setDialog] = React.useState<{ host?: string }>()
   if (!client)
     return (
-      <p className="text-sm text-muted-foreground">
-        Servers are set up from the desktop app.
-      </p>
+      <SettingsPanel>
+        <div className="rounded-xl border">
+          <EmptySettingsState
+            icon={<ServerIcon />}
+            message="Servers are set up from the desktop app."
+          />
+        </div>
+      </SettingsPanel>
     )
   return (
-    <div className="space-y-4">
-      <p className="text-sm text-muted-foreground">
-        A story placed on one of your servers runs there entirely, and keeps
-        going while this computer sleeps. Pick it in the story&apos;s run-mode
-        menu.
-      </p>
-      <ul className="divide-y divide-border/60 rounded-lg border border-border/60">
+    <SettingsPanel>
+      <SettingsGroup
+        id="servers"
+        title="SSH servers"
+        description="A story placed on one of your servers runs there entirely, and keeps going while this computer sleeps. Pick it in the story's run-mode menu."
+        action={
+          <Button size="sm" onClick={() => setDialog({})}>
+            <PlusIcon />
+            Add server
+          </Button>
+        }
+      >
         {servers.map((server) => (
-          <li className="flex items-center gap-3 px-3 py-2.5" key={server.host}>
-            <ServerIcon className="size-4 shrink-0 text-violet-600 dark:text-violet-300" />
+          <div
+            className="flex items-center gap-3 border-b py-3 last:border-b-0"
+            key={server.host}
+          >
+            <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+              <ServerIcon className="size-4" />
+            </div>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-medium">{server.name}</p>
-              <p className="truncate text-xs text-muted-foreground">
+              <p className="truncate text-sm text-muted-foreground">
                 <span
                   className={cn(
                     "mr-1.5 inline-block size-1.5 rounded-full align-middle",
@@ -66,23 +86,21 @@ export function ServersSettingsPanel() {
             >
               <Trash2Icon />
             </Button>
-          </li>
+          </div>
         ))}
         {!servers.length && (
-          <li className="px-3 py-3 text-sm text-muted-foreground">
-            No server yet.
-          </li>
+          <EmptySettingsState
+            icon={<ServerIcon />}
+            title="No server yet"
+            message="Add a Linux server you can reach over SSH to run stories on it."
+          />
         )}
-      </ul>
-      <Button variant="outline" onClick={() => setDialog({})}>
-        <PlusIcon />
-        Add a server (SSH)
-      </Button>
+      </SettingsGroup>
       <StoryServerDialog
         host={dialog?.host}
         open={Boolean(dialog)}
         onOpenChange={(open) => !open && setDialog(undefined)}
       />
-    </div>
+    </SettingsPanel>
   )
 }

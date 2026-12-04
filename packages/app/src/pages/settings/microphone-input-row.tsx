@@ -29,6 +29,7 @@ export function MicrophoneInputRow() {
 
   return (
     <SettingsRow
+      id="microphone"
       title="Microphone"
       description="Choose the input used for voice dictation."
     >

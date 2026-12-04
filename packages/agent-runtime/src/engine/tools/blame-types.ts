@@ -11,7 +11,10 @@ import type { McpConnections } from "./mcp.js";
 export const settingsSections = [
   "models",
   "mcp",
-  "desktop",
+  "skills",
+  "voice",
+  "runtime",
+  "github",
   "account",
   "general",
 ] as const;

@@ -25,6 +25,11 @@ import {
   sameCloudServers,
 } from "./mcp-cloud-servers"
 import { McpServerForm, Notice, errorMessage } from "./mcp-server-form"
+import {
+  EmptySettingsState,
+  SettingsGroup,
+  SettingsPanel,
+} from "./settings-layout"
 
 export function McpSettingsPanel() {
   const client = usePlatform().mcp
@@ -135,95 +140,102 @@ export function McpSettingsPanel() {
   }
 
   return (
-    <div className="flex flex-col gap-5 py-6">
-      <section>
-        <div className="mb-3">
-          <h3 className="text-sm font-semibold">Server connections</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Give Blame agents access to external tools and context.
-          </p>
-        </div>
-        <div className="flex flex-col gap-3 border-b py-4 sm:flex-row sm:items-center sm:justify-between">
+    <SettingsPanel>
+      <SettingsGroup
+        id="mcp-servers"
+        title="Servers"
+        description={
           <McpServerSummary
             available={Boolean(client)}
             loading={loading}
             servers={servers}
           />
-          <div className="flex flex-wrap gap-2">
-            <AgentImportButton
-              onImported={() => void update(() => client!.list())}
-            />
-            <Button
-              type="button"
-              disabled={!client || adding || Boolean(editingName)}
-              onClick={() => {
-                setEditingName(undefined)
-                setAdding(true)
-              }}
-            >
-              <PlusIcon />
-              Add server
-            </Button>
-          </div>
-        </div>
-
+        }
+        action={
+          client ? (
+            <>
+              <AgentImportButton
+                anchor="mcp-import"
+                onImported={() => void update(() => client.list())}
+              />
+              <Button
+                type="button"
+                size="sm"
+                disabled={adding || Boolean(editingName)}
+                onClick={() => {
+                  setEditingName(undefined)
+                  setAdding(true)
+                }}
+              >
+                <PlusIcon />
+                Add server
+              </Button>
+            </>
+          ) : null
+        }
+      >
         {!client && (
-          <Notice>
-            Server connections are available in the Blame desktop app.
-          </Notice>
-        )}
-        {error && <Notice error>{error}</Notice>}
-        {recovery && client && (
-          <Notice>
-            <span className="flex-1">
-              {recovery.restoredFrom
-                ? "Your saved servers file could not be read, so Blame brought back the last good copy."
-                : "Your saved servers file could not be read, so Blame set it aside and started a new list."}{" "}
-              The original is kept next to it, named{" "}
-              <code className="break-all">
-                {recovery.movedTo.split(/[\\/]/).pop()}
-              </code>
-              .
-            </span>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setRecovery(null)
-                void client.dismissRecovery()
-              }}
-            >
-              Got it
-            </Button>
-          </Notice>
-        )}
-        {adding && client && (
-          <McpServerForm
-            syncAvailable={syncAvailable}
-            onCancel={() => setAdding(false)}
-            onSave={async (server) => {
-              const saved = await update(() => client.save(server))
-              if (saved) setAdding(false)
-              return saved
-            }}
+          <EmptySettingsState
+            icon={<ServerIcon />}
+            message="Server connections are available in the Blame desktop app."
           />
         )}
-
-        <div>
-          {!loading && client && servers.length === 0 && !adding && (
-            <div className="border-b py-10 text-center">
-              <ServerIcon className="mx-auto size-6 text-muted-foreground" />
-              <p className="mt-3 text-sm font-medium">No MCP servers added</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Connect one to make its tools available during agent work.
-              </p>
-            </div>
-          )}
-          {servers.map((server) =>
-            editingName === server.name && client ? (
+        {error && (
+          <div className="py-3">
+            <Notice error>{error}</Notice>
+          </div>
+        )}
+        {recovery && client && (
+          <div className="py-3">
+            <Notice>
+              <span className="flex-1">
+                {recovery.restoredFrom
+                  ? "Your saved servers file could not be read, so Blame brought back the last good copy."
+                  : "Your saved servers file could not be read, so Blame set it aside and started a new list."}{" "}
+                The original is kept next to it, named{" "}
+                <code className="break-all">
+                  {recovery.movedTo.split(/[\\/]/).pop()}
+                </code>
+                .
+              </span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setRecovery(null)
+                  void client.dismissRecovery()
+                }}
+              >
+                Got it
+              </Button>
+            </Notice>
+          </div>
+        )}
+        {adding && client && (
+          <div className="border-b py-4 last:border-b-0">
+            <McpServerForm
+              syncAvailable={syncAvailable}
+              onCancel={() => setAdding(false)}
+              onSave={async (server) => {
+                const saved = await update(() => client.save(server))
+                if (saved) setAdding(false)
+                return saved
+              }}
+            />
+          </div>
+        )}
+        {!loading && client && servers.length === 0 && !adding && (
+          <EmptySettingsState
+            icon={<ServerIcon />}
+            title="No MCP server yet"
+            message="Add one, or import the servers your other agents use, to give Blame's agents their tools."
+          />
+        )}
+        {servers.map((server) =>
+          editingName === server.name && client ? (
+            <div key={server.name} className="border-b py-4 last:border-b-0">
               <McpServerForm
-                key={server.name}
                 server={server}
                 syncAvailable={syncAvailable}
                 onCancel={() => setEditingName(undefined)}
@@ -244,41 +256,41 @@ export function McpSettingsPanel() {
                   return saved
                 }}
               />
-            ) : (
-              <McpServerRow
-                key={server.name}
-                server={server}
-                syncAvailable={syncAvailable}
-                onEdit={() => {
-                  setAdding(false)
-                  setEditingName(server.name)
-                }}
-                onToggle={(enabled) =>
-                  client &&
-                  void update(() => client.setEnabled(server.name, enabled))
-                }
-                onRemove={() =>
-                  client &&
-                  void update(() => client.remove(server.name), {
-                    dropped: [server.name],
-                  })
-                }
-                onAuthorize={() =>
-                  client
-                    ? update(() => client.authorize(server.name))
-                    : Promise.resolve(false)
-                }
-                onDisconnectOAuth={() =>
-                  client
-                    ? update(() => client.disconnectOAuth(server.name))
-                    : Promise.resolve(false)
-                }
-              />
-            )
-          )}
-        </div>
-      </section>
-    </div>
+            </div>
+          ) : (
+            <McpServerRow
+              key={server.name}
+              server={server}
+              syncAvailable={syncAvailable}
+              onEdit={() => {
+                setAdding(false)
+                setEditingName(server.name)
+              }}
+              onToggle={(enabled) =>
+                client &&
+                void update(() => client.setEnabled(server.name, enabled))
+              }
+              onRemove={() =>
+                client &&
+                void update(() => client.remove(server.name), {
+                  dropped: [server.name],
+                })
+              }
+              onAuthorize={() =>
+                client
+                  ? update(() => client.authorize(server.name))
+                  : Promise.resolve(false)
+              }
+              onDisconnectOAuth={() =>
+                client
+                  ? update(() => client.disconnectOAuth(server.name))
+                  : Promise.resolve(false)
+              }
+            />
+          )
+        )}
+      </SettingsGroup>
+    </SettingsPanel>
   )
 }
 
@@ -291,40 +303,23 @@ function McpServerSummary({
   loading: boolean
   servers: McpServerConfig[]
 }) {
-  if (!available) return <McpStatusText title="Desktop app required" />
-  if (loading) return <McpStatusText title="Loading servers" />
+  if (!available) return "Give Blame's agents external tools and context."
+  if (loading) return "Loading servers…"
   const connected = servers.filter(
     (server) => !server.disabled && !server.requiresLocalSetup
   ).length
   const setupRequired = servers.filter(
     (server) => server.requiresLocalSetup
   ).length
-  const status = [
-    `${connected} connected server${connected === 1 ? "" : "s"}`,
+  if (!servers.length) return "Give Blame's agents external tools and context."
+  return [
+    `${connected} of ${servers.length} on`,
     setupRequired
       ? `${setupRequired} to finish setting up on this device`
       : undefined,
   ]
     .filter(Boolean)
     .join(" · ")
-  return <McpStatusText title={status} success={connected > 0} />
-}
-
-function McpStatusText({
-  success = false,
-  title,
-}: {
-  success?: boolean
-  title: string
-}) {
-  return (
-    <div className="flex items-center gap-2 text-sm">
-      <span
-        className={`size-2 rounded-full ${success ? "bg-emerald-500" : "bg-muted-foreground"}`}
-      />
-      <span className="font-medium">{title}</span>
-    </div>
-  )
 }
 
 function McpServerRow({
@@ -350,7 +345,7 @@ function McpServerRow({
       ? [server.command, ...(server.args ?? [])].join(" ")
       : server.url
   return (
-    <div className="flex flex-col gap-3 border-b py-4 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 border-b py-3.5 last:border-b-0 sm:flex-row sm:items-center sm:justify-between">
       <div className="flex min-w-0 flex-1 items-center gap-3">
         <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
           <ServerIcon className="size-4" />

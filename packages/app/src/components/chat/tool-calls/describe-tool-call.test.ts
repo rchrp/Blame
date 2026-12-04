@@ -661,9 +661,9 @@ test("blame_repair reads as a repair with before, after and a hand-over button",
   assert.equal(failing.chips[0]!.tone, "danger")
   const handOver = view("blame_repair", { action: "hand_over", where: "mcp", why: "authorize Linear" }, {
     handedOver: true,
-    where: "Settings → MCP Servers",
+    where: "Settings → MCP servers",
   })
-  assert.equal(row(handOver), "Asked you to authorize Linear Settings → MCP Servers")
+  assert.equal(row(handOver), "Asked you to authorize Linear Settings → MCP servers")
   assert.deepEqual(handOver.bodies[0], { type: "settings-link", section: "mcp" })
 })
 

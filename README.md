@@ -84,7 +84,7 @@ Blame checks for updates at launch and offers to install them. [blame.so/downloa
 
 **macOS.** The app is signed and notarized. On first launch, Blame downloads its own Linux VM image (based on [Lima](https://lima-vm.io), about 900 MB), where agents, worktrees, and previews run. You do not need Docker Desktop.
 
-**Windows.** The installer is not code-signed yet (signing through SignPath Foundation is [planned](CODE_SIGNING_POLICY.md)), so SmartScreen may warn you: choose **More info → Run anyway**. The installer lets you turn off the update check at launch; Settings → Desktop → Privacy has the same switch. Blame runs agents in its own WSL distribution. If WSL is not installed, run `wsl --install` in an administrator terminal and restart first.
+**Windows.** The installer is not code-signed yet (signing through SignPath Foundation is [planned](CODE_SIGNING_POLICY.md)), so SmartScreen may warn you: choose **More info → Run anyway**. The installer lets you turn off the update check at launch; Settings → Updates & privacy has the same switch. Blame runs agents in its own WSL distribution. If WSL is not installed, run `wsl --install` in an administrator terminal and restart first.
 
 **Linux.** There is no VM: worktrees and agents' commands run natively as your user, and previews and project services run in Docker on your machine.
 
@@ -109,7 +109,7 @@ sha256sum -c SHA256SUMS --ignore-missing
 shasum -a 256 -c SHA256SUMS --ignore-missing
 ```
 
-**Beta channel.** Turn on **Settings → Desktop → Beta channel** to get prereleases as soon as they ship.
+**Beta channel.** Turn on **Settings → Updates & privacy → Beta channel** to get prereleases as soon as they ship.
 
 </details>
 
@@ -147,7 +147,7 @@ There is no fixed limit on how many agents work at once. Each running app costs 
 
 - **Shared installs.** On macOS and Windows, a new task whose plain install matches another task's skips it.
 - **Idle previews pause.** A local preview nobody uses for 5 minutes is paused, and after 2 hours it is stopped. In one test with three Next.js dev previews of a nine-page app, a paused preview went from 360–500 MiB to 7–10 MiB and woke in about a second.
-- **A production build in review.** On supported stacks (Next.js, Vite, SvelteKit, Astro, React Router, Nuxt), once no agent has worked on a task for 3 minutes, Blame serves a production build of the app instead of the dev server, and goes back to the dev server when an agent works again. In one test with a nine-page Next.js app, the preview went from 547 MiB to 77 MiB of total memory. **Settings → Desktop → Story previews** turns it off per project.
+- **A production build in review.** On supported stacks (Next.js, Vite, SvelteKit, Astro, React Router, Nuxt), once no agent has worked on a task for 3 minutes, Blame serves a production build of the app instead of the dev server, and goes back to the dev server when an agent works again. In one test with a nine-page Next.js app, the preview went from 547 MiB to 77 MiB of total memory. **Settings → Previews → Review** turns it off per project.
 
 ## How it compares
 
@@ -215,7 +215,7 @@ Blame Cloud is **$20/month** or **$200/year**. Your AI provider bills its own us
 ## Privacy
 
 - **No telemetry.** Blame sends no usage metrics, traces, logs, or crash reports, with or without an account. Agents' model calls go only to the AI provider you pick; other connections (the MCP servers you add, package installs, web research with an account) are listed in the privacy policy.
-- **Update check.** At launch, the app asks `download.blame.so` (GitHub on the beta channel) whether a newer version exists. Turn it off in **Settings → Desktop → Privacy**; the Windows installer offers the same switch.
+- **Update check.** At launch, the app asks `download.blame.so` (GitHub on the beta channel) whether a newer version exists. Turn it off in **Settings → Updates & privacy**; the Windows installer offers the same switch.
 - **Reporting a problem.** When something fails, **Report on GitHub** opens a pre-filled issue in your browser. Nothing is sent unless you submit it.
 
 The [privacy policy](https://blame.so/privacy) lists every connection the app makes, such as runtime downloads and, with an account, sync with `api.blame.so`.

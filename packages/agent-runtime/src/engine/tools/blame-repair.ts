@@ -40,9 +40,12 @@ const actions = [
 
 /** Where each Settings section is, in the words the person sees. */
 export const settingsLabels: Record<SettingsSection, string> = {
-  models: "Settings → Models & Providers",
-  mcp: "Settings → MCP Servers",
-  desktop: "Settings → Desktop",
+  models: "Settings → Models",
+  mcp: "Settings → MCP servers",
+  skills: "Settings → Skills",
+  voice: "Settings → Voice",
+  runtime: "Settings → Blame Runtime",
+  github: "Settings → GitHub",
   account: "Settings → Account",
   general: "Settings → General",
 };

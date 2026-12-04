@@ -3,18 +3,7 @@ import {
   type DesktopUpdateStatus,
   usePlatform,
 } from "@/context/platform"
-import {
-  CapabilityRow,
-  SettingsGroup,
-  SettingsPanel,
-  SettingsRow,
-} from "./settings-layout"
-import { useSystemNotificationsEnabled } from "@/lib/system-notifications"
-import { RuntimeSettingsGroup } from "./runtime-settings-group"
-import { ReviewBuildsGroup } from "./review-builds-group"
-import { AgentGithubAccessGroup } from "./agent-github-access-group"
-import { ProjectGithubGroup } from "./project-github-group"
-import { useCloudAuth } from "@/context/cloud-auth"
+import { SettingsGroup, SettingsPanel, SettingsRow } from "./settings-layout"
 import { PrivacySettingsGroup } from "./privacy-settings-group"
 import { WhatsNewSettingsRow } from "./whats-new-settings-row"
 import { Switch } from "@/components/ui/switch"
@@ -39,94 +28,32 @@ const fallbackStatus: DesktopUpdateStatus = {
   reason: "Updates are available only in the desktop app.",
 }
 
-export function DesktopSettingsPanel() {
+export function UpdatesSettingsPanel() {
   const platform = usePlatform()
-  const auth = useCloudAuth()
   const updates = useDesktopUpdates(platform.updates)
 
   return (
     <SettingsPanel>
-      <DesktopUpdatesGroup platform={platform} updates={updates} />
-      <PrivacySettingsGroup />
-      <RuntimeSettingsGroup />
-      <ReviewBuildsGroup />
-      {auth.status === "authenticated" && auth.mode === "account" ? (
-        <ProjectGithubGroup />
-      ) : null}
-      <AgentGithubAccessGroup />
-      <DesktopIntegrationGroup platform={platform} />
-    </SettingsPanel>
-  )
-}
-
-function DesktopUpdatesGroup({
-  platform,
-  updates,
-}: {
-  platform: ReturnType<typeof usePlatform>
-  updates: ReturnType<typeof useDesktopUpdates>
-}) {
-  return (
-    <SettingsGroup
-      title="Updates"
-      description="Follow the desktop release state and install updates when ready."
-    >
-      <UpdateOverview status={updates.status} />
-      <VersionGrid status={updates.status} />
-      <WhatsNewSettingsRow status={updates.status} />
-      {updates.status.phase === "downloading" ? (
-        <DownloadProgress progress={updates.status.progress ?? 0} />
-      ) : null}
-      <BetaChannelRow
-        run={updates.run}
-        status={updates.status}
-        updates={platform.updates}
-      />
-      <UpdateActions
-        status={updates.status}
-        updates={platform.updates}
-        run={updates.run}
-      />
-    </SettingsGroup>
-  )
-}
-
-function DesktopIntegrationGroup({
-  platform,
-}: {
-  platform: ReturnType<typeof usePlatform>
-}) {
-  const [notificationsEnabled, setNotificationsEnabled] =
-    useSystemNotificationsEnabled()
-
-  return (
-    <SettingsGroup
-      title="Desktop integration"
-      description="Check which native features are available in this runtime."
-    >
-      <SettingsRow
-        title="System notifications"
-        description="Show desktop alerts when agents need attention or finish a response."
-      >
-        <Switch
-          aria-label="Toggle system notifications"
-          checked={notificationsEnabled}
-          disabled={!platform.systemNotifications}
-          onCheckedChange={setNotificationsEnabled}
+      <SettingsGroup id="updates" title="Software update">
+        <UpdateOverview status={updates.status} />
+        <VersionGrid status={updates.status} />
+        {updates.status.phase === "downloading" ? (
+          <DownloadProgress progress={updates.status.progress ?? 0} />
+        ) : null}
+        <UpdateActions
+          status={updates.status}
+          updates={platform.updates}
+          run={updates.run}
         />
-      </SettingsRow>
-      <CapabilityRow label="Updates" enabled={!!platform.updates} />
-      <CapabilityRow label="Workspace access" enabled={!!platform.workspace} />
-      <CapabilityRow label="Terminal runner" enabled={!!platform.terminal} />
-      <CapabilityRow
-        label="System notifications"
-        enabled={!!platform.systemNotifications}
-      />
-      <CapabilityRow
-        label="Preview browser"
-        enabled={!!platform.previewBrowser}
-      />
-    </SettingsGroup>
+        <BetaChannelRow
+          run={updates.run}
+          status={updates.status}
+          updates={platform.updates}
+        />
+        <WhatsNewSettingsRow status={updates.status} />
+      </SettingsGroup>
+      <PrivacySettingsGroup />
+    </SettingsPanel>
   )
 }
 
@@ -182,7 +109,7 @@ function UpdateOverview({ status }: { status: DesktopUpdateStatus }) {
   const summary = updateSummary(status)
 
   return (
-    <div className="flex flex-col gap-3 border-b py-4 sm:flex-row sm:items-start sm:justify-between">
+    <div className="flex flex-col gap-3 border-b py-3.5 sm:flex-row sm:items-start sm:justify-between">
       <div className="flex min-w-0 gap-3">
         <span className={cn("mt-0.5 text-muted-foreground", summary.iconClass)}>
           <UpdateStatusIcon status={status} />
@@ -231,6 +158,7 @@ function BetaChannelRow({
 
   return (
     <SettingsRow
+      id="beta-channel"
       title="Beta channel"
       description="Get prerelease versions before everyone else. When you turn it off, you keep this version until a newer stable release ships."
     >
@@ -249,7 +177,7 @@ function BetaChannelRow({
 
 function VersionGrid({ status }: { status: DesktopUpdateStatus }) {
   return (
-    <div className="grid gap-4 border-b py-4 sm:grid-cols-2">
+    <div className="grid gap-4 border-b py-3.5 sm:grid-cols-2">
       <VersionCell
         label="Current version"
         value={status.currentVersion}
@@ -279,7 +207,7 @@ function UpdateActions({
   const busy = status.phase === "checking" || status.phase === "downloading"
 
   return (
-    <div className="flex flex-wrap gap-2 py-4">
+    <div className="flex flex-wrap gap-2 border-b py-3.5">
       <CheckUpdateButton
         busy={busy}
         run={run}
@@ -311,7 +239,7 @@ function CheckUpdateButton({
       onClick={() => updates && void run(updates.check)}
     >
       <RefreshCwIcon />
-      Check
+      Check for updates
     </Button>
   )
 }

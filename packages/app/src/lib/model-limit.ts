@@ -72,7 +72,7 @@ export function modelLimitOfError(
 }
 
 export const alternativeModelSetting =
-  "Settings › Models & Providers › Alternative model"
+  "Settings › Models › Alternative model"
 
 /**
  * The one message the person reads about a limit, short: which model, until
@@ -86,7 +86,7 @@ export function modelLimitText(
 ) {
   const where =
     setting === "alternative"
-      ? `pick another Alternative model in Settings › Models & Providers`
+      ? `pick another Alternative model in Settings › Models`
       : "pick another model in the message box"
   if (limit.kind === "billing")
     return `${limit.provider} has no credit left for ${limit.model}. Add credit, or ${where}.`

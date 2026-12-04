@@ -10,6 +10,7 @@ export function StoryPreviewAutoStartRow() {
   const enabled = useStoryPreviewAutoStart()
   return (
     <SettingsRow
+      id="preview-auto-start"
       title="Start story previews automatically"
       description="Start a story's preview on its own when the story starts or reaches review. Off, you start it with the run controls."
     >
