@@ -7,6 +7,7 @@ import type {
 } from "@blame/agent-runtime"
 import type { ReasoningSelection } from "@blame/agent-runtime"
 import type { CloudMcpServerConfig } from "./platform"
+import type { CloudSkill } from "./platform-skills"
 import type { SignInGreeting } from "./workspace-start"
 import type { Personalization } from "@/lib/personalization"
 
@@ -49,6 +50,7 @@ export type CloudAiPreferences = {
 }
 
 export type CloudMcpServer = CloudMcpServerConfig
+export type { CloudSkill } from "./platform-skills"
 
 export type CloudMcpConfiguration = {
   createdAt: string
@@ -188,6 +190,15 @@ export type CloudAuthContextValue = {
   updateMcpConfiguration(
     build: (current: CloudMcpServer[]) => CloudMcpServer[]
   ): Promise<CloudMcpServer[]>
+  /**
+   * Reads the account's skills, lets `build` decide the next list (undefined
+   * keeps it), and saves it: one at a time, like the MCP servers.
+   */
+  updateSkillConfiguration(
+    build: (
+      current: CloudSkill[]
+    ) => Promise<CloudSkill[] | undefined> | CloudSkill[] | undefined
+  ): Promise<void>
   refreshAiPreferences(): Promise<void>
   refreshLicense(): Promise<CloudLicense | undefined>
   startCheckout(cycle: "monthly" | "yearly"): Promise<void>

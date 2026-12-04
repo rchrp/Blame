@@ -308,6 +308,7 @@ export type BlameDesktopApi = {
   previewServing: PreviewServingSettingsClient;
   agentGithubAccess: AgentGithubAccessClient;
   agentImport: AgentImportClient;
+  skills: import("@blame/app").SkillsClient;
   previewEnvironment: PreviewEnvironmentClient;
   previewBrowser: {
     capture(input: {

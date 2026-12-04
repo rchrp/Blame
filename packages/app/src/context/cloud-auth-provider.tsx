@@ -6,6 +6,7 @@ import {
   type CloudSession,
   type CloudMcpConfiguration,
   type CloudMcpServer,
+  type CloudSkill,
   type CloudLicense,
   type LoginInput,
   type LoginResult,
@@ -185,6 +186,7 @@ export function CloudAuthProvider({ children }: { children: React.ReactNode }) {
               })
             }
             void platform.mcp?.detachCloud(stored.user.id)
+            void platform.skills?.detachCloud(stored.user.id)
             removeCloudSession()
             writeWorkspaceStart("signed-out")
             return showSignIn("signed-out")
@@ -204,7 +206,14 @@ export function CloudAuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       alive = false
     }
-  }, [accountUrl, apiForToken, openStartWorkspace, platform.mcp, showSignIn])
+  }, [
+    accountUrl,
+    apiForToken,
+    openStartWorkspace,
+    platform.mcp,
+    platform.skills,
+    showSignIn,
+  ])
 
   const failSignIn = React.useCallback((error: unknown, fallback: string) => {
     const message = errorMessage(error, fallback)
@@ -432,6 +441,26 @@ export function CloudAuthProvider({ children }: { children: React.ReactNode }) {
     [sessionApi, token, updateSession]
   )
 
+  const skillSaves = React.useRef<Promise<unknown>>(Promise.resolve())
+  const updateSkillConfiguration = React.useCallback(
+    (
+      build: (
+        current: CloudSkill[]
+      ) => Promise<CloudSkill[] | undefined> | CloudSkill[] | undefined
+    ) => {
+      const run = async () => {
+        if (!token) return
+        const fresh = await sessionApi.skillConfiguration()
+        const next = await build(fresh?.skills ?? [])
+        if (next) await sessionApi.saveSkillConfiguration(next)
+      }
+      const result = skillSaves.current.then(run, run)
+      skillSaves.current = result.catch(() => undefined)
+      return result
+    },
+    [sessionApi, token]
+  )
+
   const mcpSaves = React.useRef<Promise<unknown>>(Promise.resolve())
   const updateMcpConfiguration = React.useCallback(
     (build: (current: CloudMcpServer[]) => CloudMcpServer[]) => {
@@ -476,6 +505,7 @@ export function CloudAuthProvider({ children }: { children: React.ReactNode }) {
     try {
       await sessionApi.logout().catch(() => undefined)
       await platform.mcp?.detachCloud(session.session.user.id)
+      await platform.skills?.detachCloud(session.session.user.id)
     } catch {
       return
     } finally {
@@ -484,7 +514,7 @@ export function CloudAuthProvider({ children }: { children: React.ReactNode }) {
       writeWorkspaceStart("signed-out")
       setState(showSignIn("signed-out"))
     }
-  }, [platform.mcp, session, sessionApi, showSignIn])
+  }, [platform.mcp, platform.skills, session, sessionApi, showSignIn])
 
   const openSignIn = React.useCallback(() => setSignIn({ open: true }), [])
   const closeSignIn = React.useCallback(() => setSignIn({ open: false }), [])
@@ -519,6 +549,7 @@ export function CloudAuthProvider({ children }: { children: React.ReactNode }) {
         savePersonalization,
         saveMcpConfiguration,
         updateMcpConfiguration,
+        updateSkillConfiguration,
         signup,
         socialLogin,
         startCheckout,

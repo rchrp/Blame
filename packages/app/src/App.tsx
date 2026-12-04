@@ -60,6 +60,7 @@ import { usePlatform } from "@/context/platform"
 import { useProjects } from "@/context/projects"
 import { AppLayout } from "@/layouts/app-layout"
 import { SettingsDialog } from "@/pages/settings/page"
+import { SkillsCloudSync } from "@/lib/skills-sync"
 import { StarInvite } from "@/components/star-invite/star-invite"
 import { AccountClosureReceiptPage } from "@/pages/account-privacy/account-closure-receipt-page"
 import {
@@ -258,6 +259,7 @@ export function App() {
             <StarInvite />
             {/* Only once the app itself is up: never over loading or onboarding. */}
             <WhatsNewOnLaunch enabled={!isSecondaryWindow()} />
+            <SkillsCloudSync />
           </EpicStoreProvider>
         </QuickChatStoreProvider>
       </BacklogStoreProvider>

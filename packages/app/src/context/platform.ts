@@ -88,6 +88,8 @@ export type Platform = {
   agentGithubAccess?: import("./platform-agent-github-access").AgentGithubAccessClient
   // Desktop: bring the MCP servers and skills of other agent tools.
   agentImport?: import("./platform-agent-import").AgentImportClient
+  // Desktop: Settings → Skills.
+  skills?: import("./platform-skills").SkillsClient
   previewEnvironment?: import("./platform-preview-environment").PreviewEnvironmentClient
   appStatus?: AppStatusClient
   appearance?: AppearanceClient

@@ -20,6 +20,7 @@ mountApp(root, {
     previewServing: window.blame.previewServing,
     agentGithubAccess: window.blame.agentGithubAccess,
     agentImport: window.blame.agentImport,
+    skills: window.blame.skills,
     previewEnvironment: window.blame.previewEnvironment,
     billing: window.blame.billing,
     localApi: window.blame.localApi,

@@ -26,6 +26,7 @@ import type {
 } from "@/context/platform"
 import { createDeployCloudApi } from "./deploy-cloud-api.ts"
 import { createGithubCloudApi } from "./github-cloud-api.ts"
+import { createSkillCloudApi } from "./skill-cloud-api.ts"
 import {
   normalizePersonalization,
   type Personalization,
@@ -98,10 +99,12 @@ export function createCloudApi(connection: CloudApiConnection) {
     request<T>(connection, baseUrl, path, init)
   const deployApi = createDeployCloudApi(cloudRequest)
   const githubApi = createGithubCloudApi(cloudRequest)
+  const skillApi = createSkillCloudApi(cloudRequest)
 
   return {
     ...deployApi,
     ...githubApi,
+    ...skillApi,
     async login(input: LoginInput): Promise<CloudLoginResult> {
       let response
       try {

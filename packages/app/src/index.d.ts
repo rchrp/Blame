@@ -22,6 +22,15 @@ export type {
 } from "./context/platform-agent-import"
 export type { RunLogsClient } from "./context/platform-run-logs"
 export type {
+  CloudSkill,
+  CloudSkillConfiguration,
+  SkillDraft,
+  SkillEntry,
+  SkillOrigin,
+  SkillsClient,
+  SkillsCloudMerge,
+} from "./context/platform-skills"
+export type {
   StoryServerCheck,
   StoryServerKey,
   StoryServerPlacement,

@@ -27,6 +27,7 @@ import { registerAgentScreenshotIpcHandlers } from "./ipc/agent-screenshots-ipc"
 import { registerPreviewServingIpcHandlers } from "./ipc/preview-serving-ipc";
 import { registerAgentGithubAccessIpcHandlers } from "./ipc/agent-github-access-ipc";
 import { registerAgentImportIpcHandlers } from "./ipc/agent-import-ipc";
+import { registerSkillsIpcHandlers } from "./skills/skills-ipc";
 import { registerProjectAppIpcHandlers } from "./ipc/project-app-ipc";
 import { registerGitIdentityIpcHandlers } from "./ipc/git-identity-ipc";
 import { registerSpeechIpcHandlers } from "./ipc/speech-ipc";
@@ -233,6 +234,7 @@ export function registerDesktopIpcHandlers(options: DesktopIpcOptions) {
   registerPreviewEnvironmentIpcHandlers({ isAppWindow: options.isAppWindow });
   registerMcpIpcHandlers();
   registerAgentImportIpcHandlers({ isAppWindow: options.isAppWindow });
+  registerSkillsIpcHandlers({ isAppWindow: options.isAppWindow });
   registerTerminalIpcHandlers();
   registerRunLogIpcHandlers();
   registerPrivacyIpcHandlers();

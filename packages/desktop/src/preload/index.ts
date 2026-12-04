@@ -331,6 +331,22 @@ const api: BlameDesktopApi = {
     apply: (choices) => ipcRenderer.invoke("agent-import:apply", choices),
     scan: () => ipcRenderer.invoke("agent-import:scan"),
   },
+  skills: {
+    list: (input) => ipcRenderer.invoke("skills:list", input),
+    read: (file) => ipcRenderer.invoke("skills:read", file),
+    create: (draft) => ipcRenderer.invoke("skills:create", draft),
+    update: (file, draft) => ipcRenderer.invoke("skills:update", file, draft),
+    remove: (file) => ipcRenderer.invoke("skills:remove", file),
+    setEnabled: (file, enabled) =>
+      ipcRenderer.invoke("skills:set-enabled", file, enabled),
+    setSync: (file, sync) => ipcRenderer.invoke("skills:set-sync", file, sync),
+    reveal: (file) => ipcRenderer.invoke("skills:reveal", file),
+    mergeCloud: (userId, skills) =>
+      ipcRenderer.invoke("skills:merge-cloud", userId, skills),
+    confirmCloud: (userId, merge) =>
+      ipcRenderer.invoke("skills:confirm-cloud", userId, merge),
+    detachCloud: (userId) => ipcRenderer.invoke("skills:detach-cloud", userId),
+  },
   previewEnvironment: {
     describe: (input) =>
       ipcRenderer.invoke("preview-environment:describe", input),
