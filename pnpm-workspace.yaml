@@ -32,6 +32,7 @@ catalog:
 
 overrides:
   "brace-expansion@>=5.0.0 <5.0.12": 5.0.12
+  "cross-spawn@>=7.0.0 <7.1.2": 7.1.2
   # @vercel/sandbox pins @vercel/cli-config 0.3.1, which pins a vulnerable Zod 4.1.
   "@vercel/cli-config>zod": ^4.6.6
   # provider-utils 3 still asks for undici 5; its 4.x line uses the same Agent/fetch API on undici 6.
