@@ -144,6 +144,7 @@ RUN mkdir -p /opt/blame/bin \
 # never in the docker group, started by the runner with what the API gives
 # it (packages/sandbox-runner/src/agent-server).
 # npm-legacy vendors tar, so use the same verified tar as the runner's npm.
+# pnpm-legacy vendors cross-spawn, so reuse the verified copy from the runner's pnpm.
 COPY packages/sandbox-runner/dist/blame-server-linux-x64.tar.gz /tmp/blame-server.tar.gz
 RUN mkdir -p /opt/blame-server \
     && tar -xzf /tmp/blame-server.tar.gz -C /opt/blame-server \
@@ -154,6 +155,12 @@ RUN mkdir -p /opt/blame-server \
     && rm -rf "$npm_legacy_dir/node_modules/tar" \
     && cp -R /usr/local/lib/node_modules/npm/node_modules/tar "$npm_legacy_dir/node_modules/tar" \
     && test "$(node -p 'require(process.argv[1]).version' "$npm_legacy_dir/node_modules/tar/package.json")" = "$NPM_TAR_VERSION" \
+    && pnpm_legacy_dir="$(node -p 'require("node:path").dirname(require.resolve("pnpm-legacy", { paths: ["/opt/blame-server/lib/workspace/agent-runtime"] }))')" \
+    && pnpm_legacy_cross_spawn="$pnpm_legacy_dir/dist/node_modules/cross-spawn" \
+    && test -f "$pnpm_legacy_cross_spawn/package.json" \
+    && rm -rf "$pnpm_legacy_cross_spawn" \
+    && cp -R "/opt/blame/package-managers/pnpm/${BLAME_PNPM_VERSION}/node_modules/pnpm/dist/node_modules/cross-spawn" "$pnpm_legacy_cross_spawn" \
+    && test "$(node -p 'require(process.argv[1]).version' "$pnpm_legacy_cross_spawn/package.json")" = "$PNPM_CROSS_SPAWN_VERSION" \
     && chmod -R a+rX,go-w /opt/blame-server \
     && useradd --system --create-home --home-dir /var/lib/blame-agent --gid blame-runtime --shell /bin/bash blame-agent \
     && chmod 0700 /var/lib/blame-agent \
