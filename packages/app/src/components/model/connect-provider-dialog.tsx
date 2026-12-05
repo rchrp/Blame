@@ -342,7 +342,9 @@ function ConnectProviderContent({
             <DialogDescription>
               {credential
                 ? "Update or remove this provider connection."
-                : "Add an API key for this provider."}
+                : openAICompatible
+                  ? "Connect a server that speaks the OpenAI API, on this computer or online."
+                  : "Add an API key for this provider."}
             </DialogDescription>
           </div>
         </div>
