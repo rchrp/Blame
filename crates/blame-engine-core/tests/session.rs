@@ -743,7 +743,9 @@ async fn a_full_context_is_compacted_before_the_next_request() {
     // The next request starts with the summary and keeps the tail verbatim.
     let after = &requests[2];
     assert!(user_texts(after)[0].starts_with(SUMMARY_PREAMBLE));
-    assert!(user_texts(after)[0].ends_with("the user said first"));
+    assert!(user_texts(after)[0].contains("the user said first"));
+    // The person's own words follow the summary.
+    assert!(user_texts(after)[0].ends_with("<message>\nfirst\n</message>"));
     assert!(
         after
             .iter()
@@ -908,12 +910,12 @@ async fn a_summary_too_big_for_the_window_is_written_in_parts() {
     assert!(!older.iter().any(|text| text == "third"));
     let rest = user_texts(&requests[6]);
     assert!(rest[0].starts_with(SUMMARY_PREAMBLE));
-    assert!(rest[0].ends_with("older summary"));
+    assert!(rest[0].contains("older summary"));
     assert!(!rest.iter().any(|text| text == "first"));
     assert!(rest.last().unwrap().starts_with("Summarise"));
     // An overflow keeps nothing verbatim: the summary stands for it all.
     assert_eq!(user_texts(&requests[7]).len(), 1);
-    assert!(user_texts(&requests[7])[0].ends_with("full summary"));
+    assert!(user_texts(&requests[7])[0].contains("full summary"));
     check_invariants(&records, &sorted_specs());
 }
 
@@ -955,7 +957,7 @@ async fn compaction_can_be_asked_for() {
     assert_eq!(kind(&records.last().unwrap().body), "compacted");
     let view = View::new(&records);
     let messages = view.messages();
-    assert!(user_texts(&messages)[0].ends_with("summary of both"));
+    assert!(user_texts(&messages)[0].contains("summary of both"));
     assert_eq!(session.activity(), SessionActivity::Idle);
 }
 

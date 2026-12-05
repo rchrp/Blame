@@ -424,7 +424,9 @@ fn a_compaction_replaces_what_it_covers_and_a_rewind_before_it_undoes_it() {
     assert_eq!(
         texts(&messages[0]),
         [
-            format!("{SUMMARY_PREAMBLE}they said first"),
+            format!(
+                "{SUMMARY_PREAMBLE}they said first{KEPT_MESSAGES_PREAMBLE}\n<message>\nfirst\n</message>"
+            ),
             "second".into()
         ]
     );
@@ -435,6 +437,44 @@ fn a_compaction_replaces_what_it_covers_and_a_rewind_before_it_undoes_it() {
     let records = log(bodies);
     let messages = View::new(&records).messages();
     assert_eq!(messages.len(), 4, "the compacted turn is back verbatim");
+}
+
+#[test]
+fn a_compaction_keeps_the_first_and_latest_messages_word_for_word() {
+    let long = "x".repeat(KEPT_USER_TEXT_BYTES / 2);
+    let records = log(vec![
+        user("t1", "the task"),         // 2
+        ended("t1"),                    // 3
+        user("t2", &long),              // 4
+        ended("t2"),                    // 5
+        user("t3", &long),              // 6
+        steer("t3", "and not on main"), // 7
+        ended("t3"),                    // 8
+    ]);
+    let view = View::new(&records);
+    let kept = view.kept_user_text(8).unwrap();
+    assert!(kept.starts_with(KEPT_MESSAGES_PREAMBLE));
+    assert!(kept.contains("<message>\nthe task\n</message>"));
+    assert!(kept.contains("<message>\nand not on main\n</message>"));
+    // Two long messages do not fit with the rest: the older one goes.
+    assert_eq!(kept.matches(long.as_str()).count(), 1);
+    assert!(kept.contains("[1 messages in between left out]"));
+    assert!(kept.find("left out").unwrap() < kept.find(long.as_str()).unwrap());
+    // Only what came before the cut.
+    assert_eq!(
+        view.kept_user_text(3).unwrap(),
+        format!("{KEPT_MESSAGES_PREAMBLE}\n<message>\nthe task\n</message>")
+    );
+    assert_eq!(View::new(&log(vec![ended("t1")])).kept_user_text(9), None);
+}
+
+#[test]
+fn a_first_message_too_long_to_keep_is_cut() {
+    let huge = "é".repeat(KEPT_USER_TEXT_BYTES);
+    let records = log(vec![user("t1", &huge), ended("t1")]);
+    let kept = View::new(&records).kept_user_text(3).unwrap();
+    assert!(kept.len() < KEPT_MESSAGES_PREAMBLE.len() + KEPT_USER_TEXT_BYTES + 40);
+    assert!(kept.contains("…\n</message>"));
 }
 
 #[test]

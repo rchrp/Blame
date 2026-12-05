@@ -190,11 +190,15 @@ fn situation(
     keep: u64,
     specs: &[ToolSpec],
 ) -> Situation {
+    // The summary is followed by the person's messages, kept word for word.
     let summary = view
         .compaction()
         .map_or(cost.summary_tokens, |(_, summary)| {
             (summary.len() / 4) as u64
-        });
+        })
+        + view
+            .kept_user_text(Seq::MAX)
+            .map_or(0, |kept| (kept.len() / 4) as u64);
     Situation {
         history: estimate.saturating_sub(view.prefix_tokens(specs)) as f64,
         summary: summary as f64,

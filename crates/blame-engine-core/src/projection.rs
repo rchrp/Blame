@@ -25,6 +25,16 @@ pub const MISSING_RESULT: &str = "No result: this call did not complete.";
 pub const SUMMARY_PREAMBLE: &str = "The earlier part of this conversation was compacted. \
 This summary replaces it:\n\n";
 
+/// Follows the summary: the person's own messages from the compacted part.
+/// Summaries drop what the person asked for (how to work, what not to do)
+/// far more often than the facts of the task, so their words are kept.
+pub const KEPT_MESSAGES_PREAMBLE: &str = "\n\nWhat the person wrote in that part, word for \
+word. Their instructions still hold unless they changed them later:";
+
+/// The most of the person's text a compaction keeps word for word: their
+/// first message, which usually sets the task, then the latest ones.
+pub const KEPT_USER_TEXT_BYTES: usize = 40_000;
+
 /// One element of the history in effect: a record, or the point where a
 /// rewind cut the log (which ends whatever was still open there).
 #[derive(Clone, Copy, Debug)]
@@ -315,11 +325,12 @@ impl<'a> View<'a> {
     fn emit_from(&self, base: Option<(Seq, &str)>, limit: Option<Seq>) -> Vec<ModelMessage> {
         let mut out = Vec::new();
         let summarised = base.map_or(0, |(through, _)| through);
-        if let Some((_, summary)) = base {
+        if let Some((through, summary)) = base {
+            let kept = self.kept_user_text(through).unwrap_or_default();
             push_user(
                 &mut out,
                 vec![UserBlock::Text {
-                    text: format!("{SUMMARY_PREAMBLE}{summary}"),
+                    text: format!("{SUMMARY_PREAMBLE}{summary}{kept}"),
                 }],
             );
         }
@@ -401,6 +412,55 @@ impl<'a> View<'a> {
         }
         flush(&mut out, &mut steer);
         out
+    }
+
+    /// The person's messages up to `through`, as [`KEPT_MESSAGES_PREAMBLE`]
+    /// introduces them after a summary: the first one, then the latest that
+    /// fit in [`KEPT_USER_TEXT_BYTES`]. Text only; `None` when they wrote none.
+    pub fn kept_user_text(&self, through: Seq) -> Option<String> {
+        let messages: Vec<String> = self
+            .items
+            .iter()
+            .filter_map(Item::record)
+            .take_while(|record| record.seq <= through)
+            .filter_map(|record| match &record.body {
+                RecordBody::UserMessage { input, .. } => {
+                    let text: Vec<String> = self
+                        .edited_user(record.seq, input)
+                        .into_iter()
+                        .filter_map(|block| match block {
+                            UserBlock::Text { text } if !text.trim().is_empty() => Some(text),
+                            _ => None,
+                        })
+                        .collect();
+                    (!text.is_empty()).then(|| text.join("\n"))
+                }
+                _ => None,
+            })
+            .collect();
+        let (first, rest) = messages.split_first()?;
+        let first = clip(first, KEPT_USER_TEXT_BYTES);
+        let mut room = KEPT_USER_TEXT_BYTES.saturating_sub(first.len());
+        let latest: Vec<&String> = rest
+            .iter()
+            .rev()
+            .take_while(|text| match room.checked_sub(text.len()) {
+                Some(left) => {
+                    room = left;
+                    true
+                }
+                None => false,
+            })
+            .collect();
+        let mut kept = format!("{KEPT_MESSAGES_PREAMBLE}\n<message>\n{first}\n</message>");
+        let left_out = rest.len() - latest.len();
+        if left_out > 0 {
+            kept.push_str(&format!("\n[{left_out} messages in between left out]"));
+        }
+        for text in latest.into_iter().rev() {
+            kept.push_str(&format!("\n<message>\n{text}\n</message>"));
+        }
+        Some(kept)
     }
 
     fn push_input(
@@ -1004,6 +1064,18 @@ fn record_weight(body: &RecordBody) -> usize {
         }
         _ => 0,
     }
+}
+
+/// `text` cut to at most `bytes`, on a character boundary, marked when cut.
+fn clip(text: &str, bytes: usize) -> String {
+    if text.len() <= bytes {
+        return text.to_owned();
+    }
+    let end = (0..=bytes)
+        .rev()
+        .find(|end| text.is_char_boundary(*end))
+        .unwrap_or(0);
+    format!("{}…", &text[..end])
 }
 
 /// Keeps user content in one message: no API accepts two user turns in a
