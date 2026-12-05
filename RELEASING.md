@@ -111,7 +111,7 @@ node scripts/packaging.mjs render 1.2.0 SHA256SUMS out
 
 **Release packages** runs when a release is published as stable (`released`), never for a prerelease, and checks again that the release is neither a draft nor a prerelease. Each channel whose secret is missing is skipped with a notice in the run summary. To retry a channel or backfill a version, run the workflow manually with the tag. A version already in the tap, winget-pkgs or AUR is left alone.
 
-Homebrew and AUR update right away. winget users get the version once the pull request passes validation and is merged, usually within a day. The app updates itself from Homebrew and winget installs; on Arch, pacman updates it, and the AUR package removes the marker that the in-app updater uses on Linux.
+Homebrew and AUR update right away. winget users get the version once the pull request passes validation and a moderator merges it. Until the first version of the package is merged, only one pull request stays open: while it is, the workflow submits nothing, so that new versions do not pile up in the moderators' queue for new packages, which has taken about two months (December 2026). To give that pull request a newer version, replace the manifests on its branch in the fork, which keeps its age in the queue. The app updates itself from Homebrew and winget installs; on Arch, pacman updates it, and the AUR package removes the marker that the in-app updater uses on Linux.
 
 **AUR is not published yet**: AUR account registration was closed in November 2026. Until `AUR_SSH_PRIVATE_KEY` exists, the AUR job is skipped and the README lists no AUR command. Once registration reopens:
 

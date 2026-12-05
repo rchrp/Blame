@@ -123,15 +123,26 @@ jobs:
           name: packages
           path: packages
 
-      - name: Skip a version winget-pkgs already has
+      # Until the package is accepted, every version would be one more "new
+      # package" pull request in the same moderation queue.
+      - name: Skip a version winget-pkgs already has or is still reviewing
         id: existing
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh api "repos/microsoft/winget-pkgs/contents/manifests/b/Blame/Blame/$VERSION" > /dev/null 2>&1; then
+          package=repos/microsoft/winget-pkgs/contents/manifests/b/Blame/Blame
+          if gh api "$package/$VERSION" > /dev/null 2>&1; then
             echo "::notice::winget-pkgs already has Blame.Blame $VERSION"
             echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif ! gh api "$package" > /dev/null 2>&1; then
+            pending=$(gh api -X GET search/issues \
+              -f q="repo:microsoft/winget-pkgs is:pr is:open author:$GITHUB_REPOSITORY_OWNER in:title Blame.Blame" \
+              --jq '.items[0].html_url // empty')
+            if [[ -n "$pending" ]]; then
+              echo "::notice title=winget skipped::Blame.Blame is not accepted yet and $pending is still open: $VERSION is not submitted. See RELEASING.md."
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+            fi
           fi
 
       # Opens the pull request from the token owner's fork of winget-pkgs.
