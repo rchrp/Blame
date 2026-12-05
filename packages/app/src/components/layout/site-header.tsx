@@ -99,7 +99,9 @@ function WindowControlsButtons({
         size="icon-sm"
         title="Close"
         aria-label="Close"
-        onClick={controls.close}
+        // Never hand the bridge the click event: it cannot be copied across,
+        // and the call throws before it reaches the window.
+        onClick={() => controls.close()}
       >
         <XIcon />
       </Button>
