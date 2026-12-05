@@ -3,6 +3,7 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource-variable/source-sans-3";
 @import "@fontsource-variable/nunito-sans";
+@import "./window-chrome.css";
 
 @source "./";
 @source "../../pricing-card/src";
@@ -711,55 +712,6 @@
   .user-story-state-effect[data-story-state="in-review"] {
     background: oklch(0.7 0.18 250 / 35%);
     box-shadow: 0 0 0 1px oklch(0.7 0.17 250 / 12%);
-  }
-
-  [data-window-shell-bar] {
-    height: 0.875rem;
-    transition: height 180ms ease;
-  }
-
-  [data-compact-window-drag] {
-    -webkit-app-region: drag;
-  }
-
-  [data-compact-window-drag] button {
-    -webkit-app-region: no-drag;
-  }
-
-  [data-window-shell-bar][data-open="true"] {
-    height: calc(var(--spacing) * 12);
-  }
-
-  [data-window-shell-drag] {
-    -webkit-app-region: drag;
-    position: absolute;
-    inset: 0;
-  }
-
-  [data-window-shell-bar][data-open="true"] [data-window-shell-controls] {
-    opacity: 1;
-    transform: translateY(0);
-  }
-
-  [data-window-shell-controls] {
-    -webkit-app-region: no-drag;
-    opacity: 0;
-    pointer-events: none;
-    transform: translateY(calc(var(--spacing) * -2));
-  }
-
-  [data-window-shell-bar][data-open="true"] [data-window-shell-controls] {
-    pointer-events: auto;
-  }
-
-  [data-window-shell-inset] {
-    transition-property: margin-top, margin-left, width, height;
-    transition-duration: 180ms;
-    transition-timing-function: ease;
-  }
-
-  [data-window-shell-bar][data-open="true"] + [data-window-shell-inset] {
-    margin-top: calc(var(--spacing) * 12) !important;
   }
 
   [data-component="development-terminal"] textarea,

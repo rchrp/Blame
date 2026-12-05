@@ -72,6 +72,7 @@ import {
   type MainWindowPresentation,
   type MainWindowRole,
 } from "./main-window-presentation";
+import { mainWindowChrome } from "./main-window-chrome";
 import { cleanupThenQuit, quitAfterCleanup } from "./application-quit";
 import { createMainWindowNavigationGuard } from "./main-window-navigation";
 import {
@@ -256,7 +257,6 @@ function createMainWindow(
   registerMainWindowEvents(window);
   protectMainWindowNavigation(window);
   preventRendererTitleChanges(window);
-  hidePlatformWindowButtons(window);
   state?.manage(window);
   attachLiveLogWindow(window);
   offerGithubIssueOnRendererGone(window);
@@ -290,11 +290,9 @@ function mainWindowOptions(
     title: presentation.title,
     autoHideMenuBar: true,
     backgroundColor: "#00000000",
-    frame: false,
     fullscreenable: role === "workspace",
     maximizable: role === "workspace",
     resizable: presentation.resizable,
-    transparent: process.platform !== "win32",
     ...(role === "compact"
       ? { maxHeight: bounds.height, maxWidth: bounds.width }
       : {}),
@@ -305,9 +303,11 @@ function mainWindowOptions(
       preload: desktopResources.preload,
       sandbox: true,
     },
-    ...(process.platform === "win32" ? windowsWindowOptions() : {}),
-    ...(process.platform === "darwin" ? macosWindowOptions() : {}),
-    ...(process.platform === "linux" ? linuxWindowOptions() : {}),
+    ...mainWindowChrome({
+      linuxIcon: desktopResources.linuxWindowIcon,
+      platform: process.platform,
+      role,
+    }),
   };
 }
 
@@ -459,33 +459,6 @@ function showMainWindow() {
     return;
   }
   showPresentedWindow(mainWindow);
-}
-
-function windowsWindowOptions(): BrowserWindowConstructorOptions {
-  return {
-    backgroundMaterial: "acrylic",
-  };
-}
-
-function macosWindowOptions(): BrowserWindowConstructorOptions {
-  return {
-    vibrancy: "under-window",
-    visualEffectState: "active",
-  };
-}
-
-// The taskbar takes the icon from blame.desktop when it is installed. An
-// AppImage run without one still shows Blame's icon where the window's own
-// icon is read: X11, and Wayland compositors with xdg-toplevel-icon (KDE).
-function linuxWindowOptions(): BrowserWindowConstructorOptions {
-  return {
-    icon: desktopResources.linuxWindowIcon,
-  };
-}
-
-function hidePlatformWindowButtons(window: BrowserWindow) {
-  if (process.platform !== "darwin") return;
-  window.setWindowButtonVisibility(false);
 }
 
 function loadRenderer(

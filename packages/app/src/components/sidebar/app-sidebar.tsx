@@ -132,7 +132,7 @@ export function AppSidebar({
 
   return (
     <Sidebar collapsible="offcanvas" {...props}>
-      <SidebarHeader>
+      <SidebarHeader data-window-drag data-window-buttons-row>
         <SidebarMenu>
           <SidebarMenuItem>
             <ProjectSelector />

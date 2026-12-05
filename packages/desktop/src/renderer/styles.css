@@ -33,3 +33,10 @@ html[data-blame-opaque-window] .dark {
 [data-window-drag] :is(a, button, input, select, textarea, [role="button"]) {
   -webkit-app-region: no-drag;
 }
+
+/* A drag area ignores what is drawn over it: dialogs, menus and drawers,
+   which are mounted beside the app, keep their clicks. Zero specificity, so
+   a drag area of their own still counts. */
+:where(body > :not(#root), body > :not(#root) *) {
+  -webkit-app-region: no-drag;
+}

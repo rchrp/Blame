@@ -588,7 +588,7 @@ export function UserStoryDrawerPanel({
       }
     >
       <DrawerContent
-        className="story-drawer-surface overflow-hidden rounded-xl border bg-(--surface-fade-color) text-foreground outline-none data-[vaul-drawer-direction=right]:w-[min(var(--story-drawer-width,90rem),calc(100vw-1rem))] data-[vaul-drawer-direction=right]:sm:max-w-none"
+        className="story-drawer-surface overflow-hidden rounded-xl border bg-(--surface-fade-color) text-foreground outline-none data-[vaul-drawer-direction=right]:w-[min(var(--story-drawer-width,90rem),calc(100vw-1rem-env(titlebar-area-x,0px)))] data-[vaul-drawer-direction=right]:sm:max-w-none"
         overlayClassName="bg-black/30 dark:bg-black/50"
         style={drawerWidth.style}
       >

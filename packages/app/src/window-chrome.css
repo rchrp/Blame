@@ -1,0 +1,101 @@
+/* The window's own buttons. Unlayered, so these win over utility classes. */
+
+/* macOS: its buttons sit over the page, which leaves them the width that
+   env(titlebar-area-x) reports (0 in full screen and elsewhere). The sidebar
+   header and the page header share one row, on the buttons' centre line. */
+[data-blame-platform="darwin"] [data-window-buttons-row] {
+  height: var(--header-height);
+  justify-content: center;
+  padding-block: 0;
+  padding-left: max(
+    calc(var(--spacing) * 2),
+    calc(env(titlebar-area-x, 0px) - 0.75rem)
+  );
+}
+
+[data-window-header-row] {
+  transition: padding-left 200ms linear;
+}
+
+/* With the sidebar away, the page header is the row under the buttons. */
+[data-blame-platform="darwin"]
+  [data-slot="sidebar"][data-state="collapsed"]
+  ~ [data-slot="sidebar-inset"]
+  [data-window-header-row] {
+  padding-left: max(1.5rem, calc(env(titlebar-area-x, 0px) - 0.25rem));
+}
+
+/* Windows and Linux: the buttons slide in above the page. A drag area takes
+   the pointer from the page, so none of them overlaps a button or a trigger. */
+[data-window-shell] {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 60;
+  height: calc(var(--spacing) * 12);
+  /* A modal dialog turns the body's pointer events off. */
+  pointer-events: none;
+}
+
+[data-window-shell][data-beside-sidebar="true"] {
+  left: calc(var(--spacing) * 72);
+}
+
+[data-window-shell-trigger],
+[data-window-shell-controls] {
+  position: absolute;
+  top: 0;
+  right: 0;
+  -webkit-app-region: no-drag;
+}
+
+[data-window-shell-trigger] {
+  pointer-events: auto;
+}
+
+[data-window-shell-trigger="edge"] {
+  left: 0;
+  height: 0.625rem;
+}
+
+[data-window-shell-trigger="corner"] {
+  width: calc(var(--spacing) * 36);
+  height: 1.125rem;
+}
+
+[data-window-shell-drag] {
+  position: absolute;
+  inset: 0 calc(var(--spacing) * 36) 0 0;
+  pointer-events: auto;
+  -webkit-app-region: drag;
+}
+
+[data-window-shell-controls] {
+  opacity: 0;
+  transition: opacity 180ms ease;
+}
+
+[data-window-shell][data-open="true"] [data-window-shell-controls] {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+[data-window-shell-inset] {
+  transition-property: margin-top, margin-left, width, height;
+  transition-duration: 180ms;
+  transition-timing-function: ease;
+}
+
+/* The two-attribute selector outranks the inset's own margin utilities. */
+[data-window-shell-inset][data-window-shell-open="true"] {
+  margin-top: calc(var(--spacing) * 12);
+}
+
+[data-compact-window-drag] {
+  -webkit-app-region: drag;
+}
+
+[data-compact-window-drag] button {
+  -webkit-app-region: no-drag;
+}
