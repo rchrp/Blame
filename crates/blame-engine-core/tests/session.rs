@@ -9,7 +9,10 @@ use blame_engine_core::testing::{
     Behavior, ManualClock, Script, ScriptedProvider, ScriptedTools, Step, World, config,
     standard_specs,
 };
-use blame_engine_core::{ContextPolicy, RecoveryPolicy, Session, SessionEvent, WatchdogOptions};
+use blame_engine_core::{
+    ContextPolicy, EngineOptions, RecoveryPolicy, Session, SessionEvent, WatchdogOptions,
+};
+use blame_engine_protocol::catalog::Price;
 use blame_engine_protocol::{
     ApprovalDecision, ContextEdit, Delivery, Delta, ErrorKind, RecordBody, SessionActivity,
     SessionId, ToolOutcome, ToolSpec, TurnOutcome, Usage, WorkspaceRestore,
@@ -749,6 +752,72 @@ async fn a_full_context_is_compacted_before_the_next_request() {
     assert_eq!(user_texts(after).last().unwrap(), "second");
     assert!(through < records.len() as u64);
     check_invariants(&records, &sorted_specs());
+}
+
+fn long_history() -> Usage {
+    Usage {
+        input_tokens: Some(100_000),
+        output_tokens: Some(50),
+        ..Usage::default()
+    }
+}
+
+fn anthropic_price() -> Price {
+    Price {
+        input: 3_000_000,
+        output: 15_000_000,
+        cache_read: Some(300_000),
+        cache_write: Some(3_750_000),
+    }
+}
+
+#[tokio::test]
+async fn a_history_compacts_once_it_pays_with_no_context_limit() {
+    let world = World::new(ScriptedProvider::new().priced(anthropic_price()));
+    world
+        .provider
+        .push(Script::text("first answer").with_usage(long_history()))
+        .push(Script::text("the user said first"))
+        .push(Script::text("second answer"));
+    let session = create(&world).await;
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let records = session.records().await;
+    // About 100k tokens of history: past the best point (23k left plus
+    // 54.6k) at the start of a turn, and 45 requests to earn it back.
+    assert!(
+        records
+            .iter()
+            .any(|r| matches!(r.body, RecordBody::ContextCompacted { .. }))
+    );
+    let requests = world.provider.request_messages();
+    assert_eq!(requests.len(), 3);
+    assert!(user_texts(&requests[2])[0].starts_with(SUMMARY_PREAMBLE));
+    check_invariants(&records, &sorted_specs());
+}
+
+#[tokio::test]
+async fn a_session_about_to_end_keeps_its_history() {
+    let world = World::new(ScriptedProvider::new().priced(anthropic_price()));
+    world
+        .provider
+        .push(Script::text("first answer").with_usage(long_history()))
+        .push(Script::text("second answer"));
+    let mut options = EngineOptions::default();
+    let cost = options.compaction.cost.as_mut().unwrap();
+    cost.remaining_requests_by_purpose = vec![("development".into(), 2.0)];
+    let session = Session::create(world.ports(), options, sid(), config())
+        .await
+        .unwrap();
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let records = session.records().await;
+    assert!(
+        !records
+            .iter()
+            .any(|r| matches!(r.body, RecordBody::ContextCompacted { .. }))
+    );
+    assert_eq!(world.provider.request_messages().len(), 2);
 }
 
 #[tokio::test]

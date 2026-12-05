@@ -1,12 +1,15 @@
 //! Replacing the older part of the history by a summary the model writes.
 
 use super::{Inner, stream};
+use crate::compaction_cost::{CompactionCost, PriceRatios, Situation};
 use crate::error::EngineError;
 use crate::ports::{CachePlan, ModelRequest};
 use crate::projection::{View, cache_breakpoints, with_user_text};
 use crate::race::{Either, race};
+use blame_engine_protocol::catalog::Price;
 use blame_engine_protocol::{
-    AssistantBlock, ErrorKind, NoticeLevel, RecordBody, Seq, SessionActivity, Usage,
+    AssistantBlock, ErrorKind, NoticeLevel, RecordBody, Seq, SessionActivity, SessionConfig,
+    ToolSpec, Usage,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -149,11 +152,19 @@ async fn plan(inner: &Inner, reason: Reason) -> Result<Option<Seq>, EngineError>
     let view = View::new(&core.records);
     let options = &inner.options.compaction;
     let max = config.limits.max_context_tokens;
+    let keep = match (reason, max) {
+        (Reason::Overflow, _) => 0,
+        (_, Some(max)) => (max as f64 * options.keep_ratio) as u64,
+        (_, None) => options.keep_tokens_without_limit,
+    };
     let due = match reason {
         Reason::Auto => {
+            let estimate = view.estimate_tokens(&specs);
             core.compact_requested
-                || max.is_some_and(|max| {
-                    view.estimate_tokens(&specs) as f64 >= max as f64 * options.trigger_ratio
+                || max.is_some_and(|max| estimate as f64 >= max as f64 * options.trigger_ratio)
+                || options.cost.as_ref().is_some_and(|cost| {
+                    let prices = inner.ports.provider.price(&config.model);
+                    situation(&view, cost, &config, prices, estimate, keep, &specs).due()
                 })
         }
         Reason::Overflow | Reason::Manual => true,
@@ -161,17 +172,43 @@ async fn plan(inner: &Inner, reason: Reason) -> Result<Option<Seq>, EngineError>
     if !due {
         return Ok(None);
     }
-    let keep = match (reason, max) {
-        (Reason::Overflow, _) => 0,
-        (_, Some(max)) => (max as f64 * options.keep_ratio) as u64,
-        (_, None) => options.keep_tokens_without_limit,
-    };
     let Some(through) = view.compaction_cut(keep) else {
         return Ok(None);
     };
     drop(view);
     core.compact_requested = false;
     Ok(Some(through))
+}
+
+/// The facts the cost model decides on, for the next request of `view`.
+fn situation(
+    view: &View<'_>,
+    cost: &CompactionCost,
+    config: &SessionConfig,
+    price: Option<Price>,
+    estimate: u64,
+    keep: u64,
+    specs: &[ToolSpec],
+) -> Situation {
+    let summary = view
+        .compaction()
+        .map_or(cost.summary_tokens, |(_, summary)| {
+            (summary.len() / 4) as u64
+        });
+    Situation {
+        history: estimate.saturating_sub(view.prefix_tokens(specs)) as f64,
+        summary: summary as f64,
+        kept: keep as f64,
+        rework: cost.rework_tokens as f64,
+        growth: view.context_growth().unwrap_or(cost.growth_tokens as f64),
+        remaining: cost.remaining_requests(&config.purpose),
+        prices: price
+            .as_ref()
+            .and_then(PriceRatios::of)
+            .unwrap_or(cost.default_prices),
+        turn_start: view.at_turn_start(),
+        slack: cost.boundary_slack,
+    }
 }
 
 /// The request that summarises the history up to `end`, starting from

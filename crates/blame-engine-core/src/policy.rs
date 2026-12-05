@@ -1,6 +1,7 @@
 //! The knobs of the loop. None of them is stored: they describe this engine,
 //! not the session, and every decision they lead to is recorded.
 
+use crate::compaction_cost::CompactionCost;
 use crate::projection::View;
 use blame_engine_protocol::{ContextEdit, ErrorInfo, ToolSpec};
 use std::time::Duration;
@@ -94,6 +95,10 @@ pub struct CompactionOptions {
     pub keep_tokens_without_limit: u64,
     /// Sent after the history to obtain the summary.
     pub instruction: String,
+    /// Compact as soon as it pays, by the cost model of
+    /// [`crate::compaction_cost`], before the context fills. `None` leaves
+    /// only `trigger_ratio`.
+    pub cost: Option<CompactionCost>,
 }
 
 impl Default for CompactionOptions {
@@ -107,6 +112,7 @@ what was decided, what was done (files changed, commands run and their results),
 to do, and anything the user asked you to remember. Answer with the summary only, and do not \
 call any tool."
                 .into(),
+            cost: Some(CompactionCost::default()),
         }
     }
 }

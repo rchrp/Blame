@@ -795,8 +795,7 @@ impl<'a> View<'a> {
     /// It uses the provider's own count of the latest reply when nothing has
     /// reshaped the history since, and four bytes a token for the rest.
     pub fn estimate_tokens(&self, tools: &[ToolSpec]) -> u64 {
-        let fixed = self.config.map_or(0, |c| c.system_prompt.len())
-            + serde_json::to_vec(tools).map_or(0, |bytes| bytes.len());
+        let fixed = self.prefix_bytes(tools);
         let last_reply = self.items.iter().rposition(|item| {
             matches!(
                 item.record().map(|r| &r.body),
@@ -840,6 +839,70 @@ impl<'a> View<'a> {
                 ((fixed + messages) / 4) as u64
             }
         }
+    }
+
+    /// The system prompt and tools, which a compaction leaves in place.
+    pub fn prefix_tokens(&self, tools: &[ToolSpec]) -> u64 {
+        (self.prefix_bytes(tools) / 4) as u64
+    }
+
+    fn prefix_bytes(&self, tools: &[ToolSpec]) -> usize {
+        self.config.map_or(0, |c| c.system_prompt.len())
+            + serde_json::to_vec(tools).map_or(0, |bytes| bytes.len())
+    }
+
+    /// How much the context grew per request since the history last took a
+    /// new shape (a compaction or a rewind), from the provider's counts.
+    /// `None` until four requests show it.
+    pub fn context_growth(&self) -> Option<f64> {
+        let since = self
+            .items
+            .iter()
+            .rposition(|item| {
+                matches!(
+                    item,
+                    Item::Boundary { .. }
+                        | Item::Record(Record {
+                            body: RecordBody::ContextCompacted { .. },
+                            ..
+                        })
+                )
+            })
+            .map_or(0, |index| index + 1);
+        let sizes: Vec<u64> = self.items[since..]
+            .iter()
+            .filter_map(|item| match item.record().map(|r| &r.body) {
+                Some(RecordBody::AssistantMessage { usage, .. })
+                    if usage.input_tokens.is_some() =>
+                {
+                    Some(
+                        usage.input_tokens.unwrap_or(0)
+                            + usage.cache_read_tokens.unwrap_or(0)
+                            + usage.cache_write_tokens.unwrap_or(0),
+                    )
+                }
+                _ => None,
+            })
+            .collect();
+        let (first, last) = (sizes.first()?, sizes.last()?);
+        (sizes.len() >= 4)
+            .then(|| (*last as f64 - *first as f64).max(0.0) / (sizes.len() - 1) as f64)
+    }
+
+    /// Whether the next request is the first of its turn.
+    pub fn at_turn_start(&self) -> bool {
+        self.items
+            .iter()
+            .rev()
+            .find_map(|item| match item.record().map(|r| &r.body) {
+                Some(RecordBody::RequestStarted { .. }) => Some(false),
+                Some(RecordBody::UserMessage {
+                    delivery: blame_engine_protocol::Delivery::Turn,
+                    ..
+                }) => Some(true),
+                _ => None,
+            })
+            .unwrap_or(false)
     }
 
     /// Where a compaction may end so that roughly `keep_tokens` of the most
