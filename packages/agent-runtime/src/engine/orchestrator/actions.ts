@@ -707,6 +707,14 @@ async function isolatedRunMode(
     preferences?.runMode && preferences.runMode !== "direct"
       ? preferences.runMode
       : "local-container";
+  // A Cloud Sandbox story is its own sandbox's to run, and the server there
+  // has no conversation of the epic: it holds the story as run elsewhere,
+  // for ever, and nothing tells the orchestrator.
+  if (mode === "vercel-compose")
+    throw refused(
+      "The person's run mode is Cloud Sandbox, and an epic's stories cannot run there yet: they would never start.",
+      "Ask the person to choose Local Container on any story (new stories take the last run mode chosen).",
+    );
   const { connection } = desk.stories.context();
   const snapshot = await storyApi(connection).initialization(epic.projectId);
   const decision = initializationDecision(

@@ -65,6 +65,8 @@ type Setup = {
   statuses?: Record<string, Partial<Status> & Record<string, unknown>>;
   /** The ranking's models (cheap, middle, smart by default). */
   ranking?: string[];
+  /** Where the person's new stories run (Local Container by default). */
+  runMode?: "local-container" | "vercel-compose";
   /** The account's agent model, as the windows give it. */
   agentModel?: { providerId: string; modelId: string } | null;
   /** Branches the project already has. */
@@ -296,7 +298,7 @@ async function desk(setup: Setup = {}) {
       : setup.agentModel
         ? { agentModel: setup.agentModel }
         : {}),
-    runMode: "local-container",
+    runMode: setup.runMode ?? "local-container",
   });
   const settings: OrchestratorSettings = {
     workspace: { root: "/a", location: "host" },
@@ -592,6 +594,32 @@ describe("creating and changing stories", () => {
       reason: "r",
       stories: [newStory({ hold: true })],
     });
+  });
+
+  it("refuses to create or queue a story while the run mode is Cloud Sandbox, where it would never start", async () => {
+    const { run, api } = await desk({
+      runMode: "vercel-compose",
+      rows: [row("s1", "a", { epicId, status: "backlog" })],
+    });
+    await assert.rejects(
+      run("create_stories", { reason: "r", stories: [newStory()] }),
+      /an epic's stories cannot run there yet/,
+    );
+    await assert.rejects(
+      run("update_story", { reason: "r", storyId: "s1", queue: true }),
+      /an epic's stories cannot run there yet/,
+    );
+    assert.equal(api.stories.get("s1")!.status, "backlog");
+    // Held stories wait for a run mode that can start them: none is kept.
+    await run("create_stories", {
+      reason: "r",
+      stories: [newStory({ hold: true })],
+    });
+    const held = [...api.stories.values()].find(
+      (story) => story.title === "A",
+    )!;
+    assert.equal(held.status, "backlog");
+    assert.equal(held.runMode ?? null, null);
   });
 
   it("refuses when no model can run the stories, or only the account's on a provider the epic does not allow", async () => {
