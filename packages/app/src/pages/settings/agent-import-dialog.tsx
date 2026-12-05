@@ -58,7 +58,7 @@ export function AgentImportButton({
         Import from other tools
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>Import from other tools</DialogTitle>
             <DialogDescription>

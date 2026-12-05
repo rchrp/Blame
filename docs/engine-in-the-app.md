@@ -945,7 +945,14 @@ Amp, Copilot CLI: each is one more entry in the table if wanted) and Crush
 What has no equivalent is listed, not imported: global instructions
 (`CLAUDE.md`, `AGENTS.md`: Blame has no place for them, its personalization
 is four notches), Claude subagents, plugins, hooks, settings, Claude desktop
-extensions (`.mcpb`), servers the Codex app bundles. Connectors kept on
+extensions (`.mcpb`), servers the Codex app bundles, and Claude's own skills
+for its apps (`agent-import/claude-skills.ts`): among the skills claude.ai
+syncs into `~/.claude/skills/synced`, those its `manifest.json` marks
+`anthropic` and that drive tools only Claude has (its browser pane, Claude in
+Chrome, computer use, connectors, memory) are left out, as is any skill
+naming those tools wherever it was copied; Claude's other skills (pdf, docx,
+deep-research…) are offered unticked, the catalogue's ones with a pointer to
+it. Connectors kept on
 claude.ai or in ChatGPT are server-side and not on the disk at all. OAuth
 sessions are not copied (the tokens sit in each tool's keychain): the person
 authorizes again.

@@ -34,6 +34,11 @@ import {
 } from "./files.ts";
 import { findCommands, findSkills, type FoundSkill } from "./skills.ts";
 import {
+  claudeSyncedSkills,
+  drivesClaude,
+  hiddenClaudeSkills,
+} from "./claude-skills.ts";
+import {
   parseCodexConfig,
   parseJsonc,
   parseServersTable,
@@ -61,7 +66,25 @@ export async function collectSources(scan: ScanEnvironment) {
       zed(scan),
     ])
   ).map(withoutCredentialUrls);
-  return sources;
+  return Promise.all(sources.map(withoutClaudeAppSkills));
+}
+
+// A skill written for Claude's own tools (its browser, Claude in Chrome,
+// computer use) is left out wherever it was copied to.
+async function withoutClaudeAppSkills(
+  source: CollectedSource,
+): Promise<CollectedSource> {
+  const hidden: string[] = [];
+  const kept: FoundSkill[] = [];
+  for (const skill of source.skills)
+    if (await drivesClaude(skill)) hidden.push(skill.name);
+    else kept.push(skill);
+  if (!hidden.length) return source;
+  return {
+    ...source,
+    skills: kept,
+    unsupported: [...source.unsupported, ...hiddenClaudeSkills(hidden)],
+  };
 }
 
 // Settings → MCP syncs a signed-in account's server addresses with Blame's
@@ -147,11 +170,18 @@ async function claudeCode(scan: ScanEnvironment) {
       description: skill.description,
       kind: "skill",
     });
-  source.skills.push(
-    ...(await findSkills(p.join(skillsRoot, "synced"), scan, { depth: 2 })).map(
-      (skill) => ({ ...skill, key: `synced/${skill.key}` }),
-    ),
+  // claude.ai's own skills among them are hidden or offered unticked.
+  const synced = await claudeSyncedSkills(
+    await findSkills(p.join(skillsRoot, "synced"), scan, { depth: 2 }),
+    scan,
   );
+  source.skills.push(
+    ...synced.offered.map((skill) => ({
+      ...skill,
+      key: `synced/${skill.key}`,
+    })),
+  );
+  source.unsupported.push(...hiddenClaudeSkills(synced.hidden));
   for (const command of await findCommands(p.join(folder, "commands")))
     source.inPlace.push({ ...command, kind: "command" });
 

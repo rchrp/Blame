@@ -146,8 +146,8 @@ async function plan(
           state,
           summary: skill.description ?? "",
           secrets: [],
-          warnings: [],
-          defaultSelected: state === "new",
+          warnings: skill.untickedBecause ? [skill.untickedBecause] : [],
+          defaultSelected: state === "new" && !skill.untickedBecause,
           renameTo:
             state === "conflict"
               ? uniqueSkillName(

@@ -26,6 +26,8 @@ export type FoundSkill = {
   description?: string;
   directory: string;
   file: string;
+  /** Offered, but not ticked: why, said under its row. */
+  untickedBecause?: string;
 };
 
 const maxFiles = 2000;

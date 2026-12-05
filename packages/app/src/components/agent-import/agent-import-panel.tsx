@@ -120,16 +120,21 @@ export function AgentImportPanel({
         <p className="text-sm text-foreground/65">
           Pick the tools to bring your setup from.
         </p>
-        <ul className="grid max-h-[24rem] grid-cols-2 gap-2 overflow-y-auto pr-1 sm:grid-cols-3">
-          {sortedSources(scan.sources).map((source) => (
-            <SourceTile
-              key={source.id}
-              source={source}
-              selected={picked.has(source.id)}
-              onToggle={() => togglePicked(source.id)}
-            />
-          ))}
-        </ul>
+        {/* Rows of one height, the tallest tile's, so every tile is the
+            same size: the scroll is on the wrapper, which leaves the
+            grid's own height free. */}
+        <div className="max-h-[24rem] overflow-y-auto pr-1">
+          <ul className="grid auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3">
+            {sortedSources(scan.sources).map((source) => (
+              <SourceTile
+                key={source.id}
+                source={source}
+                selected={picked.has(source.id)}
+                onToggle={() => togglePicked(source.id)}
+              />
+            ))}
+          </ul>
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button
             className="h-10 rounded-full px-5"
@@ -256,17 +261,17 @@ function SourceTile({
 }) {
   const available = sourceStatus(source) === "available"
   return (
-    <li>
+    <li className="flex">
       <button
         type="button"
         disabled={!available}
         aria-pressed={available ? selected : undefined}
         onClick={onToggle}
         className={cn(
-          "relative flex w-full flex-col items-center gap-2 rounded-2xl border p-3 text-center transition-colors",
+          "relative flex w-full flex-col items-center justify-start gap-2 rounded-2xl border p-3 text-center transition-colors",
           available
             ? "border-foreground/10 bg-foreground/[0.03] hover:bg-foreground/[0.06]"
-            : "cursor-not-allowed border-transparent opacity-60",
+            : "cursor-not-allowed border-foreground/[0.06] opacity-60",
           available &&
             selected &&
             "border-primary/60 bg-primary/10 hover:bg-primary/10"
