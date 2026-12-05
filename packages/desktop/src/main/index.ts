@@ -72,6 +72,7 @@ import {
   type MainWindowPresentation,
   type MainWindowRole,
 } from "./main-window-presentation";
+import { cleanupThenQuit, quitAfterCleanup } from "./application-quit";
 import { createMainWindowNavigationGuard } from "./main-window-navigation";
 import {
   appWindowWithProject,
@@ -711,16 +712,30 @@ function getEventWindow(event: IpcMainInvokeEvent | IpcMainEvent) {
   return BrowserWindow.fromWebContents(event.sender);
 }
 
-async function quitGracefully() {
+function quitGracefully() {
   shutdownRequested = true;
-  await shutdownApplication();
-  readyToQuit = true;
-  app.quit();
+  return quitAfterCleanup({
+    cleanup: shutdownApplication,
+    onError: logShutdownError,
+    platform: process.platform,
+    quit() {
+      readyToQuit = true;
+      app.quit();
+    },
+    windows: BrowserWindow.getAllWindows(),
+  });
 }
 
-async function exitFromSignal() {
-  await shutdownApplication();
-  app.exit(0);
+function exitFromSignal() {
+  return cleanupThenQuit({
+    cleanup: shutdownApplication,
+    onError: logShutdownError,
+    quit: () => app.exit(0),
+  });
+}
+
+function logShutdownError(error: unknown) {
+  log.error("The shutdown cleanup failed", error);
 }
 
 function shutdownApplication() {
