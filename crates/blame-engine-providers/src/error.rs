@@ -194,6 +194,15 @@ pub(crate) fn classify(report: &ErrorReport) -> ErrorKind {
         "payment required",
         "insufficient credits",
     ]);
+    // llama.cpp names its own type, and words one case in a way the common
+    // list does not know ("input (N tokens) is larger than the max context
+    // size").
+    let overflow = report.is_context_overflow()
+        || code == "exceed_context_size_error"
+        || says(&[
+            "exceed_context_size_error",
+            "larger than the max context size",
+        ]);
     // Gemini words a per-minute limit as an exceeded quota, but says when
     // to try again; an exhausted balance gives no time.
     let exhausted = code == "insufficient_quota"
@@ -219,7 +228,7 @@ pub(crate) fn classify(report: &ErrorReport) -> ErrorKind {
         // Anthropic's 529 and every other server-side failure: the same
         // request can succeed once the provider recovers.
         Some(500..=599) => ErrorKind::Overloaded,
-        Some(_) if report.is_context_overflow() => ErrorKind::ContextOverflow,
+        Some(_) if overflow => ErrorKind::ContextOverflow,
         Some(_) if billing => ErrorKind::Billing,
         // Gemini answers a bad key with 400 INVALID_ARGUMENT.
         Some(_) if says(&["api_key_invalid", "api key not valid"]) => ErrorKind::Authentication,
@@ -242,7 +251,7 @@ pub(crate) fn classify(report: &ErrorReport) -> ErrorKind {
             | "unauthenticated"
             | "permission_denied" => ErrorKind::Authentication,
             _ if billing => ErrorKind::Billing,
-            _ if report.is_context_overflow() => ErrorKind::ContextOverflow,
+            _ if overflow => ErrorKind::ContextOverflow,
             "invalid_request_error" | "invalid_request" | "invalid_argument" => {
                 ErrorKind::InvalidRequest
             }

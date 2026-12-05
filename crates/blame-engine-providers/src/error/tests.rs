@@ -83,6 +83,29 @@ fn http_replies_are_classified_by_status_code_and_wording() {
             ),
             ErrorKind::ContextOverflow,
         ),
+        // llama-server, in both of its wordings.
+        (
+            400,
+            serde_json::json!({"error": {
+                "code": 400,
+                "message": "request (40100 tokens) exceeds the available context size (32768 tokens), try increasing it",
+                "type": "exceed_context_size_error",
+                "n_prompt_tokens": 40100,
+                "n_ctx": 32768,
+            }})
+            .to_string(),
+            ErrorKind::ContextOverflow,
+        ),
+        (
+            400,
+            serde_json::json!({"error": {
+                "code": 400,
+                "message": "input (40100 tokens) is larger than the max context size (32768 tokens). skipping",
+                "type": "exceed_context_size_error",
+            }})
+            .to_string(),
+            ErrorKind::ContextOverflow,
+        ),
         (
             413,
             anthropic(
