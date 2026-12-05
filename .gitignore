@@ -48,6 +48,9 @@ yarn-error.log*
 # Local Claude Code files
 /.claude/
 
+# Local scratch files at the repository root
+/tmp/
+
 # Added by code-review-graph
 .code-review-graph/
 .env*

@@ -25,7 +25,6 @@
     "test:release": "node --test scripts/sandbox-runner-pin.test.mjs scripts/release-preflight.test.mjs scripts/macos-signing.test.mjs scripts/desktop-release.test.mjs scripts/windows-signing.test.mjs scripts/lima-image-chroot.test.mjs scripts/preview-image-pins.test.mjs scripts/packaging.test.mjs scripts/build-engine-binaries.test.mjs",
     "verify:runtime:macos": "node scripts/macos-runtime-image.mjs verify",
     "check:line-budgets": "node scripts/check-line-budgets.mjs",
-    "licenses:extract": "node scripts/extract-open-source-projects.mjs",
     "benchmark:agent": "node packages/benchmark-runner/dist/cli.js",
     "benchmark:agent:bundle": "node scripts/headless-benchmark-payload.mjs",
     "benchmark:corpus": "node tools/terminal_bench/corpus/run-corpus.mjs",
