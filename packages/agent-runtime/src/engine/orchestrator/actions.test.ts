@@ -1334,6 +1334,36 @@ describe("the budget, the gate and what is kept", () => {
     );
   });
 
+  it("calls a story held only while the gate holds it, though the queue still says so", async () => {
+    const { orchestrator, epics, stories, report } = await desk({
+      epic: { status: "paused" },
+      rows: [row("s1", "a", { epicId, status: "ready" })],
+    });
+    const waitsForEpic = () =>
+      stories
+        .queueState()
+        .waiting.some(
+          (wait) => wait.storyId === "s1" && wait.reason.kind === "epic",
+        );
+    await settle(waitsForEpic, "the queue to say why");
+    const story = stories.epicStories(epicId)[0]!;
+    assert.equal(orchestrator.blocked(story), true);
+    // The queue keeps the gate's answer until it looks again, which an epic
+    // found again (its kept file lost) or resumed gives no more by then.
+    stories.retry = () => undefined;
+    epics.get(epicId)!.status = "active";
+    await orchestrator.changed(epicId);
+    assert.ok(waitsForEpic());
+    assert.equal(orchestrator.holds(story), undefined);
+    assert.equal(orchestrator.blocked(story), false);
+    assert.equal((await orchestrator.epicState(epicId)).blocked, undefined);
+    const board = await report("epic_board", {});
+    assert.equal(
+      (board.stories as Array<{ waitsFor?: string }>)[0]!.waitsFor,
+      undefined,
+    );
+  });
+
   it("keeps an epic's story out of the person's folder when the preview environment broke after it was created", async () => {
     const { stories } = await desk({
       environment: false,

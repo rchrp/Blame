@@ -63,6 +63,19 @@ export function epicHold(input: {
 }
 
 /**
+ * Why a queued story waits now. The queue keeps the gate's answer from its
+ * last look until it looks again: by then an epic found again (its kept
+ * file lost), resumed or given more budget may hold nothing any more, and
+ * its orchestrator would be told that its own epic runs elsewhere.
+ */
+export function waitNow(
+  reason: StoryWaitReason | undefined,
+  hold: (epicId: string) => StoryWaitReason | undefined,
+) {
+  return reason?.kind === "epic" ? hold(reason.epicId) : reason;
+}
+
+/**
  * The waits of the epic's queued stories that only the person ends, with
  * the reason in words. The epic's pause is left out: the person chose it,
  * and "needs you" would misread it (the stories still do not start by
@@ -72,8 +85,11 @@ export function blockedStories(
   stories: readonly HostStory[],
   waits: readonly StoryWaiting[],
   stuck: (storyId: string) => boolean,
+  hold: (epicId: string) => StoryWaitReason | undefined,
 ) {
-  const byId = new Map(waits.map((wait) => [wait.storyId, wait.reason]));
+  const byId = new Map(
+    waits.map((wait) => [wait.storyId, waitNow(wait.reason, hold)]),
+  );
   return stories.flatMap((story) => {
     const reason = byId.get(story.id);
     if (story.status !== "ready" || !reason) return [];

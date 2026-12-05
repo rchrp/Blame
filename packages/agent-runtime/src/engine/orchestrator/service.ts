@@ -45,7 +45,6 @@ import {
   idleSignature,
   idleTold,
   wakeDue,
-  waitsForPerson,
   wakeStory,
 } from "./board.js";
 import { rebuildEntry } from "./adopt.js";
@@ -384,14 +383,7 @@ export class Orchestrator {
 
   /** A queued story that will not start by itself: held, waiting for the person, or failing to start. */
   blocked(story: HostStory): boolean {
-    if (this.holds(story)) return true;
-    const wait = this.host.stories
-      .queueState()
-      .waiting.find((item) => item.storyId === story.id);
-    return (
-      waitsForPerson(wait?.reason) ||
-      (wait?.reason.kind === "error" && this.failing.stuck(story.id))
-    );
+    return Boolean(this.holds(story)) || this.blockedOf([story]).length > 0;
   }
 
   /** Signed in: every epic run here is looked at. */
@@ -842,6 +834,7 @@ export class Orchestrator {
       stories,
       this.host.stories.queueState().waiting,
       (storyId) => this.failing.stuck(storyId),
+      (epicId) => this.holds({ epicId } as HostStory),
     );
   }
 

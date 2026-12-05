@@ -25,7 +25,7 @@ import type { StoryService } from "../stories/service.js";
 import { storyDisplayId, type HostStory } from "../stories/story.js";
 import { epicCounts, epicHasWork, outcomeFacts, storyWorks } from "./board.js";
 import { ensureBranch, type GitRun } from "./branch.js";
-import { waitWords } from "./gate.js";
+import { waitNow, waitWords } from "./gate.js";
 import type { EpicReading } from "./reading.js";
 import type { Orchestrator } from "./service.js";
 import type { OrchestratorState } from "./state.js";
@@ -75,7 +75,9 @@ export async function epicBoard(desk: EpicDesk) {
           session: status.session,
           turn: last.turn,
         });
-      const wait = waiting.get(story.id)?.reason;
+      const wait = waitNow(waiting.get(story.id)?.reason, (epicId) =>
+        desk.holds({ epicId } as HostStory),
+      );
       return {
         id: story.id,
         number: storyDisplayId(story),
