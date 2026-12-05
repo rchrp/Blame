@@ -3,7 +3,10 @@ use crate::ports::{
     Clock, ModelEvent, ModelMessage, ModelProvider, ModelRequest, ModelStream, ProviderError,
 };
 use async_trait::async_trait;
-use blame_engine_protocol::{AssistantBlock, BlockKind, ErrorKind, StopReason, ToolCallId, Usage};
+use blame_engine_protocol::catalog::Price;
+use blame_engine_protocol::{
+    AssistantBlock, BlockKind, ErrorKind, ModelRef, StopReason, ToolCallId, Usage,
+};
 use futures_core::Stream;
 use serde_json::Value;
 use std::collections::VecDeque;
@@ -184,6 +187,7 @@ pub struct ScriptedProvider {
     responder: Option<Arc<Responder>>,
     clock: Option<ManualClock>,
     forces_tools: bool,
+    price: Option<Price>,
 }
 
 #[derive(Default)]
@@ -208,6 +212,12 @@ impl ScriptedProvider {
     /// Says it can force the tool a reply calls, as the OpenAI API can.
     pub fn forcing_tools(mut self) -> Self {
         self.forces_tools = true;
+        self
+    }
+
+    /// Lists every model at `price`.
+    pub fn priced(mut self, price: Price) -> Self {
+        self.price = Some(price);
         self
     }
 
@@ -242,6 +252,10 @@ impl ScriptedProvider {
 
 #[async_trait]
 impl ModelProvider for ScriptedProvider {
+    fn price(&self, _model: &ModelRef) -> Option<Price> {
+        self.price
+    }
+
     async fn stream(&self, request: ModelRequest) -> Result<ModelStream, ProviderError> {
         let script = {
             let mut state = self.state();

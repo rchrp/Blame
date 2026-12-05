@@ -145,6 +145,23 @@ impl Catalog {
             .any(|info| info.images && (info.id == id || Some(info.id.as_str()) == base))
     }
 
+    /// The list price of `model`: its vendor's for a subscription, which
+    /// bills none, since what counts is how its prices compare (a cached
+    /// read against a fresh token). `None` for a model listed nowhere.
+    pub fn list_price(&self, model: &ModelRef) -> Option<Price> {
+        let kind = ProviderKind::from_id(&model.provider)?;
+        let id = model.model.as_str();
+        let base = listing::snapshot_of(id);
+        sources::source(kind).data_vendors().find_map(|vendor| {
+            let provider = ProviderId::catalog(vendor)?;
+            let found = self
+                .facts
+                .get(provider, id)
+                .or_else(|| base.and_then(|base| self.facts.get(provider, base)))?;
+            found.spec.pricing.as_ref().map(listing::price)
+        })
+    }
+
     /// The list a client is given.
     pub fn listing(&self, refresh_error: Option<String>) -> ModelCatalog {
         ModelCatalog {

@@ -256,6 +256,13 @@ impl ModelProvider for ProviderRouter {
         self.options.catalog.current().reads_images(model)
     }
 
+    fn price(
+        &self,
+        model: &blame_engine_protocol::ModelRef,
+    ) -> Option<blame_engine_protocol::catalog::Price> {
+        self.options.catalog.current().list_price(model)
+    }
+
     async fn stream(&self, request: ModelRequest) -> Result<ModelStream, ProviderError> {
         let id = request.model.provider.clone();
         // The loop keys the prompt cache by session.

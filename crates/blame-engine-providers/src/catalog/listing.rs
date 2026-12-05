@@ -4,7 +4,7 @@ use super::sources::{self, Source};
 use super::{Catalog, ModelInfo, Price, ProviderInfo, ReasoningInfo};
 use crate::registry::ProviderKind;
 use blame_engine_protocol::ReasoningEffort;
-use rig_core::catalog::{ModelSpec, ReasoningSupport};
+use rig_core::catalog::{ModelSpec, Pricing, ReasoningSupport};
 use rig_core::completion::Effort;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -113,16 +113,7 @@ fn model(spec: &ModelSpec, source: &Source) -> ModelInfo {
         images: spec.input.image,
         pdf: spec.input.pdf,
         reasoning: reasoning(&spec.reasoning),
-        price: spec
-            .pricing
-            .as_ref()
-            .filter(|_| source.priced)
-            .map(|pricing| Price {
-                input: micro(pricing.input),
-                output: micro(pricing.output),
-                cache_read: pricing.cache_read.map(micro),
-                cache_write: pricing.cache_write.map(micro),
-            }),
+        price: spec.pricing.as_ref().filter(|_| source.priced).map(price),
         release_date: details.release_date.clone(),
         status: details
             .status
@@ -190,6 +181,15 @@ pub(crate) fn effort(effort: Effort) -> Option<ReasoningEffort> {
         #[allow(unreachable_patterns)]
         _ => return None,
     })
+}
+
+pub(super) fn price(pricing: &Pricing) -> Price {
+    Price {
+        input: micro(pricing.input),
+        output: micro(pricing.output),
+        cache_read: pricing.cache_read.map(micro),
+        cache_write: pricing.cache_write.map(micro),
+    }
 }
 
 fn micro(usd_per_million: f64) -> u64 {

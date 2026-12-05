@@ -54,3 +54,39 @@ fn a_model_reads_images_as_its_provider_lists_it() {
     let catalog = Catalog::read(data, Meta::default(), CatalogSource::ModelsDev).expect("reads");
     assert!(!catalog.reads_images(&model("openai", "gpt-text-only")));
 }
+
+#[test]
+fn a_subscription_s_model_has_its_vendor_s_list_price() {
+    let model = |provider: &str, model: &str| ModelRef {
+        provider: provider.into(),
+        model: model.into(),
+    };
+    let snapshot = Catalog::snapshot();
+    let sonnet = Price {
+        input: 3_000_000,
+        output: 15_000_000,
+        cache_read: Some(300_000),
+        cache_write: Some(3_750_000),
+    };
+    assert_eq!(
+        snapshot.list_price(&model("anthropic", "claude-sonnet-4-6")),
+        Some(sonnet)
+    );
+    // The plan bills nothing, but its tokens compare as Anthropic's do.
+    assert_eq!(
+        snapshot.list_price(&model("claude-code", "claude-sonnet-4-6")),
+        Some(sonnet)
+    );
+    let mini = snapshot
+        .list_price(&model("chatgpt", "gpt-5.4-mini"))
+        .expect("openai's price");
+    assert_eq!(mini.cache_write, None);
+    assert_eq!(
+        snapshot.list_price(&model("anthropic", "claude-unlisted")),
+        None
+    );
+    assert_eq!(
+        snapshot.list_price(&model("nowhere", "claude-sonnet-4-6")),
+        None
+    );
+}

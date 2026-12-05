@@ -2,7 +2,7 @@ use super::store::BlobSource;
 use async_trait::async_trait;
 use blame_engine_protocol::{
     AssistantBlock, BlockKind, ErrorInfo, ErrorKind, ModelRef, ReasoningEffort, StopReason,
-    ToolCallId, ToolOutcome, ToolResultBlock, ToolSpec, Usage, UserBlock,
+    ToolCallId, ToolOutcome, ToolResultBlock, ToolSpec, Usage, UserBlock, catalog::Price,
 };
 use futures_core::Stream;
 use std::pin::Pin;
@@ -139,5 +139,12 @@ pub trait ModelProvider: Send + Sync {
     /// that does ([`super::ToolInvocation::images`]).
     fn reads_images(&self, _model: &ModelRef) -> bool {
         false
+    }
+
+    /// The list price of `model`, its vendor's for a model a subscription
+    /// serves: only the ratios between its prices are used, to weigh one
+    /// way of sending the context against another. `None` when unknown.
+    fn price(&self, _model: &ModelRef) -> Option<Price> {
+        None
     }
 }

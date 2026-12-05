@@ -6,6 +6,7 @@ use crate::wire::Wire;
 use crate::{request, stream};
 use async_trait::async_trait;
 use blame_engine_core::ports::{ModelProvider, ModelRequest, ModelStream, ProviderError};
+use blame_engine_protocol::catalog::Price;
 use blame_engine_protocol::rpc::Credential;
 use blame_engine_protocol::{ErrorKind, ModelRef};
 use rig_core::providers::anthropic::completion::CacheTtl;
@@ -342,6 +343,10 @@ pub fn forces_tool(model: &ModelRef) -> bool {
 impl ModelProvider for Provider {
     fn forces_tool(&self, model: &ModelRef) -> bool {
         forces_tool(model)
+    }
+
+    fn price(&self, model: &ModelRef) -> Option<Price> {
+        self.catalog.current().list_price(model)
     }
 
     async fn stream(&self, request: ModelRequest) -> Result<ModelStream, ProviderError> {

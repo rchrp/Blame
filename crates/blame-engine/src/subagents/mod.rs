@@ -467,4 +467,8 @@ impl ModelProvider for AsLead {
     fn reads_images(&self, model: &ModelRef) -> bool {
         self.inner.reads_images(model)
     }
+
+    fn price(&self, model: &ModelRef) -> Option<blame_engine_protocol::catalog::Price> {
+        self.inner.price(model)
+    }
 }
