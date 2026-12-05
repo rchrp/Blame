@@ -40,6 +40,7 @@ pub(super) async fn run(
     cancel: &CancellationToken,
 ) -> End {
     let provider = inner.ports.provider.clone();
+    let sent_at = inner.ports.clock.now_ms();
     let mut stream = match guarded(inner, provider.stream(request), cancel).await {
         Waited::Done(Ok(stream)) => stream,
         Waited::Done(Err(error)) => return End::Failed(error.into()),
@@ -49,6 +50,8 @@ pub(super) async fn run(
     let mut blocks: BTreeMap<u32, AssistantBlock> = BTreeMap::new();
     let mut ids: BTreeMap<u32, ToolCallId> = BTreeMap::new();
     let mut streaming = false;
+    let mut first_at = None;
+    let mut reasoning_shown = false;
     loop {
         let next = poll_fn(|cx| stream.as_mut().poll_next(cx));
         let event = match guarded(inner, next, cancel).await {
@@ -66,6 +69,7 @@ pub(super) async fn run(
             Waited::Stalled(error) => return End::Failed(error),
             Waited::Cancelled => return End::Cancelled,
         };
+        first_at.get_or_insert_with(|| inner.ports.clock.now_ms());
         if !streaming && forward.is_some() {
             streaming = true;
             inner.set_activity(SessionActivity::Streaming);
@@ -94,6 +98,7 @@ pub(super) async fn run(
                 }
             }
             ModelEvent::ReasoningDelta { index, text } => {
+                reasoning_shown = true;
                 if let Some(request) = forward {
                     inner.delta(Delta::Reasoning {
                         request: request.clone(),
@@ -117,7 +122,17 @@ pub(super) async fn run(
                 }
                 blocks.insert(index, block);
             }
-            ModelEvent::Finished { stop, usage } => {
+            ModelEvent::Finished { stop, mut usage } => {
+                // Reasoning the model kept to itself was written before its
+                // first event: its time counts from the request.
+                let hidden = usage.reasoning_tokens.unwrap_or(0) > 0 && !reasoning_shown;
+                let start = if hidden {
+                    sent_at
+                } else {
+                    first_at.unwrap_or(sent_at)
+                };
+                let took = inner.ports.clock.now_ms().saturating_sub(start);
+                usage.generation_ms = (took > 0).then_some(took);
                 return End::Reply {
                     blocks: blocks.into_values().collect(),
                     stop,

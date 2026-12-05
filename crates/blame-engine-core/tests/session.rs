@@ -222,6 +222,51 @@ async fn a_silent_stream_is_abandoned_and_sent_again() {
     );
 }
 
+/// The time a reply took to write leaves out the time the model spent
+/// reading the prompt, unless it reasoned without showing it.
+#[tokio::test]
+async fn a_reply_records_how_long_it_took_to_write() {
+    for (hidden_reasoning, expected) in [(false, 2_000), (true, 5_000)] {
+        let mut world = fresh();
+        world.clock = ManualClock::manual();
+        world.provider = ScriptedProvider::new().with_clock(world.clock.clone());
+        let Script::Stream(mut steps) = Script::text("a long answer").with_usage(Usage {
+            output_tokens: Some(100),
+            reasoning_tokens: hidden_reasoning.then_some(40),
+            ..Usage::default()
+        }) else {
+            unreachable!("a text reply streams");
+        };
+        // Three seconds before the first event, two between it and the end.
+        steps.insert(0, Step::Delay(Duration::from_secs(3)));
+        let last = steps.len() - 1;
+        steps.insert(last, Step::Delay(Duration::from_secs(2)));
+        world.provider.push(Script::Stream(steps));
+        let session = create(&world).await;
+        session.send(text("hi"), Delivery::Turn).await.unwrap();
+        for seconds in [3, 2] {
+            let clock = world.clock.clone();
+            until(move || clock.sleepers() >= 2).await;
+            world.clock.advance(Duration::from_secs(seconds));
+        }
+        session.wait_idle().await;
+        let usage = session
+            .records()
+            .await
+            .iter()
+            .find_map(|r| match &r.body {
+                RecordBody::AssistantMessage { usage, .. } => Some(*usage),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(
+            usage.generation_ms,
+            Some(expected),
+            "hidden: {hidden_reasoning}"
+        );
+    }
+}
+
 /// A model may think for many minutes with its thinking withheld: no event
 /// arrives while the connection is alive (the provider sees its keep-alive
 /// bytes). The engine waits for it instead of sending the request again.

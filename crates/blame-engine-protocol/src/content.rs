@@ -145,4 +145,10 @@ pub struct Usage {
     /// model is billed by subscription.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost_micro_usd: Option<u64>,
+    /// How long the model took to write the reply, in milliseconds: from its
+    /// first streamed event to its end, so the time to read the prompt is
+    /// left out (from the request itself when the model reasoned without
+    /// showing it). With `output_tokens`, the speed the person sees.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generation_ms: Option<u64>,
 }

@@ -653,7 +653,14 @@ export type Usage = { input_tokens?: number, output_tokens?: number, cache_read_
  * Millionths of a US dollar; absent when the price is unknown or the
  * model is billed by subscription.
  */
-cost_micro_usd?: number, };
+cost_micro_usd?: number, 
+/**
+ * How long the model took to write the reply, in milliseconds: from its
+ * first streamed event to its end, so the time to read the prompt is
+ * left out (from the request itself when the model reasoned without
+ * showing it). With `output_tokens`, the speed the person sees.
+ */
+generation_ms?: number, };
 
 // prettier-ignore
 export type UserBlock = { "type": "text", text: string, } | { "type": "image", blob: BlobRef, } | { "type": "document", blob: BlobRef, name: string, } | { "type": "context", text: string, } | { "type": "ultra" };

@@ -143,5 +143,7 @@ pub(crate) fn usage(usage: &RigUsage) -> Usage {
             .cost
             .filter(|cost| cost.is_complete() && cost.total.is_finite() && cost.total >= 0.0)
             .map(|cost| (cost.total * 1_000_000.0).round() as u64),
+        // The session measures it as the reply streams.
+        generation_ms: None,
     }
 }
