@@ -57,12 +57,14 @@ export type {
 export { engineMainOnlyMethods } from "./task-protocol.js";
 // What the app answers the self-repair tools (`blameApp` service).
 export type { BlameAppLog, BlameAppState } from "./tools/blame-types.js";
+export type { LocalServer, LocalServerKind } from "./local-servers.js";
 import type { DesktopServiceMethods } from "./desktop-services.js";
 import type { SkillCatalogEntry } from "./tools/skill-catalog.js";
 import type {
   SkillOrigin,
   SkillSourcePreview,
 } from "./tools/skill-settings-install.js";
+import type { LocalServer } from "./local-servers.js";
 import type { PreviewInitialization } from "../preview-selection.js";
 
 /** What a conversation is for; each has its own config builder in the host. */
@@ -266,6 +268,8 @@ export type EngineHostMethods = {
   };
   /** Whether this computer can keep credentials in its keychain. */
   credentialStorage: { input: undefined; result: { device: boolean } };
+  /** llama.cpp, Ollama or LM Studio answering at its usual local address. */
+  detectLocalServers: { input: undefined; result: LocalServer[] };
   /** The ChatGPT sign-in in the browser, kept in the API or on this computer. */
   signInChatGpt: {
     input: { label?: string; storage?: CredentialStorage };
@@ -390,6 +394,7 @@ export const engineHostMethods = [
   "deleteCredential",
   "moveCredential",
   "credentialStorage",
+  "detectLocalServers",
   "signInChatGpt",
   "claudeCodeStatus",
   "connectClaudeCode",

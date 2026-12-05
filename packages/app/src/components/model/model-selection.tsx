@@ -634,8 +634,10 @@ function openAICompatibleModels(
           ? "custom"
           : credential.label,
       ]
+  // A model the server described (its loaded context) keeps what it said;
+  // another one says nothing of its context.
   return modelIds.map((modelId) => ({
-    ...fallback,
+    ...(provider.models[modelId] ?? { ...fallback, contextWindow: undefined }),
     id: modelId,
     name: modelId,
     credentialLabel: credential.label,
@@ -885,7 +887,10 @@ export function modelForPreference(
       })
     )
   if (!model) return undefined
-  return { model, variant: getCurrentVariant(model, preference.reasoningEffort) }
+  return {
+    model,
+    variant: getCurrentVariant(model, preference.reasoningEffort),
+  }
 }
 
 function findModel(models: SelectableModel[], key: ModelKey | undefined) {

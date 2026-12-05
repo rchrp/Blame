@@ -11,8 +11,19 @@ import type {
   ProviderCredentialSummary,
 } from "@blame/agent-runtime"
 
+import type { LocalServer } from "@blame/agent-runtime/engine-protocol"
+
 import { ClaudeCodeConnectContent } from "@/components/model/claude-code-connect"
 import { defaultConnectionLabel } from "@/components/model/connection-label"
+import {
+  contextHints,
+  isLocalBaseUrl,
+  localServerName,
+} from "@/components/model/local-server-hints"
+import {
+  ContextHints,
+  LocalServersFound,
+} from "@/components/model/local-servers-found"
 import { ProviderMark } from "@/components/model/model-selector"
 import type { ModelSelection } from "@/components/model/model-selection"
 import { groupProviders } from "@/components/model/provider-groups"
@@ -297,6 +308,23 @@ function ConnectProviderContent({
     Boolean(credential) && movesTo(credential?.storage, storage, accountMode)
   const sendStorage = storageToSend(storage, accountMode)
   const copy = storageCopy(oauth ? "sign-in" : "key")
+  // llama.cpp, Ollama or LM Studio on this computer: one click fills the
+  // form, and a server rarely asks for a key.
+  const [localServers, setLocalServers] = React.useState<LocalServer[]>([])
+  const [usedServer, setUsedServer] = React.useState<LocalServer>()
+  React.useEffect(() => {
+    if (!openAICompatible || credential || !providerClient) return
+    void providerClient
+      .detectLocalServers()
+      .then(setLocalServers)
+      .catch(() => setLocalServers([]))
+  }, [openAICompatible, credential, providerClient])
+  const keyOptional = openAICompatible && !credential && isLocalBaseUrl(baseUrl)
+  const keyMissing = !apiKey.trim() && !keyOptional
+  const hints =
+    usedServer && usedServer.baseUrl === baseUrl.trim()
+      ? contextHints(usedServer, modelIds)
+      : []
 
   return (
     <>
@@ -353,7 +381,7 @@ function ConnectProviderContent({
             setError("Connection name is required")
             return
           }
-          if (!apiKey.trim()) {
+          if (keyMissing) {
             setError("API key is required")
             return
           }
@@ -382,7 +410,8 @@ function ConnectProviderContent({
             ?.saveCredential({
               providerId: provider.id,
               label: label.trim(),
-              apiKey,
+              // A local server without a key takes any.
+              apiKey: apiKey.trim() ? apiKey : "local",
               baseUrl: showBaseUrl ? baseUrl.trim() || null : null,
               modelIds: openAICompatible ? modelIds : undefined,
               storage: sendStorage,
@@ -406,6 +435,15 @@ function ConnectProviderContent({
         }}
       >
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
+        <LocalServersFound
+          servers={localServers}
+          onUse={(server) => {
+            setUsedServer(server)
+            setBaseUrl(server.baseUrl)
+            setModelIds(server.models.map((model) => model.id))
+            if (labelInput === undefined) setLabel(localServerName(server.kind))
+          }}
+        />
         <div className="grid gap-2">
           <label className="text-sm font-medium" htmlFor="provider-label">
             Connection name
@@ -453,13 +491,23 @@ function ConnectProviderContent({
           <div className="grid gap-2">
             <label className="text-sm font-medium" htmlFor="provider-api-key">
               {provider.name} API key
+              {keyOptional ? (
+                <span className="font-normal text-muted-foreground">
+                  {" "}
+                  (optional)
+                </span>
+              ) : null}
             </label>
             <Input
               id="provider-api-key"
               type="password"
               autoComplete="off"
               value={apiKey}
-              placeholder="Enter API key"
+              placeholder={
+                keyOptional
+                  ? "Only if the server asks for one"
+                  : "Enter API key"
+              }
               onChange={(event) => setApiKey(event.currentTarget.value)}
             />
           </div>
@@ -531,6 +579,7 @@ function ConnectProviderContent({
             </div>
           </div>
         ) : null}
+        <ContextHints hints={hints} />
         {accountMode && keychain !== undefined ? (
           <SyncChoice
             label={
@@ -592,9 +641,7 @@ function ConnectProviderContent({
               !label.trim() ||
               (moved && !apiKey.trim()
                 ? false
-                : oauth ||
-                  !apiKey.trim() ||
-                  (openAICompatible && !modelIds.length))
+                : oauth || keyMissing || (openAICompatible && !modelIds.length))
             }
           >
             {saving ? <LoaderCircleIcon className="animate-spin" /> : null}

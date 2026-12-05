@@ -116,13 +116,18 @@ it("lists an OpenAI-compatible server's models from its credential and its /mode
   const list = providerList({
     catalog,
     credentials: [credential("openai-compatible", "local", ["qwen3:4b"])],
-    compatibleModels: { local: ["llama-4", "qwen3:4b"] },
+    compatibleModels: {
+      local: [{ id: "llama-4" }, { id: "qwen3:4b", contextWindow: 65_536 }],
+    },
   });
   const compatible = list.all.find(
     (provider) => provider.id === "openai-compatible",
   )!;
   assert.deepEqual(Object.keys(compatible.models), ["qwen3:4b", "llama-4"]);
   assert.deepEqual(list.credentials[0]!.modelIds, ["qwen3:4b", "llama-4"]);
+  // The context the server runs a model with, when it says so.
+  assert.equal(compatible.models["qwen3:4b"]!.contextWindow, 65_536);
+  assert.equal(compatible.models["llama-4"]!.contextWindow, undefined);
 });
 
 it("offers no reasoning choice a model does not take", () => {

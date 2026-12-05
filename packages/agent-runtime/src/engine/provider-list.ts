@@ -17,10 +17,12 @@ import type {
   ReasoningSelection,
 } from "../types.js";
 
+import type { CompatibleModel } from "./local-servers.js";
+
 export const openAICompatibleProviderId = "openai-compatible";
 
 /** Models a server lists on its own `/models`, by credential label. */
-export type CompatibleModels = Record<string, string[]>;
+export type CompatibleModels = Record<string, CompatibleModel[]>;
 
 export function emptyRecommendations(): ModelRecommendations {
   return {
@@ -52,7 +54,12 @@ export function providerList(input: {
       return credential;
     return {
       ...credential,
-      modelIds: [...new Set([...(credential.modelIds ?? []), ...listed])],
+      modelIds: [
+        ...new Set([
+          ...(credential.modelIds ?? []),
+          ...listed.map((model) => model.id),
+        ]),
+      ],
     };
   });
   const all = input.catalog.providers.map((provider) =>
@@ -99,22 +106,25 @@ function blameProvider(
 
 /**
  * An OpenAI-compatible server's models: the ids saved with each credential,
- * and what the server's `/models` lists. Nothing is known about them but
- * their id.
+ * and what the server's `/models` lists, with the context it runs each one
+ * with when the server says so. Nothing else is known about them.
  */
 function compatibleProviderModels(
   credentials: ProviderCredentialSummary[],
   compatibleModels: CompatibleModels,
 ): BlameModel[] {
-  const ids = new Set<string>();
+  const contexts = new Map<string, number | undefined>();
   for (const credential of credentials) {
     if (credential.providerId !== openAICompatibleProviderId) continue;
-    for (const id of credential.modelIds ?? []) ids.add(id);
-    for (const id of compatibleModels[credential.label] ?? []) ids.add(id);
+    for (const id of credential.modelIds ?? [])
+      if (!contexts.has(id)) contexts.set(id, undefined);
+    for (const model of compatibleModels[credential.label] ?? [])
+      contexts.set(model.id, model.contextWindow ?? contexts.get(model.id));
   }
-  return [...ids].map((id) => ({
+  return [...contexts].map(([id, contextWindow]) => ({
     id,
     name: id,
+    ...(contextWindow ? { contextWindow } : {}),
     capabilities: ["tools"],
     cost: { input: null, output: null },
     variants: {},

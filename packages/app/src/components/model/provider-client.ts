@@ -15,6 +15,7 @@ export function engineProviderClient(engine: EnginePlatformClient) {
       input: Parameters<typeof engine.call<"moveCredential">>[1]
     ) => engine.call("moveCredential", input),
     credentialStorage: () => engine.call("credentialStorage", undefined),
+    detectLocalServers: () => engine.call("detectLocalServers", undefined),
     signInChatGpt: (label?: string, storage?: "account" | "device") =>
       engine.call("signInChatGpt", { label, storage }),
     claudeCodeStatus: () => engine.call("claudeCodeStatus", undefined),

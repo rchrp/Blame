@@ -671,6 +671,7 @@ export class EngineHost {
     deleteCredential: ({ id }) => this.providers.deleteCredential(id),
     moveCredential: (input) => this.providers.moveCredential(input),
     credentialStorage: () => this.providers.credentialStorage(),
+    detectLocalServers: () => this.providers.detectLocalServers(),
     signInChatGpt: ({ label, storage }) =>
       this.providers.signInChatGpt(label, storage),
     claudeCodeStatus: () => this.providers.claudeCodeStatus(),

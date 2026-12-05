@@ -30,6 +30,11 @@ import type {
 } from "../types.js";
 import type { CredentialResolver } from "./credentials.js";
 import {
+  compatibleServerModels,
+  detectLocalServers,
+  type LocalServer,
+} from "./local-servers.js";
+import {
   emptyRecommendations,
   openAICompatibleProviderId,
   providerList,
@@ -300,9 +305,10 @@ export class EngineProviders {
 
   /**
    * What each OpenAI-compatible server lists on `/models`, asked with its
-   * own key. A server without that endpoint, or that does not answer within
-   * a few seconds, lists nothing: the model ids saved with its credential
-   * remain.
+   * own key, with the context each model is loaded with when the server
+   * says so (llama.cpp, Ollama, LM Studio). A server that does not answer
+   * within a few seconds lists nothing: the model ids saved with its
+   * credential remain.
    */
   private async compatibleModels(
     credentials: ProviderCredentialSummary[],
@@ -321,21 +327,23 @@ export class EngineProviders {
             credential.label,
           );
           if (!resolved) return [credential.label, []] as const;
-          const url = `${credential.baseUrl!.replace(/\/+$/, "")}/models`;
-          const response = await fetcher(url, {
-            headers: resolved.credential.apiKey
-              ? { Authorization: `Bearer ${resolved.credential.apiKey}` }
-              : {},
-            signal: AbortSignal.timeout(3_000),
-          });
-          if (!response.ok) return [credential.label, []] as const;
-          return [credential.label, modelIds(await response.json())] as const;
+          const answer = await compatibleServerModels(
+            credential.baseUrl!,
+            resolved.credential.apiKey,
+            fetcher,
+          );
+          return [credential.label, answer?.models ?? []] as const;
         } catch {
           return [credential.label, []] as const;
         }
       }),
     );
-    return Object.fromEntries(lists.filter(([, ids]) => ids.length));
+    return Object.fromEntries(lists.filter(([, models]) => models.length));
+  }
+
+  /** The model servers running on this computer, for the connect dialog. */
+  detectLocalServers(): Promise<LocalServer[]> {
+    return detectLocalServers(this.services.fetch ?? fetch);
   }
 
   private runSignIn() {
@@ -407,25 +415,6 @@ type SignInTokens = {
   account_id?: string;
   expires_at_s: number;
 };
-
-function modelIds(body: unknown): string[] {
-  const data =
-    body &&
-    typeof body === "object" &&
-    Array.isArray((body as { data?: unknown }).data)
-      ? (body as { data: unknown[] }).data
-      : [];
-  return data
-    .map((entry) =>
-      entry &&
-      typeof entry === "object" &&
-      typeof (entry as { id?: unknown }).id === "string"
-        ? (entry as { id: string }).id
-        : undefined,
-    )
-    .filter((id): id is string => !!id)
-    .slice(0, 500);
-}
 
 /** The models the API ranks: every model of a connected provider. */
 function candidates(list: ProviderListResponse): RecommendationCandidate[] {
