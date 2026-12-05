@@ -284,6 +284,11 @@ impl<'a> View<'a> {
         self.compaction.map(|(through, _)| through)
     }
 
+    /// The compaction in effect: where it ends and its summary.
+    pub fn compaction(&self) -> Option<(Seq, &'a str)> {
+        self.compaction
+    }
+
     /// The messages of the next request.
     pub fn messages(&self) -> Vec<ModelMessage> {
         self.emit(None)
@@ -295,10 +300,22 @@ impl<'a> View<'a> {
         self.emit(Some(through))
     }
 
+    /// Like [`Self::messages_through`], but as if the compaction in effect
+    /// were `base`: a summary of the history up to its `Seq`, or nothing.
+    /// A compaction too big for one request summarises the history in
+    /// parts, each one starting from the summary of the parts before it.
+    pub fn messages_after(&self, base: Option<(Seq, &str)>, through: Seq) -> Vec<ModelMessage> {
+        self.emit_from(base, Some(through))
+    }
+
     fn emit(&self, limit: Option<Seq>) -> Vec<ModelMessage> {
+        self.emit_from(self.compaction, limit)
+    }
+
+    fn emit_from(&self, base: Option<(Seq, &str)>, limit: Option<Seq>) -> Vec<ModelMessage> {
         let mut out = Vec::new();
-        let summarised = self.compaction.map_or(0, |(through, _)| through);
-        if let Some((_, summary)) = self.compaction {
+        let summarised = base.map_or(0, |(through, _)| through);
+        if let Some((_, summary)) = base {
             push_user(
                 &mut out,
                 vec![UserBlock::Text {
@@ -867,6 +884,51 @@ impl<'a> View<'a> {
             }
         }
         best
+    }
+}
+
+impl View<'_> {
+    /// A step boundary between `floor` and `end` (both excluded) that leaves
+    /// about half of the history between them on each side, for a
+    /// compaction whose request did not fit: it summarises the older half
+    /// first. `None` when no boundary lies strictly between them.
+    pub fn halfway_cut(&self, floor: Seq, end: Seq) -> Option<Seq> {
+        let mut cuts = Vec::new();
+        let mut weight = 0usize;
+        for index in 1..self.items.len() {
+            let through = self.items[index - 1].seq();
+            if through >= end {
+                break;
+            }
+            if let Some(record) = self.items[index - 1].record()
+                && through > floor
+            {
+                weight += record_weight(&record.body);
+            }
+            let starts_step = matches!(
+                self.items[index].record().map(|r| &r.body),
+                Some(
+                    RecordBody::RequestStarted { .. }
+                        | RecordBody::UserMessage {
+                            delivery: blame_engine_protocol::Delivery::Turn,
+                            ..
+                        }
+                )
+            );
+            if starts_step && through > floor && weight > 0 {
+                cuts.push((through, weight));
+            }
+        }
+        let total: usize = self
+            .items
+            .iter()
+            .filter(|item| item.seq() > floor && item.seq() <= end)
+            .filter_map(Item::record)
+            .map(|record| record_weight(&record.body))
+            .sum();
+        cuts.into_iter()
+            .min_by_key(|(_, weight)| weight.abs_diff(total / 2))
+            .map(|(through, _)| through)
     }
 }
 

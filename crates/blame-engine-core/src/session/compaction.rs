@@ -5,7 +5,9 @@ use crate::error::EngineError;
 use crate::ports::{CachePlan, ModelRequest};
 use crate::projection::{View, cache_breakpoints, with_user_text};
 use crate::race::{Either, race};
-use blame_engine_protocol::{AssistantBlock, NoticeLevel, RecordBody, SessionActivity};
+use blame_engine_protocol::{
+    AssistantBlock, ErrorKind, NoticeLevel, RecordBody, Seq, SessionActivity, Usage,
+};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,19 +24,35 @@ const NOTICE_FAILED: &str = "compaction_failed";
 
 /// Compacts if `reason` calls for it. `Ok(true)` once a `ContextCompacted`
 /// is stored.
+///
+/// When the summary request itself does not fit (a local server whose
+/// window was full, say), the history is summarised in parts: the older
+/// half first, then the rest on top of that summary, halving again as
+/// often as needed. Only the final summary is stored.
 pub(super) async fn compact(
     inner: &Inner,
     reason: Reason,
     cancel: &CancellationToken,
 ) -> Result<bool, EngineError> {
-    let Some((request, through)) = plan(inner, reason).await? else {
+    let Some(through) = plan(inner, reason).await? else {
         return Ok(false);
     };
     inner.set_activity(SessionActivity::Compacting);
+    // The summary so far: the compaction in effect, then each part done.
+    let mut base: Option<(Seq, String)> = {
+        let core = inner.core.lock().await;
+        View::new(&core.records)
+            .compaction()
+            .map(|(seq, summary)| (seq, summary.to_owned()))
+    };
+    let mut end = through;
+    let mut spent = Usage::default();
     let mut attempt = 1;
     loop {
-        match stream::run(inner, request.clone(), None, cancel).await {
+        let request = request(inner, base.as_ref(), end).await?;
+        match stream::run(inner, request, None, cancel).await {
             stream::End::Reply { blocks, usage, .. } => {
+                add(&mut spent, &usage);
                 let summary: Vec<&str> = blocks
                     .iter()
                     .filter_map(|block| match block {
@@ -53,16 +71,45 @@ pub(super) async fn compact(
                         .await?;
                     return Ok(false);
                 }
+                if end < through {
+                    base = Some((end, summary));
+                    end = through;
+                    attempt = 1;
+                    continue;
+                }
                 inner
                     .append(vec![RecordBody::ContextCompacted {
                         through,
                         summary,
-                        usage,
+                        usage: spent,
                     }])
                     .await?;
                 return Ok(true);
             }
             stream::End::Cancelled => return Ok(false),
+            stream::End::Failed(error) if error.kind == ErrorKind::ContextOverflow => {
+                let floor = base.as_ref().map_or(0, |(seq, _)| *seq);
+                let cut = {
+                    let core = inner.core.lock().await;
+                    View::new(&core.records).halfway_cut(floor, end)
+                };
+                let Some(cut) = cut else {
+                    inner
+                        .notice(
+                            NoticeLevel::Warning,
+                            NOTICE_FAILED,
+                            format!(
+                                "The history could not be compacted: even its smallest part \
+                                 does not fit. {}",
+                                error.message
+                            ),
+                        )
+                        .await?;
+                    return Ok(false);
+                };
+                end = cut;
+                attempt = 1;
+            }
             stream::End::Failed(error) => match inner.options.retry.delay(attempt, &error) {
                 Some(wait) => {
                     inner.set_activity(SessionActivity::Retrying {
@@ -91,9 +138,9 @@ pub(super) async fn compact(
     }
 }
 
-/// The summary request and where the summary will end, or `None` when no
-/// compaction is due or possible.
-async fn plan(inner: &Inner, reason: Reason) -> Result<Option<(ModelRequest, u64)>, EngineError> {
+/// Where the summary will end, or `None` when no compaction is due or
+/// possible.
+async fn plan(inner: &Inner, reason: Reason) -> Result<Option<Seq>, EngineError> {
     let mut core = inner.core.lock().await;
     let Some(config) = View::new(&core.records).config().cloned() else {
         return Ok(None);
@@ -122,12 +169,33 @@ async fn plan(inner: &Inner, reason: Reason) -> Result<Option<(ModelRequest, u64
     let Some(through) = view.compaction_cut(keep) else {
         return Ok(None);
     };
-    let messages = with_user_text(view.messages_through(through), &options.instruction);
     drop(view);
     core.compact_requested = false;
+    Ok(Some(through))
+}
+
+/// The request that summarises the history up to `end`, starting from
+/// `base`, the summary of what comes before.
+async fn request(
+    inner: &Inner,
+    base: Option<&(Seq, String)>,
+    end: Seq,
+) -> Result<ModelRequest, EngineError> {
+    let mut core = inner.core.lock().await;
+    let config = View::new(&core.records)
+        .config()
+        .cloned()
+        .ok_or_else(|| EngineError::InvalidLog("no configuration".into()))?;
+    let specs = inner.specs_locked(&mut core, &config).await;
+    let view = View::new(&core.records);
+    let base = base.map(|(seq, summary)| (*seq, summary.as_str()));
+    let messages = with_user_text(
+        view.messages_after(base, end),
+        &inner.options.compaction.instruction,
+    );
     // Same system prompt, tools and leading messages as the turn's requests,
     // so the provider serves most of this one from its cache.
-    let request = ModelRequest {
+    Ok(ModelRequest {
         cache: CachePlan {
             key: inner.id.0.clone(),
             breakpoints: cache_breakpoints(&messages),
@@ -141,6 +209,19 @@ async fn plan(inner: &Inner, reason: Reason) -> Result<Option<(ModelRequest, u64
         max_output_tokens: config.max_output_tokens,
         forced_tool: None,
         blobs: inner.ports.store.clone(),
+    })
+}
+
+/// Adds the tokens and cost of one summary request to those before it.
+fn add(total: &mut Usage, usage: &Usage) {
+    let sum = |a: Option<u64>, b: Option<u64>| match (a, b) {
+        (None, None) => None,
+        (a, b) => Some(a.unwrap_or(0) + b.unwrap_or(0)),
     };
-    Ok(Some((request, through)))
+    total.input_tokens = sum(total.input_tokens, usage.input_tokens);
+    total.output_tokens = sum(total.output_tokens, usage.output_tokens);
+    total.cache_read_tokens = sum(total.cache_read_tokens, usage.cache_read_tokens);
+    total.cache_write_tokens = sum(total.cache_write_tokens, usage.cache_write_tokens);
+    total.reasoning_tokens = sum(total.reasoning_tokens, usage.reasoning_tokens);
+    total.cost_micro_usd = sum(total.cost_micro_usd, usage.cost_micro_usd);
 }

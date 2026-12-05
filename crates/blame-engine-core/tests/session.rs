@@ -756,6 +756,76 @@ async fn a_context_overflow_compacts_and_retries_once() {
 }
 
 #[tokio::test]
+async fn a_summary_too_big_for_the_window_is_written_in_parts() {
+    let world = fresh();
+    world
+        .provider
+        .push(Script::text("first answer"))
+        .push(Script::text("second answer"))
+        .push(Script::text("third answer"))
+        .push(Script::error(ErrorKind::ContextOverflow))
+        // The whole history does not fit in the summary request either.
+        .push(Script::error(ErrorKind::ContextOverflow))
+        .push(Script::text("older summary"))
+        .push(Script::text("full summary"))
+        .push(Script::text("fits now"));
+    let session = create(&world).await;
+    for message in ["first", "second", "third", "fourth"] {
+        turn(&session, message).await;
+    }
+    let records = session.records().await;
+    assert_eq!(
+        outcome_of_last_turn(&records),
+        TurnOutcome::Completed { unverified: None }
+    );
+    let summaries: Vec<&str> = records
+        .iter()
+        .filter_map(|r| match &r.body {
+            RecordBody::ContextCompacted { summary, .. } => Some(summary.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(summaries, ["full summary"]);
+    let requests = world.provider.request_messages();
+    assert_eq!(requests.len(), 8);
+    // The older part alone, then the rest on top of its summary.
+    let older = user_texts(&requests[5]);
+    assert_eq!(older[0], "first");
+    assert!(!older.iter().any(|text| text == "third"));
+    let rest = user_texts(&requests[6]);
+    assert!(rest[0].starts_with(SUMMARY_PREAMBLE));
+    assert!(rest[0].ends_with("older summary"));
+    assert!(!rest.iter().any(|text| text == "first"));
+    assert!(rest.last().unwrap().starts_with("Summarise"));
+    // An overflow keeps nothing verbatim: the summary stands for it all.
+    assert_eq!(user_texts(&requests[7]).len(), 1);
+    assert!(user_texts(&requests[7])[0].ends_with("full summary"));
+    check_invariants(&records, &sorted_specs());
+}
+
+#[tokio::test]
+async fn a_summary_that_never_fits_ends_the_turn() {
+    let world = fresh();
+    world.provider.push(Script::text("first answer"));
+    for _ in 0..10 {
+        world
+            .provider
+            .push(Script::error(ErrorKind::ContextOverflow));
+    }
+    let session = create(&world).await;
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let records = session.records().await;
+    let TurnOutcome::Failed { error } = outcome_of_last_turn(&records) else {
+        panic!()
+    };
+    assert_eq!(error.kind, ErrorKind::ContextOverflow);
+    // The request, then summaries of ever smaller parts until none is left.
+    assert!(world.provider.requests().len() < 6);
+    check_invariants(&records, &sorted_specs());
+}
+
+#[tokio::test]
 async fn compaction_can_be_asked_for() {
     let world = fresh();
     world
