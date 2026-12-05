@@ -9,7 +9,8 @@
 // orchestrator works and the wake comes once after it opens again.
 //
 // Skipped without the engine binaries (`cargo build -p blame-engine -p
-// blame-harness`) or the API build (`pnpm --filter @blame/api build`).
+// blame-harness`) or the API build (`pnpm --filter @blame/api build`),
+// except in CI, which builds them: there it fails.
 
 import assert from "node:assert/strict";
 import {
@@ -64,6 +65,9 @@ const skip = !existsSync(binary)
   : !existsSync(localApi)
     ? "no API build (pnpm --filter @blame/api build)"
     : false;
+// A skip passes unnoticed: CI never ran the loop, and it broke unseen.
+if (skip && process.env.CI)
+  throw new Error(`The orchestrator's loop cannot run in CI: ${skip}.`);
 
 // ------------------------------------------------------------- the model
 
@@ -422,6 +426,8 @@ function desktop(worktrees: string) {
       return {
         branch,
         targetBranch: target,
+        // Whatever the run mode, its agent runs on the engine next to the
+        // test: a "local-container" worktree is in the VM on macOS.
         workspaceMode: "cloud-mirror" as const,
         worktree,
       };
@@ -511,7 +517,7 @@ describe("the orchestrator's loop", { skip }, () => {
       projects,
       preferences: {
         agentModel: { providerId: "anthropic", modelId: "middle" },
-        runMode: "vercel-compose",
+        runMode: "local-container",
         premium: true,
         runtimePhase: "ready",
       },

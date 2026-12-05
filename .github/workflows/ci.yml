@@ -172,8 +172,9 @@ jobs:
       - run: |
           git config --global user.name "Blame CI"
           git config --global user.email "ci@blame.invalid"
-      # The runtime imports compiled workspace packages.
-      - run: pnpm exec turbo run build --filter="@blame/agent-runtime^..."
+      # The runtime imports compiled workspace packages; the orchestrator's
+      # end-to-end tests also run the local API from its build.
+      - run: pnpm exec turbo run build --filter="@blame/agent-runtime^..." --filter="@blame/api..."
       # The harness suite drives blame-harness, the engine tests blame-engine.
       - uses: ./.github/actions/rust-binaries
       - run: pnpm --filter @blame/agent-runtime test
