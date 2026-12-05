@@ -84,6 +84,30 @@ impl Default for WatchdogOptions {
     }
 }
 
+/// What the model is asked to write when the history is compacted.
+///
+/// Fixed sections, because a free summary is shorter where it hurts: the
+/// person's constraints on how to work go missing far more often than the
+/// facts of the task. An earlier summary is updated rather than written
+/// again, since summaries rewritten from scratch drift further at each
+/// compaction. Paths, identifiers and errors are copied: a paraphrased one
+/// sends the agent after a file or a symbol that does not exist.
+pub const SUMMARY_INSTRUCTION: &str = "Summarise the conversation so far, for yourself to carry \
+on the work from this summary alone: everything before it will be gone, except the person's own \
+messages, which are kept word for word. If the conversation opens with an earlier summary, start \
+from it: keep everything in it that still holds, update what changed, and drop only what is \
+settled and no longer matters. Use these sections:
+## Task: the goal, and what done means.
+## Constraints: rules the person or the project set on how to work, what to avoid, what must not \
+change.
+## Decisions: what was chosen and why, and what was ruled out.
+## Done: the files changed (paths) and how, the commands and checks run and their results.
+## Current state: what is in progress, what fails and its exact error.
+## Next steps: in order.
+## Details to keep: exact paths, identifiers, commands, error messages, URLs and values. Copy \
+them, never paraphrase.
+Answer with the summary only, and do not call any tool.";
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompactionOptions {
     /// Compact before a request whose estimate reaches this share of
@@ -107,11 +131,7 @@ impl Default for CompactionOptions {
             trigger_ratio: 0.8,
             keep_ratio: 0.2,
             keep_tokens_without_limit: 20_000,
-            instruction: "Summarise the conversation so far for your own later use: the task, \
-what was decided, what was done (files changed, commands run and their results), what remains \
-to do, and anything the user asked you to remember. Answer with the summary only, and do not \
-call any tool."
-                .into(),
+            instruction: SUMMARY_INSTRUCTION.into(),
             cost: Some(CompactionCost::default()),
         }
     }
