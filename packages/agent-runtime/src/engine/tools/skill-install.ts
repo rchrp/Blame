@@ -25,6 +25,12 @@ import { dirname, join } from "node:path";
 import { parse as parseYaml } from "yaml";
 
 import { type ArchiveTree, fetchArchive } from "./skill-archive.js";
+import {
+  ignoredSkillEntry,
+  type SkillSourceRecord,
+  skillFilesDigest,
+  skillSourceFile,
+} from "./skill-source.js";
 
 const maxFiles = 5000;
 const maxFileBytes = 5 * 1024 * 1024;
@@ -125,12 +131,28 @@ export async function fetchSkill(
     fetchImplementation,
   );
   const root = locateSkill(tree, github.path);
+  return candidateFrom(
+    tree,
+    root,
+    `github:${github.owner}/${github.repo}${root ? `/${root}` : ""}`,
+    commit,
+  );
+}
+
+/** The files of the skill at `root` in a tree, within the size limits. */
+export function candidateFrom(
+  tree: ArchiveTree,
+  root: string,
+  source: string,
+  commit?: string,
+): SkillCandidate {
   const prefix = root ? `${root}/` : "";
   const files: SkillFile[] = [];
   let total = 0;
   for (const [path, data] of tree.data) {
     if (!path.startsWith(prefix)) continue;
     const here = path.slice(prefix.length);
+    if (here.split("/").some(ignoredSkillEntry)) continue;
     if (here.split("/").length - 1 > maxDepth)
       throw new Error("The skill nests folders too deeply.");
     if (files.length >= maxFiles)
@@ -142,18 +164,17 @@ export async function fetchSkill(
       throw new Error(`The skill is larger than ${megabytes(maxTotalBytes)}.`);
     files.push({ path: here, data });
   }
-  return {
-    source: `github:${github.owner}/${github.repo}${root ? `/${root}` : ""}`,
-    ...(commit ? { commit } : {}),
-    files,
-  };
+  return { source, ...(commit ? { commit } : {}), files };
 }
 
 function megabytes(bytes: number) {
   return `${bytes / 1024 / 1024} MB`;
 }
 
-async function githubCommit(source: GithubSource, fetchImplementation: Fetch) {
+export async function githubCommit(
+  source: Pick<GithubSource, "owner" | "repo" | "ref">,
+  fetchImplementation: Fetch,
+) {
   const response = await fetchImplementation(
     `https://api.github.com/repos/${source.owner}/${source.repo}/commits/${encodeURIComponent(source.ref ?? "HEAD")}`,
     {
@@ -170,6 +191,21 @@ async function githubCommit(source: GithubSource, fetchImplementation: Fetch) {
 
 // The folder with the SKILL.md: the one named, or the only skill under it.
 function locateSkill(tree: ArchiveTree, path: string) {
+  const found = locateSkills(tree, path);
+  if (found.length === 1) return found[0]!;
+  throw new Error(
+    found.length
+      ? `Several skills here: ${found.slice(0, 30).join(", ")}. Name one: owner/repo/<path>.`
+      : "There is no SKILL.md here. A skill is a folder with a SKILL.md file.",
+  );
+}
+
+/**
+ * The skill folders at `path`: the folder itself when it holds a SKILL.md,
+ * else the skills directly in it or in its `skills` folder (where most
+ * repositories keep them), sorted.
+ */
+export function locateSkills(tree: ArchiveTree, path: string): string[] {
   if (tree.files.has(path))
     throw new Error("Name the skill's folder, not a single file.");
   if (!tree.folders.has(path))
@@ -178,7 +214,7 @@ function locateSkill(tree: ArchiveTree, path: string) {
     );
   const inside = (folder: string, name: string) =>
     folder ? `${folder}/${name}` : name;
-  if (tree.files.has(inside(path, "SKILL.md"))) return path;
+  if (tree.files.has(inside(path, "SKILL.md"))) return [path];
   const found: string[] = [];
   for (const folder of [path, inside(path, "skills")]) {
     const depth = folder ? folder.split("/").length + 1 : 1;
@@ -191,13 +227,7 @@ function locateSkill(tree: ArchiveTree, path: string) {
         found.push(candidate);
     }
   }
-  const unique = [...new Set(found)].sort();
-  if (unique.length === 1) return unique[0]!;
-  throw new Error(
-    unique.length
-      ? `Several skills here: ${unique.slice(0, 30).join(", ")}. Name one: owner/repo/<path>.`
-      : "There is no SKILL.md here. A skill is a folder with a SKILL.md file.",
-  );
+  return [...new Set(found)].sort();
 }
 
 // One SKILL.md that lives on GitHub's own file hosts (a raw file or a gist),
@@ -314,23 +344,29 @@ export function skillsFolder(
     : join(home, ".agents", "skills");
 }
 
-/** Writes a checked skill into `folder/<name>`; never over an existing one. */
+/**
+ * Writes a checked skill into `folder/<name>`; never over an existing one,
+ * unless `replace` names it: then the old folder moves to `replace.backup`
+ * once the new one is complete.
+ */
 export async function writeSkill(
   folder: string,
   checked: CheckedSkill,
   candidate: SkillCandidate,
+  replace?: { directory: string; backup: string },
 ) {
-  const target = join(folder, checked.name);
+  const target = replace?.directory ?? join(folder, checked.name);
   const existing = await readdir(target).then(
     () => true,
     () => false,
   );
-  if (existing)
+  if (existing && !replace)
     throw new Error(
       `A skill folder named ${checked.name} already exists at ${target}. It is not replaced: the person removes it first if they want the new one.`,
     );
-  await mkdir(folder, { recursive: true });
-  const staging = await mkdtemp(join(folder, `.${checked.name}-installing-`));
+  const parent = dirname(target);
+  await mkdir(parent, { recursive: true });
+  const staging = await mkdtemp(join(parent, `.${checked.name}-installing-`));
   try {
     for (const file of candidate.files) {
       const path = join(staging, file.path);
@@ -338,12 +374,27 @@ export async function writeSkill(
       // Plain data: no executable bit, whatever the file was upstream.
       await writeFile(path, file.data, { mode: 0o644 });
     }
+    const record: SkillSourceRecord = {
+      source: candidate.source,
+      ...(candidate.commit ? { commit: candidate.commit } : {}),
+      digest: skillFilesDigest(candidate.files),
+      installedAt: new Date().toISOString(),
+    };
     await writeFile(
-      join(staging, ".blame-source.json"),
-      `${JSON.stringify({ source: candidate.source, commit: candidate.commit, installedAt: new Date().toISOString() }, null, 2)}\n`,
+      join(staging, skillSourceFile),
+      `${JSON.stringify(record, null, 2)}\n`,
       { mode: 0o644 },
     );
-    await rename(staging, target);
+    if (existing && replace) {
+      await mkdir(dirname(replace.backup), { recursive: true });
+      await rename(target, replace.backup);
+      try {
+        await rename(staging, target);
+      } catch (error) {
+        await rename(replace.backup, target);
+        throw error;
+      }
+    } else await rename(staging, target);
   } catch (error) {
     await rm(staging, { recursive: true, force: true });
     throw error;

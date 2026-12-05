@@ -82,6 +82,12 @@ import {
   type PreviewRuntimeContext,
 } from "./tools/index.js";
 import { skillCatalog } from "./tools/skill-catalog.js";
+import {
+  checkSkillUpdate,
+  installSkill,
+  previewSkills,
+  updateSkill,
+} from "./tools/skill-settings-install.js";
 import { pickerSkills } from "./tools/skills.js";
 import { webResearchClientTools } from "./tools/web-research.js";
 
@@ -672,6 +678,10 @@ export class EngineHost {
     planUsage: (input) => this.providers.planUsage(input),
     listSkills: ({ workspaceRoot }) => pickerSkills({ workspaceRoot }),
     skillsCatalog: ({ workspaceRoot }) => skillCatalog({ workspaceRoot }),
+    skillsPreview: ({ origin }) => previewSkills(origin),
+    skillsInstall: (input) => installSkill(input),
+    skillsCheckUpdate: ({ directory }) => checkSkillUpdate(directory),
+    skillsUpdate: (input) => updateSkill(input),
     shutdown: async () => {
       await this.shutdown();
       return null;

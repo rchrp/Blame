@@ -59,6 +59,10 @@ export { engineMainOnlyMethods } from "./task-protocol.js";
 export type { BlameAppLog, BlameAppState } from "./tools/blame-types.js";
 import type { DesktopServiceMethods } from "./desktop-services.js";
 import type { SkillCatalogEntry } from "./tools/skill-catalog.js";
+import type {
+  SkillOrigin,
+  SkillSourcePreview,
+} from "./tools/skill-settings-install.js";
 import type { PreviewInitialization } from "../preview-selection.js";
 
 /** What a conversation is for; each has its own config builder in the host. */
@@ -290,6 +294,28 @@ export type EngineHostMethods = {
     input: { workspaceRoot?: string };
     result: SkillCatalogEntry[];
   };
+  /** Settings → Skills: what a source holds, read before anything is installed. */
+  skillsPreview: {
+    input: { origin: SkillOrigin };
+    result: SkillSourcePreview;
+  };
+  skillsInstall: {
+    input: {
+      origin: SkillOrigin;
+      folder: string;
+      into: string;
+      taken: string[];
+    };
+    result: { name: string; directory: string };
+  };
+  skillsCheckUpdate: {
+    input: { directory: string };
+    result: { available: boolean; commit: string; edited: boolean };
+  };
+  skillsUpdate: {
+    input: { directory: string; backup: string };
+    result: { name: string; changed: boolean; commit?: string };
+  };
   shutdown: { input: undefined; result: null };
   /** An epic's conversation, spend and unreported turns (docs/orchestrator.md). */
   epicState: { input: { epicId: string }; result: EpicState };
@@ -330,6 +356,14 @@ export const engineStoryMethods = [
   "storyError",
 ] as const satisfies readonly (keyof EngineStoryMethods)[];
 
+/** Skill installs: only the main process, which names the folders, makes them. */
+export const engineSkillMainOnlyMethods = [
+  "skillsPreview",
+  "skillsInstall",
+  "skillsCheckUpdate",
+  "skillsUpdate",
+] as const satisfies readonly EngineHostMethod[];
+
 /** Story calls only the main process makes. */
 export const engineStoryMainOnlyMethods = [
   "storyWindowClosed",
@@ -361,6 +395,10 @@ export const engineHostMethods = [
   "planUsage",
   "listSkills",
   "skillsCatalog",
+  "skillsPreview",
+  "skillsInstall",
+  "skillsCheckUpdate",
+  "skillsUpdate",
   "shutdown",
   "status",
   "epicState",
