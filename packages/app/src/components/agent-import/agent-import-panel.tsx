@@ -41,6 +41,7 @@ export function AgentImportPanel({
   onSkip,
   finishLabel = "Continue",
   skipLabel = "Skip for now",
+  onboarding = false,
 }: {
   client: AgentImportClient
   scan: AgentImportScan
@@ -48,9 +49,21 @@ export function AgentImportPanel({
   onSkip?: () => void
   finishLabel?: string
   skipLabel?: string
+  /**
+   * First run: no tool is ticked until the person picks one, and the actions
+   * sit on the right, the main one last: Skip alone, then Import once a tool
+   * is ticked.
+   */
+  onboarding?: boolean
 }) {
   const [step, setStep] = React.useState<"sources" | "items">("sources")
-  const [picked, setPicked] = React.useState(() => availableSourceIds(scan))
+  const [picked, setPicked] = React.useState(() =>
+    onboarding ? new Set<AgentImportSourceId>() : availableSourceIds(scan)
+  )
+  const actions = cn(
+    "flex flex-wrap items-center gap-3",
+    onboarding && "flex-row-reverse justify-start"
+  )
   const [selected, setSelected] = React.useState<ReadonlySet<string>>(
     () => new Set()
   )
@@ -135,14 +148,16 @@ export function AgentImportPanel({
             ))}
           </ul>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            className="h-10 rounded-full px-5"
-            disabled={picked.size === 0}
-            onClick={next}
-          >
-            Next
-          </Button>
+        <div className={actions}>
+          {onboarding && picked.size === 0 ? null : (
+            <Button
+              className="h-10 rounded-full px-5"
+              disabled={picked.size === 0}
+              onClick={next}
+            >
+              {onboarding ? "Import" : "Next"}
+            </Button>
+          )}
           {onSkip ? (
             <Button
               variant="outline"
@@ -218,7 +233,7 @@ export function AgentImportPanel({
           {error}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-3">
+      <div className={actions}>
         <Button
           className="h-10 rounded-full px-5"
           disabled={importing || choices.length === 0}

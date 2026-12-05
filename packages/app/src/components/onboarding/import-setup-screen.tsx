@@ -37,9 +37,9 @@ export function ImportSetupScreen() {
             variants={riseIn}
             className="mt-3 text-[15px] leading-6 text-foreground/65"
           >
-            Blame found servers and skills you already use in other tools.
-            Pick what to bring over: nothing is changed in those tools, and
-            nothing leaves this computer.
+            Blame found servers and skills you already use in other tools. Pick
+            what to bring over: nothing is changed in those tools, and nothing
+            leaves this computer.
           </motion.p>
         </motion.div>
         <GlassPanel
@@ -53,6 +53,7 @@ export function ImportSetupScreen() {
             scan={scan}
             onFinished={finishAgentImportOffer}
             onSkip={finishAgentImportOffer}
+            onboarding
           />
         </GlassPanel>
       </div>
