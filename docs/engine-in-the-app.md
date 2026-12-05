@@ -876,6 +876,36 @@ project skills of a VM worktree (the host reads the workspace path it is
 given; the user's folders apply either way, but the scripts of a user-level
 skill are not inside the VM, so they cannot run there).
 
+**Installing from Settings → Skills.** Browse catalogue lists open-source
+skills (`packages/app/src/lib/skills-catalog.json`, rebuilt by
+`scripts/refresh-skills-catalog.mjs`: Anthropic, Superpowers, Hugging Face,
+OpenAI; a skill whose folder or repository has no open-source license is
+left out), each pinned to the commit it was read at. Add skill also takes a
+GitHub address (`owner/repo`, a folder in it, a github.com link) or, from
+the system dialog, a `.zip`, Claude's `.skill` or a folder
+(`skill-zip.ts`). Whatever the source, the engine host reads it whole first
+(`skill-settings-install.ts`: one archive from codeload.github.com, at one
+commit), lists its skills with what is wrong with each, and shows the one
+picked: files, scripts, the start of its instructions. Install writes it to
+`~/.agents/skills/<name>` with the rules of `install_skill` (staging folder,
+inert files, nothing run, never over another skill) and a
+`.blame-source.json`: where it came from, the commit, and the digest of what
+was written (`skill-source.ts`). These host calls are main-process only.
+
+- **Updates.** Check for updates compares the Git tree id of the skill's
+  folder at the installed commit and at the latest one (two GitHub API
+  requests, nothing downloaded), so a commit elsewhere in the repository is
+  not an update. Updating replaces the folder and keeps the old one in
+  `<userData>/skills-backups`; the dialog says when the skill was edited
+  here, since those edits are replaced.
+- **Account sync.** A skill installed from GitHub and unchanged since (its
+  digest still matches) goes to the account as its address: its `SKILL.md`
+  and a canonical record marked `"sync": "reference"`. Another computer
+  installs it from GitHub at that commit, so fonts, images and large skills
+  sync too; when GitHub cannot be reached it is tried again at the next
+  sync. Edited, it goes as its files, like a skill the person wrote, and
+  the size and text-only limits apply.
+
 ### Bringing the setup of other tools
 
 First run (after the provider) and Settings → MCP offer to bring over what

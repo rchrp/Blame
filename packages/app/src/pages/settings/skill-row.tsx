@@ -1,11 +1,13 @@
 import * as React from "react"
 import {
   CloudIcon,
+  ExternalLinkIcon,
   FileTextIcon,
   FolderSearchIcon,
   HardDriveIcon,
   MoreHorizontalIcon,
   PencilIcon,
+  RefreshCwIcon,
   Trash2Icon,
   WandSparklesIcon,
 } from "lucide-react"
@@ -33,6 +35,7 @@ import {
 import { Switch } from "@/components/ui/switch"
 import type { SkillEntry } from "@/context/platform-skills"
 import { usePlatform } from "@/context/platform"
+import { catalogSkillOf } from "@/lib/skills-catalog"
 
 export type SkillRowActions = {
   edit(skill: SkillEntry): void
@@ -40,6 +43,8 @@ export type SkillRowActions = {
   reveal(skill: SkillEntry): void
   setEnabled(skill: SkillEntry, enabled: boolean): void
   setSync(skill: SkillEntry, mode: "account" | "device"): void
+  /** A skill from GitHub: whether a newer version is there. */
+  checkUpdate(skill: SkillEntry): void
 }
 
 export function SkillRow({
@@ -75,6 +80,7 @@ export function SkillRow({
               Command
             </Badge>
           ) : null}
+          <SourceBadge skill={skill} />
           {canSync && skill.sync ? (
             <SyncBadge
               mode={skill.sync}
@@ -141,6 +147,30 @@ export function SkillRow({
   )
 }
 
+/** Where Blame installed it from: a catalogue publisher, GitHub, a file. */
+function SourceBadge({ skill }: { skill: SkillEntry }) {
+  const source = skill.source
+  if (!source) return null
+  const label =
+    source.kind === "local"
+      ? "Imported"
+      : (catalogSkillOf(source)?.publisher ?? source.repository)
+  const where =
+    source.kind === "local"
+      ? `Installed from ${source.label}`
+      : `Installed from ${source.repository}${source.path ? `/${source.path}` : ""}`
+  return (
+    <Badge
+      variant="outline"
+      className="font-normal text-muted-foreground"
+      title={skill.edited ? `${where}, changed here since.` : `${where}.`}
+    >
+      {label}
+      {skill.edited ? " · edited" : ""}
+    </Badge>
+  )
+}
+
 /** How the skill starts: `/name`, by the agent on its own, or both. */
 function SkillUsage({ skill }: { skill: SkillEntry }) {
   const parts = [
@@ -170,6 +200,7 @@ function SkillMenu({
 }) {
   const platform = usePlatform()
   const finder = platform.platform === "darwin" ? "Finder" : "the file manager"
+  const github = skill.source?.kind === "github" ? skill.source : undefined
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -182,7 +213,7 @@ function SkillMenu({
           <MoreHorizontalIcon />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" className="w-auto min-w-44">
         {skill.editable ? (
           <DropdownMenuItem onSelect={() => actions.edit(skill)}>
             <PencilIcon />
@@ -193,6 +224,20 @@ function SkillMenu({
           <FolderSearchIcon />
           Show in {finder}
         </DropdownMenuItem>
+        {github && platform.openExternalLink ? (
+          <DropdownMenuItem
+            onSelect={() => platform.openExternalLink?.(github.url)}
+          >
+            <ExternalLinkIcon />
+            View on GitHub
+          </DropdownMenuItem>
+        ) : null}
+        {github && skill.editable ? (
+          <DropdownMenuItem onSelect={() => actions.checkUpdate(skill)}>
+            <RefreshCwIcon />
+            Check for updates
+          </DropdownMenuItem>
+        ) : null}
         {canSync ? (
           <DropdownMenuItem
             onSelect={() =>

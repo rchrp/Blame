@@ -119,10 +119,12 @@ export function StatusText({
 }
 
 export function EmptySettingsState({
+  action,
   icon,
   message,
   title,
 }: {
+  action?: React.ReactNode
   icon?: React.ReactNode
   message: string
   title?: string
@@ -136,6 +138,7 @@ export function EmptySettingsState({
       ) : null}
       {title ? <p className="font-medium">{title}</p> : null}
       <p className={cn("text-muted-foreground", title && "mt-1")}>{message}</p>
+      {action ? <div className="mt-3">{action}</div> : null}
     </div>
   )
 }

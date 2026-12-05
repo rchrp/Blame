@@ -1,11 +1,12 @@
 import * as React from "react"
 import {
   FolderOpenIcon,
+  LibraryIcon,
   LoaderCircleIcon,
-  PlusIcon,
   RefreshCwIcon,
   WandSparklesIcon,
 } from "lucide-react"
+import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
 import { useCloudAuth } from "@/context/cloud-auth"
@@ -13,6 +14,7 @@ import { usePlatform } from "@/context/platform"
 import type { SkillEntry } from "@/context/platform-skills"
 import { useProjects } from "@/context/projects"
 import { readableError } from "@/lib/readable-error"
+import { catalogSkillOf } from "@/lib/skills-catalog"
 import { useSkillsAccountSync, useSkillsSyncStatus } from "@/lib/skills-sync"
 import { AgentImportButton } from "./agent-import-dialog"
 import { Notice } from "./mcp-server-form"
@@ -25,6 +27,9 @@ import {
   SkillEditorDialog,
   type SkillEditorTarget,
 } from "./skill-editor-dialog"
+import { SkillAddDialog, type SkillAddTarget } from "./skill-add-dialog"
+import { SkillAddButtons, SkillUpdateDialog } from "./skill-add-menu"
+import { SkillCatalogDialog } from "./skill-catalog-dialog"
 import { SkillRow, type SkillRowActions } from "./skill-row"
 
 /**
@@ -43,6 +48,12 @@ export function SkillsSettingsPanel() {
   const [skills, setSkills] = React.useState<SkillEntry[]>()
   const [error, setError] = React.useState<string>()
   const [editor, setEditor] = React.useState<SkillEditorTarget>()
+  const [catalogOpen, setCatalogOpen] = React.useState(false)
+  const [adding, setAdding] = React.useState<SkillAddTarget>()
+  const [updating, setUpdating] = React.useState<{
+    skill: SkillEntry
+    edited: boolean
+  }>()
   const workspaceRoot = project?.path
 
   const reload = React.useCallback(async () => {
@@ -100,6 +111,14 @@ export function SkillsSettingsPanel() {
   }
 
   const actions: SkillRowActions = {
+    checkUpdate: (skill) =>
+      void client.checkUpdate(skill.file).then(
+        (result) =>
+          result.available
+            ? setUpdating({ skill, edited: result.edited })
+            : toast.success(`${skill.name} is up to date.`),
+        (reason) => toast.error(readableError(reason))
+      ),
     edit: (skill) => setEditor({ skill }),
     remove: (skill) => change(() => client.remove(skill.file)),
     reveal: (skill) => void client.reveal(skill.file),
@@ -114,6 +133,23 @@ export function SkillsSettingsPanel() {
   )
   const shared = skills?.filter((skill) => skill.origin === "project")
   const builtIn = skills?.filter((skill) => skill.origin === "built-in")
+  const installedNames = new Set(own?.map((skill) => skill.name.toLowerCase()))
+  const installedIds = new Set(
+    own?.flatMap((skill) => catalogSkillOf(skill.source)?.id ?? [])
+  )
+
+  const installed = (name: string) => {
+    setCatalogOpen(false)
+    setAdding(undefined)
+    toast.success(`${name} is installed. It loads in new conversations.`)
+    void change(async () => undefined)
+  }
+
+  const pickLocal = () =>
+    void client.pickLocal().then(
+      (picked) => picked && setAdding({ kind: "local", ...picked }),
+      (reason) => setError(readableError(reason))
+    )
 
   return (
     <SettingsPanel>
@@ -127,15 +163,12 @@ export function SkillsSettingsPanel() {
               anchor="skills-import"
               onImported={() => void change(async () => undefined)}
             />
-            <Button
-              type="button"
-              size="sm"
-              data-setting-id="new-skill"
-              onClick={() => setEditor({})}
-            >
-              <PlusIcon />
-              New skill
-            </Button>
+            <SkillAddButtons
+              onBrowse={() => setCatalogOpen(true)}
+              onGithub={() => setAdding({ kind: "github" })}
+              onLocal={pickLocal}
+              onWrite={() => setEditor({})}
+            />
           </>
         }
         footer={
@@ -160,7 +193,18 @@ export function SkillsSettingsPanel() {
             <EmptySettingsState
               icon={<WandSparklesIcon />}
               title="No skill yet"
-              message="Write one, or import the skills of your other agent tools. Claude Code's are read where they are."
+              message="Install one from the catalogue, write your own, or import those of your other agent tools. Claude Code's are read where they are."
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setCatalogOpen(true)}
+                >
+                  <LibraryIcon />
+                  Browse catalogue
+                </Button>
+              }
             />
           }
           skills={own}
@@ -197,6 +241,38 @@ export function SkillsSettingsPanel() {
         </SettingsGroup>
       ) : null}
 
+      <SkillCatalogDialog
+        client={client}
+        installedIds={installedIds}
+        installedNames={installedNames}
+        open={catalogOpen}
+        syncAvailable={syncAvailable}
+        onInstalled={installed}
+        onOpenChange={setCatalogOpen}
+      />
+      <SkillAddDialog
+        client={client}
+        installedNames={installedNames}
+        syncAvailable={syncAvailable}
+        target={adding}
+        onInstalled={installed}
+        onOpenChange={(open) => !open && setAdding(undefined)}
+      />
+      <SkillUpdateDialog
+        target={updating}
+        onOpenChange={(open) => !open && setUpdating(undefined)}
+        onConfirm={(skill) => {
+          setUpdating(undefined)
+          void change(async () => {
+            const result = await client.updateFromSource(skill.file)
+            toast.success(
+              result.changed
+                ? `${result.name} is up to date. It loads in new conversations.`
+                : `${result.name} was already up to date.`
+            )
+          })
+        }}
+      />
       <SkillEditorDialog
         client={client}
         syncAvailable={syncAvailable}

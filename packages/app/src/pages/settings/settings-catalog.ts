@@ -225,7 +225,18 @@ export const settingsSearchEntries: SettingsSearchEntry[] = [
     "Your skills",
     "skill.md instructions slash commands"
   ),
-  entry("skills", "new-skill", "New skill", "create write add"),
+  entry(
+    "skills",
+    "new-skill",
+    "Add a skill",
+    "new create write github zip folder file install"
+  ),
+  entry(
+    "skills",
+    "skills-catalog",
+    "Skills catalogue",
+    "browse install marketplace directory anthropic library"
+  ),
   entry(
     "skills",
     "skills-sync",
