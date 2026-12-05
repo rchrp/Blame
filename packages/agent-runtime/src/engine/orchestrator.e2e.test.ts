@@ -390,8 +390,20 @@ function project(
   return path;
 }
 
-/** What main serves the story service: real git worktrees, here on the host. */
-function desktop(worktrees: string) {
+function branchExists(repository: string, branch: string) {
+  try {
+    git(repository, "show-ref", "--verify", "--quiet", `refs/heads/${branch}`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What main serves the story service: real git worktrees, here on the host.
+ * `made` runs once a story's worktree is made, before its story records it.
+ */
+function desktop(worktrees: string, made?: () => Promise<void>) {
   const gitRun = async ({ cwd, args }: { cwd: string; args: string[] }) =>
     (await run("git", args, { cwd, encoding: "utf8" })).stdout;
   return {
@@ -406,23 +418,32 @@ function desktop(worktrees: string) {
     }) => {
       const branch =
         input.branch ?? `story/${input.storyReference.toLowerCase()}`;
-      const worktree = join(
-        worktrees,
-        `${input.storyReference}-${randomUUID().slice(0, 6)}`,
-      );
       const target =
         input.targetBranch ??
         git(input.repositoryRoot, "rev-parse", "--abbrev-ref", "HEAD");
-      git(
-        input.repositoryRoot,
-        "worktree",
-        "add",
-        "-q",
-        "-b",
-        branch,
-        worktree,
-        target,
-      );
+      // As main does, a try goes on with what an earlier one left, which a
+      // quit may stop before its story records anything: the worktree on
+      // the story's branch, or that branch.
+      const kept = git(input.repositoryRoot, "worktree", "list", "--porcelain")
+        .split("\n\n")
+        .find((entry) =>
+          entry.split("\n").includes(`branch refs/heads/${branch}`),
+        )
+        ?.match(/^worktree (.+)$/m)?.[1];
+      const worktree =
+        kept ??
+        join(worktrees, `${input.storyReference}-${randomUUID().slice(0, 6)}`);
+      if (!kept)
+        git(
+          input.repositoryRoot,
+          "worktree",
+          "add",
+          "-q",
+          ...(branchExists(input.repositoryRoot, branch)
+            ? [worktree, branch]
+            : ["-b", branch, worktree, target]),
+        );
+      await made?.();
       return {
         branch,
         targetBranch: target,
@@ -487,9 +508,13 @@ describe("the orchestrator's loop", { skip }, () => {
   let host: EngineHost;
   const events: EngineHostEvent[] = [];
   const projects: Array<{ id: string; path: string }> = [];
+  /** Runs once a story's worktree is made, before its story records it. */
+  let worktreeMade: (() => Promise<void>) | undefined;
 
   function startHost() {
-    const services = desktop(join(directory, "worktrees"));
+    const services = desktop(join(directory, "worktrees"), async () =>
+      worktreeMade?.(),
+    );
     return new EngineHost({
       binary,
       dataDir,
@@ -755,6 +780,7 @@ describe("the orchestrator's loop", { skip }, () => {
     model.orchestrator.length = 0;
     model.stories.clear();
     model.unscripted.length = 0;
+    worktreeMade = undefined;
   });
 
   it("creates two stories, one after the other, sleeps, is woken twice, approves both and finishes", async () => {
@@ -2050,6 +2076,10 @@ describe("the orchestrator's loop", { skip }, () => {
       tool("end_turn", { action: "wait", reason: "It works." }),
     );
     const { epicId, session } = await startEpic(found, "Found", "Find me.");
+    // The quit stops its agent: not its start, which another test cuts.
+    await until("its agent's first request", () =>
+      model.of("story:Find me").length ? true : undefined,
+    );
     await until("it to sleep", async () =>
       (await state(epicId)).conversation === "waiting" ? true : undefined,
     );
@@ -2090,6 +2120,70 @@ describe("the orchestrator's loop", { skip }, () => {
       ),
     );
     assert.equal(git(found.path, "show", "epic/found:found.txt"), "found");
+    assert.deepEqual(model.unscripted, []);
+  });
+
+  it("starts a story again on the branch a quit left, once its epic is found again", async () => {
+    const cut = await newProject("cut");
+    await open(host);
+    // Blame quits once the story's worktree and branch are made, before
+    // the story records them: its next try finds them there.
+    let reached!: () => void;
+    const made = new Promise<void>((resolve) => (reached = resolve));
+    worktreeMade = () => {
+      reached();
+      return new Promise<void>(() => undefined);
+    };
+    model.stories.set("Cut short", [
+      write("cut.txt", "cut\n"),
+      check,
+      finish("Done."),
+    ]);
+    model.orchestrator.push(
+      tool("create_stories", {
+        reason: "One.",
+        stories: [
+          {
+            key: "c",
+            title: "Cut short",
+            brief: "Create cut.txt.",
+            intent: "balanced",
+          },
+        ],
+      }),
+      tool("end_turn", { action: "wait", reason: "It works." }),
+    );
+    const { epicId, session } = await startEpic(cut, "Cut", "Cut short.");
+    await made;
+    await until("it to sleep", async () =>
+      (await state(epicId)).conversation === "waiting" ? true : undefined,
+    );
+    await host.shutdown();
+    worktreeMade = undefined;
+    assert.equal(
+      git(cut.path, "branch", "--format=%(refname:short)", "--list", "story/*"),
+      "story/us-001",
+    );
+    // The kept file is lost too: the epic is found again from its records.
+    writeFileSync(join(directory, "orchestrator-epics.json"), "{ not json");
+    model.orchestrator.push(
+      tool("approve_story", { reason: "Verified.", storyId: "US-001" }),
+      tool("end_turn", {
+        action: "finish",
+        reason: "Done.",
+        summary: "cut.txt is on the epic's branch.",
+      }),
+    );
+    host = startHost();
+    await open(host);
+    await until("the epic to finish", async () =>
+      (await state(epicId)).conversation === "finished" ? true : undefined,
+    );
+    assert.equal(git(cut.path, "show", "epic/cut:cut.txt"), "cut");
+    assert.deepEqual(
+      (await wakes(session)).map((wake) => wake.reason),
+      ["stories"],
+    );
     assert.deepEqual(model.unscripted, []);
   });
 });
