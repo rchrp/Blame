@@ -1561,10 +1561,12 @@ describe("the orchestrator's loop", { skip }, () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => (release = resolve));
     model.stories.set("Paint the sign", [
+      // Still unanswered when the pause cuts it: the work comes after.
       async () => {
         await gate;
-        return write("sign.txt", "sign\n");
+        return { text: "Cut by the pause." };
       },
+      write("sign.txt", "sign\n"),
       check,
       finish("Painted the sign."),
     ]);
@@ -1608,6 +1610,11 @@ describe("the orchestrator's loop", { skip }, () => {
     );
     await until("its second request to stall", async () =>
       model.of("orchestrator").length >= asked + 2 ? true : undefined,
+    );
+    // The pause cuts the story's turn too: its request is in flight by then,
+    // whatever the machine's speed.
+    await until("the story's first request", () =>
+      model.of("story:Paint the sign").length ? true : undefined,
     );
     await apiCall(api.connection, "PATCH", `/projects/epics/${epicId}`, {
       status: "paused",
