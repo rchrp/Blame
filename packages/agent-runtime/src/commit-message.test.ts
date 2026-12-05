@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { fallbackCommitSubject } from "./commit-message.js";
+import {
+  fallbackCommitMessageFromStatus,
+  fallbackCommitSubject,
+} from "./commit-message.js";
 
 test("uses the backlog title for fallback commit subjects", () => {
   assert.equal(
@@ -25,5 +28,19 @@ test("uses file category fallbacks only without a backlog title", () => {
   assert.equal(
     fallbackCommitSubject("", ["src/checkout/discounts.test.ts"]),
     "cover backlog item",
+  );
+});
+
+test("keeps the first file name intact when git status output was trimmed", () => {
+  assert.equal(
+    fallbackCommitMessageFromStatus({ title: "Change it" }, "M web/a.ts", ""),
+    "fix(web): change it",
+  );
+});
+
+test("keeps the whole name of a root file in its scope", () => {
+  assert.equal(
+    fallbackCommitMessageFromStatus({ title: "Change it" }, "M index.html", ""),
+    "fix(index): change it",
   );
 });

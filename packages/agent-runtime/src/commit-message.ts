@@ -80,12 +80,15 @@ function dominantBracketPrefix(log: string) {
   return [...counts.entries()].find(([, count]) => count >= 2)?.[0];
 }
 
+// Parses `git status --porcelain` output. The git helper trims its output,
+// so the first line can lose the leading space of its status code.
 function statusFileNames(status: string) {
   return status.split("\n").map(statusFileName).filter(isString);
 }
 
 function statusFileName(line: string) {
-  const file = line.slice(3).trim();
+  const file = line.replace(/^\s*\S{1,2}\s+/, "").trim();
+  if (!file) return undefined;
   return file.includes(" -> ") ? file.split(" -> ").at(-1) : file;
 }
 
