@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import {
+  compactionPoint,
   contextLimitOptions,
   effectiveContextLimit,
   modelInputLimit,
@@ -60,4 +61,9 @@ test("never sends more than the model takes", () => {
   assert.equal(effectiveContextLimit(undefined, 922_000), undefined)
   assert.equal(effectiveContextLimit(128_000, 922_000), 128_000)
   assert.equal(effectiveContextLimit(1_000_000, 922_000), 922_000)
+})
+
+test("compacts at four fifths of a limit", () => {
+  assert.equal(compactionPoint(200_000), 160_000)
+  assert.equal(compactionPoint(258_400), 206_720)
 })

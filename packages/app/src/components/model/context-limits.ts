@@ -74,3 +74,12 @@ export function effectiveContextLimit(
   if (!choice) return undefined
   return modelLimit ? Math.min(choice, modelLimit) : choice
 }
+
+// With a limit, the engine compacts once the context reaches this share of
+// it (`CompactionOptions::trigger_ratio`). Without one, it compacts when a
+// summary costs less than reading the history again.
+export const compactionTriggerRatio = 0.8
+
+export function compactionPoint(limit: number) {
+  return Math.round(limit * compactionTriggerRatio)
+}

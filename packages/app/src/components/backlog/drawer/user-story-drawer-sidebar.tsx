@@ -27,29 +27,15 @@ import {
   usePlanUsage,
 } from "@/components/model/plan-usage"
 import {
-  type ContextLimitOption,
-  contextLimitOptions,
-  effectiveContextLimit,
-  modelInputLimit,
-  providerInputLimit,
-} from "@/components/model/context-limits"
-import {
-  saveStoryContextLimit,
-  useStoryContextLimit,
-} from "@/components/backlog/data/story-context-limit"
+  CompactionControl,
+  compactionSummary,
+  type StoryContextBudget,
+  useStoryContextBudget,
+} from "@/components/backlog/drawer/story-compaction-control"
 import {
   type StoryModelSource,
   useStoryModelChoice,
 } from "@/components/backlog/data/story-model-choice"
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectSeparator,
-  SelectTrigger,
-} from "@/components/ui/select"
 import {
   Tooltip,
   TooltipContent,
@@ -393,10 +379,7 @@ function PreparationStats({
         </Pop>
       ) : null}
       <Pop className="flex min-w-0 flex-1 items-center">
-        <ContextLimitSelect budget={budget} compact />
-        {!budget.limit ? (
-          <span className="text-xs text-muted-foreground">—</span>
-        ) : null}
+        <CompactionControl budget={budget} variant="pill" />
       </Pop>
       {/* The toggle hides while preparing: only the other buttons remain. */}
       <span
@@ -576,6 +559,7 @@ function CompactStats({
                 ? `· ${compactTokens(budget.limit)} max`
                 : "· not started"}
           </span>
+          <span>{compactionSummary(budget)}</span>
           {planUsage ? <span>Plan {planUsageSummary(planUsage)}</span> : null}
           {helpers.length ? (
             <span>
@@ -698,8 +682,10 @@ function ContextGauge({
   return (
     <section className="grid gap-2.5" aria-label="Context window">
       <Pop className="flex items-baseline justify-between gap-3">
-        <span className="text-xs font-medium text-muted-foreground">
-          Context
+        <span className="flex items-baseline gap-1.5 text-xs">
+          <span className="font-medium text-muted-foreground">Context</span>
+          <span aria-hidden className="text-muted-foreground/50">·</span>
+          <CompactionControl budget={budget} variant="inline" />
         </span>
         <span className="flex items-baseline gap-1 text-xs text-muted-foreground tabular-nums">
           {context ? (
@@ -710,7 +696,7 @@ function ContextGauge({
               · {compactTokens(context.used)} /
             </>
           ) : null}
-          <ContextLimitSelect budget={budget} />
+          {budget.limit ? compactTokens(budget.limit) : null}
         </span>
       </Pop>
       <Pop className="grid grid-cols-[repeat(25,minmax(0,1fr))] gap-[3px]">
@@ -758,134 +744,6 @@ function ContextGauge({
         </Pop>
       ) : null}
     </section>
-  )
-}
-
-type StoryContextBudget = {
-  // The cap the person picked, when any.
-  choice?: number
-  experimental: boolean
-  // The budget the agent works in: the cap, or the provider's limit.
-  limit?: number
-  maximum?: number
-  options: ContextLimitOption[]
-  storyId?: string
-}
-
-// The context budget of the story's next turns: the model it will use, the
-// provider's own input limit, and the cap picked for it.
-function useStoryContextBudget(
-  storyId: string | undefined,
-  model: Parameters<typeof modelInputLimit>[0],
-  providers: Parameters<typeof modelInputLimit>[1]
-): StoryContextBudget {
-  const choice = useStoryContextLimit(storyId)
-  const providerLimit = providerInputLimit(model)
-  const modelLimit = modelInputLimit(model, providers)
-  const limit = effectiveContextLimit(choice, modelLimit) ?? providerLimit
-  return {
-    choice,
-    experimental: Boolean(limit && providerLimit && limit > providerLimit),
-    limit,
-    maximum: modelLimit,
-    options: contextLimitOptions(providerLimit, modelLimit),
-    storyId,
-  }
-}
-
-const providerDefault = "provider"
-
-// The cap, picked where it is read: next to the context it limits.
-function ContextLimitSelect({
-  budget,
-  compact = false,
-}: {
-  budget: StoryContextBudget
-  compact?: boolean
-}) {
-  const storyId = budget.storyId
-  if (!budget.limit) return null
-  const maximum = budget.maximum ?? budget.limit
-  const value = compact ? (
-    <>
-      <ContextDonut ratio={budget.limit / maximum} showPressure={false} />
-      <span className="grid gap-0.5 text-left leading-none tabular-nums">
-        <span className="text-sm font-semibold text-foreground">
-          {compactTokens(budget.limit)}
-        </span>
-        <span className="text-[10px] font-medium text-muted-foreground">
-          / {compactTokens(maximum)}
-        </span>
-      </span>
-    </>
-  ) : (
-    compactTokens(budget.limit)
-  )
-  if (!storyId || budget.options.length < 2)
-    return (
-      <span className={cn(compact && "flex items-center gap-2")}>{value}</span>
-    )
-  const selected =
-    budget.options.find((option) => option.value === budget.choice) ??
-    budget.options.find((option) => option.value === undefined)
-  const standard = budget.options.filter((option) => !option.experimental)
-  const experimental = budget.options.filter((option) => option.experimental)
-  return (
-    <Select
-      value={selected?.value ? String(selected.value) : providerDefault}
-      onValueChange={(value) =>
-        saveStoryContextLimit(
-          storyId,
-          value === providerDefault ? undefined : Number(value)
-        )
-      }
-    >
-      <SelectTrigger
-        aria-label="Maximum context"
-        title={
-          compact
-            ? `Context budget: ${compactTokens(budget.limit)} of ${compactTokens(maximum)} maximum`
-            : undefined
-        }
-        className={cn(
-          "h-auto gap-0.5 border-0 bg-transparent p-0 text-xs text-muted-foreground shadow-none hover:text-foreground focus-visible:ring-0 dark:bg-transparent dark:hover:bg-transparent [&_svg:not([class*='size-'])]:size-3",
-          compact &&
-            "gap-2 rounded-md focus-visible:ring-2 focus-visible:ring-ring/50"
-        )}
-        size="sm"
-      >
-        {value}
-      </SelectTrigger>
-      <SelectContent align="end" className="min-w-48" position="popper">
-        <SelectGroup>
-          <SelectLabel>Max context · from the next message</SelectLabel>
-          {standard.map((option) => (
-            <SelectItem
-              key={option.value ?? providerDefault}
-              value={option.value ? String(option.value) : providerDefault}
-            >
-              {compactTokens(option.tokens)}
-              {option.value === undefined ? (
-                <span className="text-muted-foreground">Provider limit</span>
-              ) : null}
-            </SelectItem>
-          ))}
-        </SelectGroup>
-        {experimental.length ? (
-          <>
-            <SelectSeparator />
-            <SelectGroup>
-              <SelectLabel>Experimental</SelectLabel>
-              {experimental.map((option) => (
-                <SelectItem key={option.tokens} value={String(option.value)}>
-                  {compactTokens(option.tokens)}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </>
-        ) : null}
-      </SelectContent>
-    </Select>
   )
 }
 
