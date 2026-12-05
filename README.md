@@ -312,9 +312,8 @@ You need Node.js 24, Git, and Rust (through rustup, pinned by `rust-toolchain.to
 ## Documentation
 
 - [User documentation](https://blame.so/docs): install, guides, concepts, and troubleshooting. Its pages live in [`packages/vitrine/content/docs`](packages/vitrine/content/docs).
-- [Architecture](docs/architecture-summary.tex): package boundaries, workspace execution, and the harness architecture.
+- Architecture: [the agent engine](crates/README.md), [the engine in the desktop app](docs/engine-in-the-app.md), and [the semantic harness](crates/blame-harness/README.md).
 - [Semantic harness study](https://blame.so/research/light-semantic-harness-study.pdf) ([LaTeX source](docs/semantic-harness-study.tex)): measured results of the earlier TypeScript version, implementation guarantees, limitations, and research directions. Rebuild the PDF with `pnpm build:study-pdf` after editing the source.
-- [Refactoring summary](docs/refactoring-summary.tex): module responsibilities and validation.
 - [Open-source readiness](docs/open-source-readiness.tex): licensing, self-hosting, and release preparation.
 - [Releasing](RELEASING.md): how the desktop app and its runtimes are built and published.
 
