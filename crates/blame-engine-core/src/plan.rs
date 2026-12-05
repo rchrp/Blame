@@ -250,7 +250,43 @@ impl View<'_> {
     /// count in the order the model made them, whatever order they ran in.
     /// `None` until a call completed.
     pub fn plan(&self) -> Option<CurrentPlan> {
-        let mut current = None;
+        self.plans().pop()
+    }
+
+    /// Whether the reply to the latest request finished a step of the plan
+    /// (`completed` or `abandoned`): a point where the work changes subject,
+    /// and so a good one to compact at.
+    pub fn step_just_finished(&self) -> bool {
+        let Some(request) = self
+            .items()
+            .iter()
+            .rev()
+            .filter_map(|item| item.record())
+            .find(|record| matches!(record.body, RecordBody::RequestStarted { .. }))
+            .map(|record| record.seq)
+        else {
+            return false;
+        };
+        let plans = self.plans();
+        let finished = |plan: &CurrentPlan| {
+            plan.steps
+                .iter()
+                .filter(|step| matches!(step.status, StepStatus::Completed | StepStatus::Abandoned))
+                .count()
+        };
+        let before = plans
+            .iter()
+            .rev()
+            .find(|plan| plan.seq < request)
+            .map_or(0, finished);
+        plans
+            .last()
+            .is_some_and(|latest| latest.seq > request && finished(latest) > before)
+    }
+
+    /// Every plan the session had, in order.
+    fn plans(&self) -> Vec<CurrentPlan> {
+        let mut plans = Vec::new();
         for record in self.items().iter().filter_map(|item| item.record()) {
             let RecordBody::AssistantMessage { turn, blocks, .. } = &record.body else {
                 continue;
@@ -276,7 +312,7 @@ impl View<'_> {
                     continue;
                 };
                 if let Ok(steps) = parse(input) {
-                    current = Some(CurrentPlan {
+                    plans.push(CurrentPlan {
                         steps,
                         turn: turn.clone(),
                         call: call.clone(),
@@ -285,7 +321,7 @@ impl View<'_> {
                 }
             }
         }
-        current
+        plans
     }
 }
 

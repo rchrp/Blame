@@ -210,7 +210,7 @@ fn situation(
             .as_ref()
             .and_then(PriceRatios::of)
             .unwrap_or(cost.default_prices),
-        turn_start: view.at_turn_start(),
+        boundary: view.at_turn_start() || view.step_just_finished(),
         slack: cost.boundary_slack,
     }
 }

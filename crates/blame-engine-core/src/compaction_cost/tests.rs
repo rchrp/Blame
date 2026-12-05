@@ -1,7 +1,7 @@
 use super::*;
 
 /// A development story with the defaults, its history at `history` tokens.
-fn story(history: f64, turn_start: bool) -> Situation {
+fn story(history: f64, boundary: bool) -> Situation {
     let cost = CompactionCost::default();
     Situation {
         history,
@@ -11,7 +11,7 @@ fn story(history: f64, turn_start: bool) -> Situation {
         growth: cost.growth_tokens as f64,
         remaining: cost.remaining_requests("development-story"),
         prices: PriceRatios::ANTHROPIC,
-        turn_start,
+        boundary,
         slack: cost.boundary_slack,
     }
 }
@@ -27,7 +27,7 @@ fn the_best_point_is_the_economic_order_quantity() {
 }
 
 #[test]
-fn a_turn_start_compacts_at_the_best_point() {
+fn a_boundary_compacts_at_the_best_point() {
     // 23k left after a compaction, plus x*.
     assert!(!story(77_000.0, true).due());
     assert!(story(78_000.0, true).due());

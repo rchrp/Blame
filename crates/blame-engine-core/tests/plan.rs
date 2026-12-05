@@ -552,3 +552,26 @@ fn a_plan_survives_the_wire() {
         step
     );
 }
+
+#[tokio::test]
+async fn a_finished_step_is_a_place_to_compact() {
+    let world = World::new(ScriptedProvider::new());
+    world
+        .provider
+        .push(update(&[("read", "in_progress"), ("fix", "pending")]))
+        .push(update(&[("read", "in_progress"), ("fix", "pending")]))
+        .push(update(&[("read", "completed"), ("fix", "in_progress")]))
+        .push(update(&[("read", "completed"), ("fix", "completed")]))
+        .push(finish());
+    let session = start(&world, plan_config(2)).await;
+    turn(&session, "go").await;
+    let records = session.records().await;
+    // Before each request: did the reply to the one before finish a step?
+    let at_requests: Vec<bool> = records
+        .iter()
+        .enumerate()
+        .filter(|(_, record)| matches!(record.body, RecordBody::RequestStarted { .. }))
+        .map(|(index, _)| View::new(&records[..index]).step_just_finished())
+        .collect();
+    assert_eq!(at_requests, [false, false, false, true, true]);
+}

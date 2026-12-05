@@ -21,7 +21,9 @@
 //! and the history a stock that costs `c` a token to hold. The cost around
 //! `x*` is flat (half again as much history makes the part that depends on
 //! it about 8% dearer), which
-//! leaves room to wait for a better moment to cut, the start of a turn.
+//! leaves room to wait for a better moment to cut: the start of a turn or the
+//! end of a step of the plan, where the work changes subject (a compaction in
+//! the middle of a stage loses more than one between two).
 //!
 //! A session that ends soon never earns a compaction back. Compacting `x`
 //! tokens now saves `c·x` on each of the `R` requests still to come, the next
@@ -132,8 +134,9 @@ pub struct Situation {
     /// Requests expected from the next one on, the next one included.
     pub remaining: f64,
     pub prices: PriceRatios,
-    /// The next request is the first of a turn.
-    pub turn_start: bool,
+    /// The next request starts a turn or follows a finished step of the
+    /// plan: the work changes subject, a good place to cut.
+    pub boundary: bool,
     pub slack: f64,
 }
 
@@ -162,11 +165,7 @@ impl Situation {
             return false;
         };
         let excess = self.history - self.summary - self.kept;
-        let wait = if self.turn_start {
-            1.0
-        } else {
-            1.0 + self.slack
-        };
+        let wait = if self.boundary { 1.0 } else { 1.0 + self.slack };
         excess >= best * wait
             && self.prices.cache_read * (self.remaining - 1.0) * excess > self.fixed_cost()
     }
