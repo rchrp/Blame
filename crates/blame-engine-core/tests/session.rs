@@ -799,6 +799,31 @@ async fn a_history_compacts_once_it_pays_with_no_context_limit() {
 }
 
 #[tokio::test]
+async fn a_context_limit_compacts_only_at_its_threshold() {
+    let world = World::new(ScriptedProvider::new().priced(anthropic_price()));
+    world
+        .provider
+        .push(Script::text("first answer").with_usage(long_history()))
+        .push(Script::text("second answer"));
+    // The person picked where to compact: 80% of 400k, far above the 100k
+    // at which the cost model would.
+    let mut capped = config();
+    capped.limits.max_context_tokens = Some(400_000);
+    let session = Session::create(world.ports(), Default::default(), sid(), capped)
+        .await
+        .unwrap();
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let records = session.records().await;
+    assert!(
+        !records
+            .iter()
+            .any(|r| matches!(r.body, RecordBody::ContextCompacted { .. }))
+    );
+    assert_eq!(world.provider.request_messages().len(), 2);
+}
+
+#[tokio::test]
 async fn a_session_about_to_end_keeps_its_history() {
     let world = World::new(ScriptedProvider::new().priced(anthropic_price()));
     world

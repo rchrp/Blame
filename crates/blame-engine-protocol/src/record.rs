@@ -266,6 +266,9 @@ pub struct Limits {
     pub max_requests_per_turn: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_parallel_tool_calls: Option<u32>,
+    /// The context the session works in. The history is compacted as it
+    /// nears this limit; without one, the engine compacts when it costs
+    /// less than reading the history again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_context_tokens: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

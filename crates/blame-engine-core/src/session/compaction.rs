@@ -160,12 +160,16 @@ async fn plan(inner: &Inner, reason: Reason) -> Result<Option<Seq>, EngineError>
     let due = match reason {
         Reason::Auto => {
             let estimate = view.estimate_tokens(&specs);
+            // A context limit is the person's threshold; without one, the
+            // cost model decides.
             core.compact_requested
-                || max.is_some_and(|max| estimate as f64 >= max as f64 * options.trigger_ratio)
-                || options.cost.as_ref().is_some_and(|cost| {
-                    let prices = inner.ports.provider.price(&config.model);
-                    situation(&view, cost, &config, prices, estimate, keep, &specs).due()
-                })
+                || match max {
+                    Some(max) => estimate as f64 >= max as f64 * options.trigger_ratio,
+                    None => options.cost.as_ref().is_some_and(|cost| {
+                        let prices = inner.ports.provider.price(&config.model);
+                        situation(&view, cost, &config, prices, estimate, keep, &specs).due()
+                    }),
+                }
         }
         Reason::Overflow | Reason::Manual => true,
     };
