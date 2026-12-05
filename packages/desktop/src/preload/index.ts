@@ -341,6 +341,12 @@ const api: BlameDesktopApi = {
       ipcRenderer.invoke("skills:set-enabled", file, enabled),
     setSync: (file, sync) => ipcRenderer.invoke("skills:set-sync", file, sync),
     reveal: (file) => ipcRenderer.invoke("skills:reveal", file),
+    preview: (input) => ipcRenderer.invoke("skills:preview", input),
+    pickLocal: () => ipcRenderer.invoke("skills:pick-local"),
+    install: (input) => ipcRenderer.invoke("skills:install", input),
+    checkUpdate: (file) => ipcRenderer.invoke("skills:check-update", file),
+    updateFromSource: (file) =>
+      ipcRenderer.invoke("skills:update-from-source", file),
     mergeCloud: (userId, skills) =>
       ipcRenderer.invoke("skills:merge-cloud", userId, skills),
     confirmCloud: (userId, merge) =>

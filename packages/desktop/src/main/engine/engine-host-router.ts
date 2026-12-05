@@ -1,5 +1,6 @@
 import {
   engineMainOnlyMethods,
+  engineSkillMainOnlyMethods,
   engineStoryMainOnlyMethods,
   type EngineHostEvent,
   type EngineHostInput,
@@ -52,7 +53,8 @@ export class EngineHostRouter {
     if (
       method === "shutdown" ||
       (engineMainOnlyMethods as readonly string[]).includes(method) ||
-      (engineStoryMainOnlyMethods as readonly string[]).includes(method)
+      (engineStoryMainOnlyMethods as readonly string[]).includes(method) ||
+      (engineSkillMainOnlyMethods as readonly string[]).includes(method)
     )
       return false;
     this.viewers.set(viewer.id, viewer);

@@ -179,7 +179,10 @@ export async function previewSkills(
   };
 }
 
-/** Installs the skill at `folder` of the source into `into/<name>`. */
+/**
+ * Installs the skill at `folder` of the source into `into/<name>`, or in
+ * place of `replace.directory` (the old folder moves to `replace.backup`).
+ */
 export async function installSkill(
   input: {
     origin: SkillOrigin;
@@ -187,6 +190,7 @@ export async function installSkill(
     into: string;
     /** Lowercase names the person's skills already use. */
     taken: readonly string[];
+    replace?: { directory: string; backup: string };
   },
   fetchImplementation: Fetch = fetch,
 ) {
@@ -202,7 +206,12 @@ export async function installSkill(
   const checked = checkSkill(candidate);
   if (input.taken.includes(checked.name.toLowerCase()))
     throw new Error(`You already have a skill named "${checked.name}".`);
-  const directory = await writeSkill(input.into, checked, candidate);
+  const directory = await writeSkill(
+    input.into,
+    checked,
+    candidate,
+    input.replace,
+  );
   return { name: checked.name, directory };
 }
 

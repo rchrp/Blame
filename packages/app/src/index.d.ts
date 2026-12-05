@@ -26,9 +26,12 @@ export type {
   CloudSkillConfiguration,
   SkillDraft,
   SkillEntry,
+  SkillInstallOrigin,
   SkillOrigin,
+  SkillPreviewItem,
   SkillsClient,
   SkillsCloudMerge,
+  SkillSourcePreview,
 } from "./context/platform-skills"
 export type {
   StoryServerCheck,

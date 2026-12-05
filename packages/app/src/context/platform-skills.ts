@@ -30,6 +30,58 @@ export type SkillEntry = {
   sync?: "account" | "device"
   /** Why it cannot be kept in the account, when it cannot. */
   syncBlocked?: string
+  /** Where it was installed from, when Blame installed it. */
+  source?:
+    | {
+        kind: "github"
+        /** `owner/repo` */
+        repository: string
+        /** The skill's folder in the repository. */
+        path: string
+        commit?: string
+        url: string
+      }
+    | { kind: "local"; label: string }
+  /** Changed on this computer since it was installed. */
+  edited?: boolean
+}
+
+/** Where a skill to install is read from. */
+export type SkillInstallOrigin =
+  /** `owner/repo[/path]` or a github.com link; `commit` pins it. */
+  | { kind: "github"; source: string; commit?: string }
+  /** A .zip, .skill or folder picked in this app's dialog. */
+  | { kind: "local"; path: string }
+
+export type SkillPreviewItem = {
+  /** The skill's folder in its source: what an install names. */
+  folder: string
+  url?: string
+} & (
+  | {
+      ok: true
+      skill: {
+        name: string
+        description: string
+        /** The first files; `fileCount` counts them all. */
+        files: string[]
+        fileCount: number
+        scripts: string[]
+        /** The first lines of its instructions. */
+        preview: string
+        bytes: number
+      }
+    }
+  | { ok: false; name: string; problem: string }
+)
+
+/** What a source holds, read before anything is installed. */
+export type SkillSourcePreview = {
+  /** `owner/repo`, or the file's name. */
+  label: string
+  commit?: string
+  url?: string
+  skills: SkillPreviewItem[]
 }
 
 /** A skill as the account keeps it: its folder's text files. */
@@ -74,6 +126,27 @@ export type SkillsClient = {
   setEnabled(file: string, enabled: boolean): Promise<void>
   setSync(file: string, sync: "account" | "device"): Promise<void>
   reveal(file: string): Promise<void>
+  /** Reads a GitHub source: the skills it holds, nothing installed. */
+  preview(input: {
+    source: string
+    commit?: string
+  }): Promise<SkillSourcePreview>
+  /** Lets the person pick a .zip, .skill or folder, then reads it. */
+  pickLocal(): Promise<{
+    origin: SkillInstallOrigin
+    preview: SkillSourcePreview
+  } | null>
+  install(input: {
+    origin: SkillInstallOrigin
+    folder: string
+    sync: "account" | "device"
+  }): Promise<{ file: string }>
+  /** Whether a skill from GitHub changed there since it was installed. */
+  checkUpdate(
+    file: string
+  ): Promise<{ available: boolean; commit: string; edited: boolean }>
+  /** Brings a skill from GitHub to its latest version. */
+  updateFromSource(file: string): Promise<{ name: string; changed: boolean }>
   /** Brings the account's skills here and says what the account should hold. */
   mergeCloud(userId: string, skills: CloudSkill[]): Promise<SkillsCloudMerge>
   /** After `next` was saved: records the agreed digests and the drops. */

@@ -1,16 +1,13 @@
 import type { CloudSkill, SkillEntry, SkillsCloudMerge } from "@blame/app";
-import { app, ipcMain, shell, type WebContents } from "electron";
+import { ipcMain, shell, type WebContents } from "electron";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { callEngineHost } from "../engine/engine-host-ipc";
-import { scanEnvironment } from "../agent-import/environment.ts";
-import { findSkills } from "../agent-import/skills.ts";
 import {
   checkSkillDraft,
   composeSkillFile,
   freeSkillFolder,
   parseSkillFile,
-  readSkillFolder,
   writeSkillFolder,
 } from "./skill-folder.ts";
 import {
@@ -18,8 +15,19 @@ import {
   syncModeOf,
   type LocalSkill,
 } from "./skills-cloud-sync.ts";
+import { registerSkillInstallHandlers } from "./skills-install-ipc.ts";
+import {
+  assertFreeName,
+  installedSource,
+  personalSkill,
+  personalSkills,
+  skillBackupPath,
+  skillFile,
+  skillRoots as roots,
+} from "./skills-local.ts";
 import { changeSkillsSettings, readSkillsSettings } from "./skills-settings.ts";
 import { skillsSettingsFile } from "./skills-settings-file.ts";
+import { referenceOf, syncFilesOf } from "./skill-sync-files.ts";
 
 type Guard = { isAppWindow(sender: WebContents): boolean };
 
@@ -34,6 +42,7 @@ export function registerSkillsIpcHandlers(guard: Guard) {
       return run(...args);
     });
 
+  registerSkillInstallHandlers(guard);
   handle("skills:list", (input) => listSkills(workspaceRootOf(input)));
   handle("skills:read", async (file) => {
     const skill = personalSkill(file);
@@ -160,38 +169,6 @@ export function registerSkillsIpcHandlers(guard: Guard) {
   });
 }
 
-function roots() {
-  const home = app.getPath("home");
-  return {
-    blame: path.join(home, ".agents", "skills"),
-    claude: path.join(home, ".claude", "skills"),
-  };
-}
-
-/** The `SKILL.md` of a folder directly in one of the person's own skill folders. */
-function personalSkill(value: unknown) {
-  const file = skillFile(value);
-  const directory = path.dirname(file);
-  const root = path.dirname(directory);
-  const { blame, claude } = roots();
-  if (path.basename(file) !== "SKILL.md" || (root !== blame && root !== claude))
-    throw new Error("Only your own skills can be changed here");
-  return { directory, file, owned: root === blame };
-}
-
-function skillFile(value: unknown) {
-  if (
-    typeof value !== "string" ||
-    !path.isAbsolute(value) ||
-    value.length > 4096
-  )
-    throw new Error("Invalid skill file");
-  const file = path.normalize(value);
-  if (path.extname(file).toLowerCase() !== ".md")
-    throw new Error("Invalid skill file");
-  return file;
-}
-
 function workspaceRootOf(input: unknown) {
   const root = (input as { workspaceRoot?: unknown } | undefined)
     ?.workspaceRoot;
@@ -211,13 +188,14 @@ async function listSkills(
         !entry.command &&
         (entry.origin === "blame" || entry.origin === "claude");
       if (!personal) return { ...entry, editable: false };
-      const folder = await readSkillFolder(path.dirname(entry.file));
+      const folder = await syncFilesOf(path.dirname(entry.file));
       const local = {
         id: entry.name.toLowerCase(),
         owned: entry.origin === "blame",
       };
       return {
         ...entry,
+        ...(await installedSource(path.dirname(entry.file))),
         editable: true,
         sync: folder.ok
           ? syncModeOf(local as LocalSkill, settings.sync[local.id])
@@ -226,40 +204,6 @@ async function listSkills(
       };
     }),
   );
-}
-
-/** The person's own skill folders, Claude Code's first, as the engine reads them. */
-async function personalSkills(): Promise<LocalSkill[]> {
-  const scan = scanEnvironment(app.getPath("home"));
-  const { blame, claude } = roots();
-  const seen = new Set<string>();
-  const result: LocalSkill[] = [];
-  for (const [root, owned] of [
-    [claude, false],
-    [blame, true],
-  ] as const) {
-    for (const found of await findSkills(root, { ...scan, home: scan.home })) {
-      const id = found.name.toLowerCase();
-      if (seen.has(id)) continue;
-      seen.add(id);
-      const folder = await readSkillFolder(found.directory);
-      result.push({
-        id,
-        name: found.name,
-        ...(found.description ? { description: found.description } : {}),
-        directory: found.directory,
-        owned,
-        ...(folder.ok ? { files: folder.files, digest: folder.digest } : {}),
-      });
-    }
-  }
-  return result;
-}
-
-async function assertFreeName(name: string) {
-  const id = name.toLowerCase();
-  if ((await personalSkills()).some((skill) => skill.id === id))
-    throw new Error(`You already have a skill named "${name}".`);
 }
 
 async function mergeCloud(
@@ -275,11 +219,23 @@ async function mergeCloud(
     userId,
   });
   for (const skill of plan.install) {
+    const reference = referenceOf(skill);
+    if (reference) {
+      await installReference(skill, reference, plan.agreed);
+      continue;
+    }
     const directory = await freeSkillFolder(roots().blame, skill.name);
     await writeSkillFolder(directory, skill.files);
   }
   for (const { cloud: skill, local } of plan.overwrite) {
-    await setAside(local.directory);
+    const reference = referenceOf(skill);
+    if (reference) {
+      await installReference(skill, reference, plan.agreed, local.directory);
+      continue;
+    }
+    await cp(local.directory, skillBackupPath(local.directory), {
+      recursive: true,
+    });
     await writeSkillFolder(local.directory, skill.files);
   }
   for (const local of plan.remove) await shell.trashItem(local.directory);
@@ -297,14 +253,34 @@ async function mergeCloud(
   };
 }
 
-/** A copy of a folder about to be rewritten, in case the account's was wrong. */
-async function setAside(directory: string) {
-  const target = path.join(
-    app.getPath("userData"),
-    "skills-backups",
-    `${path.basename(directory)}-${new Date().toISOString().replace(/[:.]/g, "-")}`,
-  );
-  await cp(directory, target, { recursive: true });
+/**
+ * Installs a skill the account keeps as its GitHub address, at its commit.
+ * When GitHub cannot be reached it is left for the next sync: nothing is
+ * recorded as agreed for it.
+ */
+async function installReference(
+  skill: CloudSkill,
+  reference: ReturnType<typeof referenceOf> & object,
+  agreed: Record<string, string>,
+  replace?: string,
+) {
+  try {
+    await callEngineHost("skillsInstall", {
+      origin: {
+        kind: "github",
+        source: reference.source,
+        commit: reference.commit,
+      },
+      folder: reference.folder,
+      into: roots().blame,
+      taken: [],
+      ...(replace
+        ? { replace: { directory: replace, backup: skillBackupPath(replace) } }
+        : {}),
+    });
+  } catch {
+    delete agreed[skill.name.toLowerCase()];
+  }
 }
 
 function userIdOf(value: unknown) {

@@ -321,7 +321,8 @@ export function checkSkill(candidate: SkillCandidate): CheckedSkill {
     throw new Error("SKILL.md has no instructions after its front matter.");
   return {
     name,
-    description: description.slice(0, 300),
+    description:
+      description.length > 300 ? `${description.slice(0, 299)}…` : description,
     files: candidate.files.slice(0, listedFiles).map((file) => file.path),
     fileCount: candidate.files.length,
     scripts: candidate.files

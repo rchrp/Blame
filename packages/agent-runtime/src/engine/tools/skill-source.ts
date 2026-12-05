@@ -113,10 +113,13 @@ export async function readSkillSource(
 
 /**
  * The record as the account keeps it for a skill synced by reference: the
- * same text on every computer, whenever each installed it.
+ * same text on every computer, whenever each installed it, and marked so an
+ * edited skill that travels as its files (its own record among them) is
+ * never taken for one.
  */
 export function canonicalSkillSource(record: SkillSourceRecord) {
   return `${JSON.stringify({
+    sync: "reference",
     source: record.source,
     commit: record.commit,
     digest: record.digest,

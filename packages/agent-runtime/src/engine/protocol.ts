@@ -305,6 +305,7 @@ export type EngineHostMethods = {
       folder: string;
       into: string;
       taken: string[];
+      replace?: { directory: string; backup: string };
     };
     result: { name: string; directory: string };
   };
