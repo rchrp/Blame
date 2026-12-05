@@ -163,6 +163,35 @@ test.group('provider credentials', (group) => {
     assert.deepEqual(list.data[0].modelIds, ['qwen3.7-plus', 'qwen3-coder-plus'])
   })
 
+  test('keeps a model server on the person computer', async ({ client, assert }) => {
+    const user = await createUser()
+    for (const baseUrl of ['http://localhost:8080/v1', 'http://127.0.0.1:11434/v1']) {
+      const response = await client
+        .post('/api/v1/providers/credentials')
+        .loginAs(user)
+        .json({
+          providerId: 'openai-compatible',
+          label: baseUrl,
+          apiKey: 'local',
+          baseUrl,
+          modelIds: ['qwen3-27b'],
+        })
+      response.assertStatus(200)
+      assert.equal((response.body() as CredentialBody).data.baseUrl, baseUrl)
+    }
+    const refused = await client
+      .post('/api/v1/providers/credentials')
+      .loginAs(user)
+      .json({
+        providerId: 'openai-compatible',
+        label: 'Files',
+        apiKey: 'local',
+        baseUrl: 'file:///etc/passwd',
+        modelIds: ['x'],
+      })
+    refused.assertStatus(422)
+  })
+
   test('re-encrypts API keys and OAuth credentials atomically', async ({ assert }) => {
     const user = await createUser()
     const credentials = new ProviderCredentialsService()

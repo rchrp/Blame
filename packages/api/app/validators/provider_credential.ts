@@ -5,7 +5,14 @@ export const saveProviderCredentialValidator = vine.create({
   providerId: engineProviderId,
   label: vine.string().trim().minLength(1).maxLength(80).optional(),
   apiKey: vine.string().trim().minLength(1),
-  baseUrl: vine.string().trim().url().nullable().optional(),
+  // A model server on the person's computer is at `localhost`, which has
+  // no top-level domain. The API only keeps the address, never calls it.
+  baseUrl: vine
+    .string()
+    .trim()
+    .url({ require_tld: false, protocols: ['http', 'https'] })
+    .nullable()
+    .optional(),
   modelIds: vine.array(vine.string().trim().minLength(1).maxLength(160)).optional(),
 })
 
