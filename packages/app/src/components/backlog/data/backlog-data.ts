@@ -39,6 +39,10 @@ export type UserStoryAgentUsage = {
   totalCost?: number
   totalInputTokens: number
   totalOutputTokens: number
+  // The output tokens of the turn's timed replies and the time spent
+  // writing them: the turn's speed.
+  generatedTokens?: number
+  generationMs?: number
 }
 export type UserStoryAgentActivity = {
   id: string

@@ -38,6 +38,13 @@ export interface UsageTotals {
   readonly requests: number;
   /** Of those, how many came without a price (so `costMicroUsd` is a floor). */
   readonly unpricedRequests: number;
+  /**
+   * The output tokens of the replies whose writing time was measured, and
+   * that time: their ratio is the speed the model wrote at. Absent (zero)
+   * for an engine that does not measure it.
+   */
+  readonly generatedTokens?: number;
+  readonly generationMs?: number;
 }
 
 /** Where the workspace and the conversation can be put back to. */

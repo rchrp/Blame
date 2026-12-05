@@ -24,5 +24,16 @@ export function addUsage(total: UsageTotals, usage: Usage): UsageTotals {
     requests: total.requests + 1,
     unpricedRequests:
       total.unpricedRequests + (usage.cost_micro_usd === undefined ? 1 : 0),
+    ...generation(total, usage),
   };
+}
+
+/** The writing time of the replies that have one, with their tokens. */
+function generation(total: UsageTotals, usage: Usage) {
+  const measured =
+    usage.generation_ms !== undefined && usage.output_tokens !== undefined;
+  const tokens =
+    (total.generatedTokens ?? 0) + (measured ? usage.output_tokens! : 0);
+  const ms = (total.generationMs ?? 0) + (measured ? usage.generation_ms! : 0);
+  return tokens && ms ? { generatedTokens: tokens, generationMs: ms } : {};
 }

@@ -59,6 +59,31 @@ describe("a plain turn", () => {
     assert.equal(transcript.usage.total.requests, 2);
   });
 
+  it("adds up how long the replies took to write, for those that say", () => {
+    const log = new Log();
+    log.user("t1", "go");
+    log.checkpoint("t1");
+    log.request("t1", "r1");
+    log.reply("t1", "r1", [call("c1")], "tool_use", {
+      ...usage(100, 40),
+      generation_ms: 1_000,
+    });
+    log.started("t1", "c1");
+    log.finished("t1", "c1", "completed", "ok");
+    log.request("t1", "r2");
+    // An engine that did not measure it: its tokens stay out of the speed.
+    log.reply("t1", "r2", [text("Done.")], "end_turn", usage(100, 500));
+    log.request("t1", "r3");
+    log.reply("t1", "r3", [text("Done.")], "end_turn", {
+      ...usage(100, 20),
+      generation_ms: 1_000,
+    });
+    log.ended("t1");
+    const [turn] = reduceTranscript(log.records).turns;
+    assert.equal(turn?.usage.generatedTokens, 60);
+    assert.equal(turn?.usage.generationMs, 2_000);
+  });
+
   it("marks which user messages can be rolled back to, and whether the files can follow", () => {
     const log = new Log();
     log.turn("t1", "first", "one");

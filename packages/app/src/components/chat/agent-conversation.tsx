@@ -90,6 +90,12 @@ import { ProposalCard } from "./proposals/proposal-card"
 import { StoryProposalsProvider } from "./proposals/proposal-context"
 import { isProposalActivity } from "./proposals/proposal-tools"
 import { SourcesSummary } from "./web-research/web-sources"
+import {
+  describeReplySpeed,
+  formatReplySpeed,
+  replySpeed,
+  type ReplySpeed,
+} from "./reply-speed"
 import type { ScreenshotOwner } from "@/lib/agent-screenshot-sync"
 
 // Text selected in one message, the person's or the agent's. A selection
@@ -1166,6 +1172,11 @@ function AgentStreamMessage({
       sourceRunId={activity.messageKind === "final" ? run.id : undefined}
       onFileLinkClick={onFileLinkClick}
       showFeedback={activity.messageKind === "final"}
+      speed={
+        activity.messageKind === "final" && run.status !== "running"
+          ? replySpeed(run.usage)
+          : undefined
+      }
       streaming={run.status === "running" && activity.status === "running"}
     />
   )
@@ -1398,6 +1409,7 @@ function AgentMarkdownTimelineItem({
   markdown,
   onFileLinkClick,
   showFeedback,
+  speed,
   streaming,
   sourceRunId,
 }: {
@@ -1410,6 +1422,7 @@ function AgentMarkdownTimelineItem({
   markdown: string
   onFileLinkClick?: (path: string) => void
   showFeedback?: boolean
+  speed?: ReplySpeed
   streaming?: boolean
   sourceRunId?: string
 }) {
@@ -1457,6 +1470,7 @@ function AgentMarkdownTimelineItem({
           createdAt={createdAt}
           markdown={markdown}
           showFeedback={showFeedback}
+          speed={speed}
         />
       </div>
     </div>
@@ -1592,6 +1606,7 @@ export function MarkdownMessageActions({
   markdown,
   onUndo,
   showFeedback,
+  speed,
   undoDisabled,
 }: {
   alwaysVisible?: boolean
@@ -1599,6 +1614,8 @@ export function MarkdownMessageActions({
   markdown: string
   onUndo?: () => Promise<void> | void
   showFeedback?: boolean
+  // How fast the model wrote the turn, beside the time.
+  speed?: ReplySpeed
   undoDisabled?: boolean
 }) {
   const [feedback, setFeedback] = React.useState<"dislike" | "like">()
@@ -1646,6 +1663,13 @@ export function MarkdownMessageActions({
       )}
     >
       <div className="ml-auto flex shrink-0 items-center gap-3">
+        {speed ? (
+          <MarkdownActionTooltip label={describeReplySpeed(speed)}>
+            <span className="shrink-0 text-xs font-medium text-muted-foreground tabular-nums">
+              {formatReplySpeed(speed)}
+            </span>
+          </MarkdownActionTooltip>
+        ) : null}
         {dateLabel ? (
           <time
             className="shrink-0 text-xs font-medium text-muted-foreground"

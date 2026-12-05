@@ -491,6 +491,9 @@ function agentUsage(turn: UsageTotals, spent: UsageTotals): UserStoryAgentUsage 
     totalCost: spent.costMicroUsd / 1_000_000,
     totalInputTokens: spent.inputTokens,
     totalOutputTokens: spent.outputTokens,
+    ...(turn.generatedTokens && turn.generationMs
+      ? { generatedTokens: turn.generatedTokens, generationMs: turn.generationMs }
+      : {}),
   }
 }
 
