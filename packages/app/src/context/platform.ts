@@ -799,6 +799,10 @@ export type WorkspaceClient = {
     root: string
   }): Promise<string>
   gitRepositoryFingerprint(input: { root: string }): Promise<string | null>
+  /** Absent from workspaces older than 2026-12, which give the fingerprint only. */
+  gitRepositoryIdentity?(input: {
+    root: string
+  }): Promise<{ fingerprint: string | null; keys: string[] }>
   ensureGitRepository(input: { root: string }): Promise<boolean>
   /** Clones a repository into a new folder; progress arrives on onCloneEvent. */
   cloneRepository(input: CloneRepositoryInput): Promise<{ path: string }>

@@ -70,6 +70,19 @@ function useProjectState(
     writeProjectState(state)
   }, [state])
 
+  // What this computer last knew a folder as, for the account to find the
+  // same project when Git says too little (a folder with no history yet).
+  const knownProjects = React.useRef(state.recent)
+  React.useEffect(() => {
+    knownProjects.current = state.recent
+  }, [state.recent])
+  const knownProjectId = React.useCallback(
+    (path: string) =>
+      knownProjects.current.find((project) => samePath(project.path, path))
+        ?.id,
+    []
+  )
+
   // The desktop app keeps one window per project: tell it which one this is.
   const projectWindows = platform.projectWindows
   React.useEffect(() => {
@@ -113,21 +126,31 @@ function useProjectState(
     async (path: string) => {
       setOpening(true)
       try {
-        const project = await resolveProject(path, auth, platform)
+        const project = await resolveProject(
+          path,
+          auth,
+          platform,
+          knownProjectId(path)
+        )
         setState((current) => persistedProjectState(current, project))
         return project
       } finally {
         setOpening(false)
       }
     },
-    [auth, platform]
+    [auth, knownProjectId, platform]
   )
 
   const openGeneratedProject = React.useCallback(
     async (path: string, initialization: GeneratedProjectInitialization) => {
       setOpening(true)
       try {
-        const project = await resolveProject(path, auth, platform)
+        const project = await resolveProject(
+          path,
+          auth,
+          platform,
+          knownProjectId(path)
+        )
         await completeGeneratedProjectInitialization(
           auth,
           project.id,
@@ -139,7 +162,7 @@ function useProjectState(
         setOpening(false)
       }
     },
-    [auth, platform]
+    [auth, knownProjectId, platform]
   )
 
   const requestedOpened = React.useRef(false)
@@ -172,7 +195,12 @@ function useProjectState(
   // into the account's) loads it again. A healthy project stays as it is.
   const reresolveProject = React.useCallback(
     async (project: Project) => {
-      const resolved = await resolveProject(project.path, auth, platform)
+      const resolved = await resolveProject(
+        project.path,
+        auth,
+        platform,
+        project.id
+      )
       const next = reresolvedProject(project, resolved)
       if (next) setState((current) => persistedProjectState(current, next))
     },
@@ -285,18 +313,34 @@ async function headCommit(
 async function resolveProject(
   path: string,
   auth: ReturnType<typeof useCloudAuth>,
-  platform: ReturnType<typeof usePlatform>
+  platform: ReturnType<typeof usePlatform>,
+  knownProjectId?: string
 ) {
   const localProject = createProject(path)
   await platform.workspace?.ensureGitRepository({ root: path })
-  const repositoryFingerprint =
-    (await platform.workspace?.gitRepositoryFingerprint({ root: path })) ?? null
+  const identity = await repositoryIdentity(platform, path)
   const cloudProject = await createCloudApi(auth.apiConnection).ensureProject({
     name: localProject.name,
-    repositoryFingerprint,
+    repositoryFingerprint: identity.fingerprint,
+    repositoryKeys: identity.keys,
+    knownProjectId: knownProjectId ?? null,
   })
 
   return createProject(path, undefined, cloudProject)
+}
+
+// What Git says about the folder's code; the fingerprint alone from a
+// workspace older than 2026-12.
+async function repositoryIdentity(
+  platform: ReturnType<typeof usePlatform>,
+  root: string
+) {
+  const workspace = platform.workspace
+  if (workspace?.gitRepositoryIdentity)
+    return workspace.gitRepositoryIdentity({ root })
+  const fingerprint =
+    (await workspace?.gitRepositoryFingerprint({ root })) ?? null
+  return { fingerprint, keys: [] }
 }
 
 function openProjectState(

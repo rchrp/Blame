@@ -342,6 +342,10 @@ export function createCloudApi(connection: CloudApiConnection) {
     ensureProject(input: {
       name: string
       repositoryFingerprint?: string | null
+      /** Hashed Git keys: see the desktop's workspace-git-identity.ts. */
+      repositoryKeys?: string[]
+      /** The project this computer had for the folder. */
+      knownProjectId?: string | null
     }) {
       return request<unknown>(connection, baseUrl, "/projects", {
         body: JSON.stringify(input),
