@@ -1,10 +1,12 @@
 /* The window's own buttons. Unlayered, so these win over utility classes. */
 
 /* macOS: its buttons sit over the page, which leaves them the width that
-   env(titlebar-area-x) reports (0 in full screen and elsewhere). The sidebar
-   header and the page header share one row, on the buttons' centre line. */
+   env(titlebar-area-x) reports (0 in full screen and elsewhere). The project
+   selector is the row they sit in: its top is the page panel's top edge (the
+   sidebar's own 0.5rem), the buttons are centred on it, and the page header
+   inside the panel keeps its own height. */
 [data-blame-platform="darwin"] [data-window-buttons-row] {
-  height: var(--header-height);
+  height: 2.25rem;
   justify-content: center;
   padding-block: 0;
   padding-left: max(

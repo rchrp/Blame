@@ -2,11 +2,12 @@ import type { BrowserWindowConstructorOptions } from "electron";
 
 import type { MainWindowRole } from "./main-window-presentation";
 
-// The middle of the row the buttons sit in: the app's 64px header row, 8px
-// down, and the 44px drag strip of the compact window.
+// The middle of the row the buttons sit in: the project selector (36px, 8px
+// down, the page panel's top edge) and the 44px drag strip of the compact
+// window.
 const macosButtonPositions: Record<MainWindowRole, { x: number; y: number }> = {
   compact: { x: 15, y: 15 },
-  workspace: { x: 18, y: 33 },
+  workspace: { x: 18, y: 19 },
 };
 
 // macOS keeps its own window buttons, over the page: titleBarOverlay tells

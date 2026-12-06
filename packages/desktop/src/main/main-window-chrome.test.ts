@@ -11,7 +11,7 @@ test("macOS keeps its own window buttons and reports their room", () => {
   assert.equal(options.frame, undefined);
   assert.equal(options.titleBarStyle, "hidden");
   assert.equal(options.titleBarOverlay, true);
-  assert.deepEqual(options.trafficLightPosition, { x: 18, y: 33 });
+  assert.deepEqual(options.trafficLightPosition, { x: 18, y: 19 });
 });
 
 test("Windows and Linux windows have no frame of their own", () => {
