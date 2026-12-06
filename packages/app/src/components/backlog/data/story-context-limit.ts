@@ -1,12 +1,9 @@
 import * as React from "react"
 
-import {
-  effectiveContextLimit,
-  modelInputLimit,
-} from "@/components/model/context-limits"
+import { compactionSettings } from "@/components/model/context-limits"
 
-// The context cap a story's next turns use, when the person picked one.
-// Unset means the provider's own limit. Kept per story in local storage.
+// The context limit a story's next turns compact at, when the person picked
+// one. Unset means smart compaction. Kept per story in local storage.
 
 const storageKey = "blame.story-context-limit.v1"
 const listeners = new Set<() => void>()
@@ -68,14 +65,12 @@ export function useStoryContextLimit(storyId: string | undefined) {
   return storyId ? saved[storyId] : undefined
 }
 
-// What a story's next session receives: its cap, never above the model.
-export function storyMaxInputTokens(
+// How a conversation's next session compacts: at the limit picked for it,
+// else smartly (`compactionSettings`).
+export function storyCompactionSettings(
   storyId: string,
-  model: Parameters<typeof modelInputLimit>[0],
-  providers: Parameters<typeof modelInputLimit>[1]
+  model: Parameters<typeof compactionSettings>[1],
+  providers: Parameters<typeof compactionSettings>[2]
 ) {
-  return effectiveContextLimit(
-    storyContextLimit(storyId),
-    modelInputLimit(model, providers)
-  )
+  return compactionSettings(storyContextLimit(storyId), model, providers)
 }

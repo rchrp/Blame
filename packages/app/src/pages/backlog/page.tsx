@@ -38,7 +38,7 @@ import {
   modelForPreference,
   useModelSelection,
 } from "@/components/model/model-selection"
-import { storyMaxInputTokens } from "@/components/backlog/data/story-context-limit"
+import { storyCompactionSettings } from "@/components/backlog/data/story-context-limit"
 import { storyModelChoice } from "@/components/backlog/data/story-model-choice"
 import { engineModelChoice } from "@/lib/agent-title-generation"
 import { useProjectInitialization } from "@/components/project-initialization/use-project-initialization"
@@ -431,7 +431,7 @@ export function BacklogPage({
     const model = chosen?.model ?? agentSelection.currentModel
     if (!model) return {}
     const reasoning = chosen ? chosen.variant : agentSelection.currentVariant
-    const maxContextTokens = storyMaxInputTokens(
+    const compaction = storyCompactionSettings(
       story.id,
       model,
       agentSelection.allProviders
@@ -445,7 +445,7 @@ export function BacklogPage({
           : {}),
         ...(reasoning ? { reasoning } : {}),
       },
-      ...(maxContextTokens ? { maxContextTokens } : {}),
+      ...compaction,
       personalization: currentPersonalization(story.ambition),
     }
   })

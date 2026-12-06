@@ -4,7 +4,9 @@
 
 type ContextModel = {
   contextWindow?: number
+  cost?: { input: number | null; output: number | null }
   id: string
+  local?: boolean
   maxInputTokens?: number
 }
 
@@ -82,4 +84,40 @@ export const compactionTriggerRatio = 0.8
 
 export function compactionPoint(limit: number) {
   return Math.round(limit * compactionTriggerRatio)
+}
+
+// Served on this computer, or listed free: nothing is paid per token, so
+// smart compaction has nothing to save. Such a model compacts near its
+// window by default.
+export function costsNothing(model: ContextModel | undefined) {
+  if (!model) return false
+  return Boolean(
+    model.local || (model.cost?.input === 0 && model.cost.output === 0)
+  )
+}
+
+export type CompactionMode = "smart" | "threshold"
+
+// What a conversation's engine session gets: a threshold at the limit the
+// person picked (never above the model), else smart compaction, at the
+// latest near the provider's window, or that window as the threshold when
+// the model costs nothing.
+export function compactionSettings(
+  choice: number | undefined,
+  model: ContextModel | undefined,
+  providers: { models: Record<string, ContextModel> }[]
+): { compaction: CompactionMode; maxContextTokens?: number } {
+  if (choice)
+    return {
+      compaction: "threshold",
+      maxContextTokens: effectiveContextLimit(
+        choice,
+        modelInputLimit(model, providers)
+      ),
+    }
+  const window = providerInputLimit(model)
+  return {
+    compaction: costsNothing(model) ? "threshold" : "smart",
+    ...(window ? { maxContextTokens: window } : {}),
+  }
 }

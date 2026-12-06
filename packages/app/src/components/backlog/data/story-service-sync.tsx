@@ -1,6 +1,10 @@
 import * as React from "react"
 
-import { modelInputLimit } from "@/components/model/context-limits"
+import {
+  costsNothing,
+  modelInputLimit,
+  providerInputLimit,
+} from "@/components/model/context-limits"
 import { useModelSelection } from "@/components/model/model-selection"
 import { useBlameRuntime } from "@/context/blame-runtime"
 import { useCloudAuth } from "@/context/cloud-auth"
@@ -79,10 +83,17 @@ export function StoryServiceSync() {
   return null
 }
 
+// What the story service needs to compact a story's context: the most the
+// model takes, the input this provider takes, and whether it costs nothing.
 function maxInputTokens(
   model: Parameters<typeof modelInputLimit>[0],
   providers: Parameters<typeof modelInputLimit>[1]
 ) {
   const limit = modelInputLimit(model, providers)
-  return limit ? { maxInputTokens: limit } : {}
+  const window = providerInputLimit(model)
+  return {
+    ...(limit ? { maxInputTokens: limit } : {}),
+    ...(window ? { contextWindow: window } : {}),
+    ...(costsNothing(model) ? { free: true } : {}),
+  }
 }

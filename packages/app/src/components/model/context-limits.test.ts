@@ -3,6 +3,8 @@ import test from "node:test"
 
 import {
   compactionPoint,
+  compactionSettings,
+  costsNothing,
   contextLimitOptions,
   effectiveContextLimit,
   modelInputLimit,
@@ -66,4 +68,36 @@ test("never sends more than the model takes", () => {
 test("compacts at four fifths of a limit", () => {
   assert.equal(compactionPoint(200_000), 160_000)
   assert.equal(compactionPoint(258_400), 206_720)
+})
+
+test("compacts smartly near the provider's window, or at the picked limit", () => {
+  const providers = [{ models: { [api.id]: api } }]
+  assert.deepEqual(compactionSettings(undefined, codex, providers), {
+    compaction: "smart",
+    maxContextTokens: 258_400,
+  })
+  assert.deepEqual(compactionSettings(2_000_000, codex, providers), {
+    compaction: "threshold",
+    maxContextTokens: 922_000,
+  })
+})
+
+test("a model that costs nothing compacts near its window", () => {
+  const local = { contextWindow: 32_768, id: "qwen3:4b", local: true }
+  const free = {
+    cost: { input: 0, output: 0 },
+    id: "free",
+    maxInputTokens: 100_000,
+  }
+  assert.equal(costsNothing(local), true)
+  assert.equal(costsNothing(free), true)
+  assert.equal(
+    costsNothing({ cost: { input: null, output: null }, id: "gw" }),
+    false
+  )
+  assert.equal(costsNothing(codex), false)
+  assert.deepEqual(compactionSettings(undefined, local, []), {
+    compaction: "threshold",
+    maxContextTokens: 29_491,
+  })
 })

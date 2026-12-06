@@ -2,7 +2,7 @@ import * as React from "react"
 import type { EngineSessionSettings } from "@blame/agent-runtime/engine-protocol"
 import { toast } from "sonner"
 
-import { storyMaxInputTokens } from "@/components/backlog/data/story-context-limit"
+import { storyCompactionSettings } from "@/components/backlog/data/story-context-limit"
 import { engineModelChoice } from "@/components/chat/engine/engine-model"
 import type { EngineConversationMessage } from "@/components/chat/engine/use-engine-conversation"
 import { transcriptConversation } from "@/components/chat/engine/transcript-conversation"
@@ -67,13 +67,7 @@ export function useEpicMessenger() {
         // The epic's own model wins in the host; the window's is the fallback.
         model: epic.settings.orchestratorModel ?? engineModelChoice(selection),
         ...(shown
-          ? {
-              maxContextTokens: storyMaxInputTokens(
-                ambitionKey,
-                shown,
-                selection.allProviders
-              ),
-            }
+          ? storyCompactionSettings(ambitionKey, shown, selection.allProviders)
           : {}),
         personalization: conversationPersonalization(ambitionKey),
       },

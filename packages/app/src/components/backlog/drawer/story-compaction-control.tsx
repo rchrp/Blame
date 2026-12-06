@@ -7,9 +7,11 @@ import {
 } from "@/components/backlog/data/story-context-limit"
 import { compactTokens } from "@/components/backlog/drawer/story-context-usage"
 import {
+  type CompactionMode,
   type ContextLimitOption,
   compactionPoint,
   contextLimitOptions,
+  costsNothing,
   effectiveContextLimit,
   modelInputLimit,
   providerInputLimit,
@@ -34,9 +36,17 @@ import { cn } from "@/lib/utils"
 // compacts near four fifths of it. Kept as the story's context limit: none
 // means smart.
 
+type Mode = CompactionMode
+
 export type StoryContextBudget = {
   // The limit the person picked: compaction at a threshold.
   choice?: number
+  // How the next session compacts.
+  mode: Mode
+  // Smart compaction has something to save: the model costs per token.
+  smart: boolean
+  // The model runs on this computer: its limit is the context it loaded.
+  local: boolean
   experimental: boolean
   // The budget the agent works in: the limit, or the provider's.
   limit?: number
@@ -54,8 +64,12 @@ export function useStoryContextBudget(
   const providerLimit = providerInputLimit(model)
   const modelLimit = modelInputLimit(model, providers)
   const limit = effectiveContextLimit(choice, modelLimit) ?? providerLimit
+  const smart = !costsNothing(model)
   return {
     choice,
+    mode: choice || !smart ? "threshold" : "smart",
+    smart,
+    local: Boolean(model?.local),
     experimental: Boolean(limit && providerLimit && limit > providerLimit),
     limit,
     maximum: modelLimit,
@@ -66,7 +80,7 @@ export function useStoryContextBudget(
 
 /** Where the engine compacts, said in a few words. */
 export function compactionSummary(budget: StoryContextBudget) {
-  return budget.choice && budget.limit
+  return budget.mode === "threshold" && budget.limit
     ? `Compacts at ${compactTokens(compactionPoint(budget.limit))}`
     : "Smart compaction"
 }
@@ -91,7 +105,7 @@ export function CompactionControl({
       <PillFace budget={budget} />
     ) : (
       <span className="flex items-center gap-0.5">
-        {budget.choice && budget.limit ? (
+        {budget.mode === "threshold" && budget.limit ? (
           compactionSummary(budget)
         ) : (
           <span>
@@ -127,7 +141,7 @@ export function CompactionControl({
 // Before the story runs: the mode, or where a threshold compacts against
 // the most the model takes.
 function PillFace({ budget }: { budget: StoryContextBudget }) {
-  const threshold = Boolean(budget.choice && budget.limit)
+  const threshold = Boolean(budget.mode === "threshold" && budget.limit)
   const point = budget.limit ? compactionPoint(budget.limit) : 0
   return (
     <span className="flex items-center gap-2">
@@ -213,8 +227,6 @@ function ThresholdRing({ ratio }: { ratio: number }) {
   )
 }
 
-type Mode = "smart" | "threshold"
-
 // Back to a threshold, the one picked before comes back while the app runs.
 const lastThresholds = new Map<string, number>()
 
@@ -225,7 +237,7 @@ function CompactionSettings({
   budget: StoryContextBudget
   storyId: string
 }) {
-  const mode: Mode = budget.choice ? "threshold" : "smart"
+  const mode = budget.mode
   const canPick = budget.options.length > 1
   const providerOption = budget.options.find(
     (option) => option.value === undefined
@@ -251,7 +263,16 @@ function CompactionSettings({
       </div>
       <Tabs value={mode} onValueChange={pickMode}>
         <TabsList className="h-8 w-full">
-          <TabsTrigger className="text-xs" value="smart">
+          <TabsTrigger
+            className="text-xs"
+            disabled={!budget.smart}
+            title={
+              budget.smart
+                ? undefined
+                : "This model costs nothing per token: there is nothing to save."
+            }
+            value="smart"
+          >
             <Smart />
           </TabsTrigger>
           <TabsTrigger
@@ -315,7 +336,9 @@ function ThresholdPicker({
         <span className="text-muted-foreground">Context limit</span>
         <span className="flex items-baseline gap-1.5">
           {selected?.value === undefined ? (
-            <span className="text-[11px] text-muted-foreground">Provider</span>
+            <span className="text-[11px] text-muted-foreground">
+              {budget.local ? "Loaded" : "Provider"}
+            </span>
           ) : null}
           <span className="text-sm font-semibold text-foreground tabular-nums">
             {compactTokens(limit)}
@@ -337,6 +360,13 @@ function ThresholdPicker({
         <span>{first ? compactTokens(first.tokens) : ""}</span>
         <span>{last ? compactTokens(last.tokens) : ""}</span>
       </div>
+      {budget.smart ? null : (
+        <p className="rounded-md bg-foreground/[0.04] px-2.5 py-2 text-xs text-pretty text-muted-foreground">
+          {budget.local
+            ? "A local model costs nothing per token, so there is nothing for smart compaction to save: it compacts near the context it loaded."
+            : "A free model costs nothing per token, so there is nothing for smart compaction to save: it compacts near its context."}
+        </p>
+      )}
       <p className="text-xs text-pretty text-muted-foreground">
         Compacts at{" "}
         <span className="font-medium text-foreground tabular-nums">

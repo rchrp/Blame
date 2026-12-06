@@ -5,7 +5,7 @@ import {
   type EngineSessionSettings,
 } from "@blame/agent-runtime/engine-protocol"
 
-import { storyMaxInputTokens } from "@/components/backlog/data/story-context-limit"
+import { storyCompactionSettings } from "@/components/backlog/data/story-context-limit"
 import { useEngineCompaction } from "@/components/backlog/drawer/story-context-compaction"
 import type { QuickChat } from "@/components/chat/data/quick-chat-data"
 import { useQuickChatStore } from "@/components/chat/data/quick-chat-store"
@@ -74,12 +74,8 @@ export function useQuickChatConversation(chat: QuickChat | undefined) {
         workspaceRoot: target.workspace ?? project!.path,
         projectId: target.projectId,
         model: engineModelChoice(selection),
-        // The cap picked in the chat's stats panel, like a story's.
-        maxContextTokens: storyMaxInputTokens(
-          target.id,
-          model,
-          selection.allProviders
-        ),
+        // The compaction picked in the chat's stats panel, like a story's.
+        ...storyCompactionSettings(target.id, model, selection.allProviders),
         personalization: chatPersonalization(target.id),
         codePractices: await projectCodePractices(auth, projects),
       },
