@@ -35,6 +35,7 @@ const colorValues = {
   "bg-blue-500": "oklch(62.3% 0.214 259.81)",
   "bg-emerald-500": "oklch(69.6% 0.17 162.48)",
   "bg-amber-500": "oklch(76.9% 0.188 70.08)",
+  "bg-lime-500": "oklch(76.8% 0.233 130.85)",
 } as const
 
 export function createProject(

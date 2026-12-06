@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/command"
 import { Button } from "@/components/ui/button"
 import { CloneRepositoryDialog } from "@/components/clone/clone-repository-dialog"
+import { ProjectMark } from "@/components/projects/project-mark"
 import { NewProjectDialog } from "@/components/new-project/new-project-dialog"
 import { useProjectMenuActions } from "@/components/navigation/use-project-menu-actions"
 import {
@@ -124,7 +125,7 @@ function ProjectTrigger({ project }: { project?: Project }) {
 
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <ProjectMark project={project} />
+      <ProjectMark project={project} size={24} />
       <span className="truncate font-medium">{project.name}</span>
     </span>
   )
@@ -154,7 +155,7 @@ function ProjectSelectorContent({
   return (
     <PopoverContent align="start" className="w-80 p-1">
       <Command>
-        <CommandList>
+        <CommandList className="max-h-[min(26rem,70svh)]">
           <ProjectActions
             opening={opening}
             onNewProject={onNewProject}
@@ -169,7 +170,12 @@ function ProjectSelectorContent({
                 projects={[activeProject]}
                 selectedPath={activeProject.path}
                 onSelect={onSelectProject}
-              />
+              >
+                <CommandItem onSelect={onCloseProject}>
+                  <XIcon />
+                  <span>Close Project</span>
+                </CommandItem>
+              </ProjectGroup>
             </>
           )}
           <RecentProjects
@@ -178,17 +184,6 @@ function ProjectSelectorContent({
             onSelect={onSelectProject}
             onRemove={onRemoveRecentProject}
           />
-          {activeProject && (
-            <>
-              <CommandSeparator />
-              <CommandGroup>
-                <CommandItem onSelect={onCloseProject}>
-                  <XIcon />
-                  <span>Close Project</span>
-                </CommandItem>
-              </CommandGroup>
-            </>
-          )}
         </CommandList>
       </Command>
     </PopoverContent>
@@ -259,12 +254,14 @@ function RecentProjects({
 }
 
 function ProjectGroup({
+  children,
   heading,
   projects,
   selectedPath,
   onSelect,
   onRemove,
 }: {
+  children?: React.ReactNode
   heading: string
   projects: Project[]
   selectedPath?: string
@@ -282,6 +279,7 @@ function ProjectGroup({
           onRemove={onRemove}
         />
       ))}
+      {children}
     </CommandGroup>
   )
 }
@@ -304,7 +302,7 @@ function ProjectItem({
       onSelect={() => onSelect(project.path)}
       className="items-start gap-2"
     >
-      <ProjectMark project={project} />
+      <ProjectMark project={project} size={28} className="mt-0.5" />
       <span className="grid min-w-0 flex-1 gap-0.5">
         <span className="truncate font-medium">{project.name}</span>
         <span className="truncate text-xs text-muted-foreground">
@@ -354,16 +352,6 @@ function ProjectBranch({ branch }: { branch?: string }) {
     <span className="flex items-center gap-1 text-xs text-muted-foreground">
       <GitBranchIcon className="size-3" />
       <span className="truncate">{branch}</span>
-    </span>
-  )
-}
-
-function ProjectMark({ project }: { project: Project }) {
-  return (
-    <span
-      className={`${project.color} flex size-5 shrink-0 items-center justify-center rounded-sm text-xs font-medium text-white`}
-    >
-      {project.initials}
     </span>
   )
 }

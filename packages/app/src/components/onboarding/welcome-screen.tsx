@@ -14,6 +14,7 @@ import { CloneRepositoryDialog } from "@/components/clone/clone-repository-dialo
 import { BlameLogoMark } from "@/components/brand/blame-logo-mark"
 import { NewProjectDialog } from "@/components/new-project/new-project-dialog"
 import { useProjectMenuActions } from "@/components/navigation/use-project-menu-actions"
+import { ProjectMark } from "@/components/projects/project-mark"
 import { GlassPanel } from "@/components/onboarding/stage/glass-panel"
 import { Button } from "@/components/ui/button"
 import { Kbd } from "@/components/ui/kbd"
@@ -507,7 +508,7 @@ function RecentProject({
           }
         }}
       >
-        <ProjectMark project={project} />
+        <ProjectMark project={project} size={36} />
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="truncate text-sm font-semibold">{project.name}</span>
           <span className="flex min-w-0 items-center gap-2 text-xs text-foreground/55">
@@ -583,16 +584,6 @@ function ProjectBranch({ branch }: { branch?: string }) {
     <span className="flex shrink-0 items-center gap-1 text-xs text-foreground/60">
       <GitBranchIcon className="size-3" />
       <span className="truncate">{branch}</span>
-    </span>
-  )
-}
-
-function ProjectMark({ project }: { project: Project }) {
-  return (
-    <span
-      className={`${project.color} flex size-9 shrink-0 items-center justify-center rounded-md text-sm font-medium text-white`}
-    >
-      {project.initials}
     </span>
   )
 }
