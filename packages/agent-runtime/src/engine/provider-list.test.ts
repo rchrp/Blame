@@ -128,6 +128,20 @@ it("lists an OpenAI-compatible server's models from its credential and its /mode
   // The context the server runs a model with, when it says so.
   assert.equal(compatible.models["qwen3:4b"]!.contextWindow, 65_536);
   assert.equal(compatible.models["llama-4"]!.contextWindow, undefined);
+  // Served on this computer: nothing to pay per token.
+  assert.equal(compatible.models["qwen3:4b"]!.local, true);
+});
+
+it("tells a model on another computer from one on this one", () => {
+  const remote = {
+    ...credential("openai-compatible", "gateway", ["team-model"]),
+    baseUrl: "https://llm.example.com/v1",
+  };
+  const list = providerList({ catalog, credentials: [remote] });
+  const compatible = list.all.find(
+    (provider) => provider.id === "openai-compatible",
+  )!;
+  assert.equal(compatible.models["team-model"]!.local, undefined);
 });
 
 it("offers no reasoning choice a model does not take", () => {

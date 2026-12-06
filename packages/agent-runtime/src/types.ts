@@ -17,6 +17,8 @@ export type BlameModel = {
   // The usable input budget, below the window (ChatGPT plans cap it lower).
   maxInputTokens?: number;
   maxTokens?: number;
+  /** Served on this computer: it costs nothing per token. */
+  local?: boolean;
   capabilities?: string[];
   releaseDate?: string;
   canonicalModelId?: string;
@@ -64,12 +66,7 @@ export type ModelRecommendations = {
 };
 
 export type ReasoningEffort =
-  | "minimal"
-  | "low"
-  | "medium"
-  | "high"
-  | "xhigh"
-  | "max";
+  "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export type ReasoningSelection = "none" | "enabled" | ReasoningEffort;
 export type BlameProvider = {
   id: string;
@@ -320,18 +317,10 @@ export type ProjectRunConfiguration = {
 };
 
 export type ProjectRunConfigurationCategory =
-  | "web"
-  | "mobile"
-  | "desktop"
-  | "terminal"
-  | "service"
-  | "other";
+  "web" | "mobile" | "desktop" | "terminal" | "service" | "other";
 
 export type ProjectRunConfigurationStatus =
-  | "running"
-  | "stopped"
-  | "starting"
-  | "error";
+  "running" | "stopped" | "starting" | "error";
 
 export type ProjectPreviewRuntimeState = {
   configurations: ProjectRunConfiguration[];

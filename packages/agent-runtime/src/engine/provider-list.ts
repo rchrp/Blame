@@ -114,21 +114,44 @@ function compatibleProviderModels(
   compatibleModels: CompatibleModels,
 ): BlameModel[] {
   const contexts = new Map<string, number | undefined>();
+  const local = new Set<string>();
   for (const credential of credentials) {
     if (credential.providerId !== openAICompatibleProviderId) continue;
-    for (const id of credential.modelIds ?? [])
+    const here = onThisComputer(credential.baseUrl);
+    for (const id of credential.modelIds ?? []) {
       if (!contexts.has(id)) contexts.set(id, undefined);
-    for (const model of compatibleModels[credential.label] ?? [])
+      if (here) local.add(id);
+    }
+    for (const model of compatibleModels[credential.label] ?? []) {
       contexts.set(model.id, model.contextWindow ?? contexts.get(model.id));
+      if (here) local.add(model.id);
+    }
   }
   return [...contexts].map(([id, contextWindow]) => ({
     id,
     name: id,
     ...(contextWindow ? { contextWindow } : {}),
+    ...(local.has(id) ? { local: true } : {}),
     capabilities: ["tools"],
     cost: { input: null, output: null },
     variants: {},
   }));
+}
+
+/** Whether a server's address is on this computer. */
+function onThisComputer(baseUrl: string | null) {
+  if (!baseUrl) return false;
+  try {
+    const host = new URL(baseUrl.trim()).hostname;
+    return (
+      host === "localhost" ||
+      host === "127.0.0.1" ||
+      host === "[::1]" ||
+      host.endsWith(".localhost")
+    );
+  } catch {
+    return false;
+  }
 }
 
 export function blameModel(model: ModelInfo): BlameModel {
