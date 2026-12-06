@@ -21,7 +21,14 @@ export type GitRunner = (args: string[]) => Promise<string>;
 export type GitRepositoryIdentity = {
   fingerprint: string | null;
   keys: string[];
+  /**
+   * The repositories of its remotes on GitHub, in their own case, the
+   * `origin` first: what the project's GitHub repository is linked from.
+   */
+  github: GithubRepository[];
 };
+
+export type GithubRepository = { owner: string; name: string };
 
 type Remote = { name: string; url: string };
 
@@ -32,16 +39,34 @@ export async function readGitRepositoryIdentity(
   const keys = new Set<string>();
   for (const root of await mainLineRoots(git)) keys.add(key("root", root));
   const origin = originRemote(remotes);
-  for (const remote of remotes) {
+  const github = new Map<string, GithubRepository>();
+  for (const remote of [...remotes].sort(
+    (a, b) => Number(b.name === origin) - Number(a.name === origin),
+  )) {
     const address = repositoryAddress(remote.url);
     if (!address) continue;
     keys.add(key("remote", address));
     if (remote.name === origin) keys.add(key("origin", address));
+    const repository = githubRepository(remote.url);
+    if (repository && !github.has(address)) github.set(address, repository);
   }
   return {
     fingerprint: await legacyFingerprint(git, remotes),
     keys: [...keys].sort(),
+    github: [...github.values()],
   };
+}
+
+/** The `owner/name` of a remote on GitHub, as the remote writes them. */
+export function githubRepository(url: string): GithubRepository | undefined {
+  const location = remoteLocation(url);
+  if (location?.host !== "github.com") return undefined;
+  const [owner, name, ...rest] = location.path.split("/");
+  if (rest.length > 0 || !owner || !name) return undefined;
+  if (!/^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/.test(owner))
+    return undefined;
+  if (!/^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/.test(name)) return undefined;
+  return { owner, name };
 }
 
 /**
@@ -50,6 +75,17 @@ export async function readGitRepositoryIdentity(
  * about the code elsewhere.
  */
 export function repositoryAddress(url: string): string | undefined {
+  const location = remoteLocation(url);
+  if (!location) return undefined;
+  const { host, path } = azureAddress(
+    location.host,
+    location.path.toLowerCase(),
+  );
+  return path ? `${host}/${path}` : undefined;
+}
+
+/** A remote's host, lower case, and path, in its own case. */
+function remoteLocation(url: string) {
   const value = url.trim();
   if (!value) return undefined;
   let host: string;
@@ -78,10 +114,8 @@ export function repositoryAddress(url: string): string | undefined {
     .replace(/\/+/g, "/")
     .replace(/\/+$/, "")
     .replace(/(\.git)+$/i, "")
-    .replace(/\/+$/, "")
-    .toLowerCase();
-  ({ host, path } = azureAddress(host, path));
-  return path ? `${host}/${path}` : undefined;
+    .replace(/\/+$/, "");
+  return path ? { host, path } : undefined;
 }
 
 const forges = ["github.com", "gitlab.com", "bitbucket.org", "codeberg.org"];

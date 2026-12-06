@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import {
+  githubRepository,
   readGitRepositoryIdentity,
   repositoryAddress,
 } from "./workspace-git-identity.ts";
@@ -163,7 +164,47 @@ test("a shallow clone gives no first commit", async (t) => {
 
 test("an empty repository has no identity yet", async (t) => {
   const dir = await repository(t);
-  assert.deepEqual(await identity(dir), { fingerprint: null, keys: [] });
+  assert.deepEqual(await identity(dir), {
+    fingerprint: null,
+    keys: [],
+    github: [],
+  });
+});
+
+test("the GitHub repositories come from the remotes, origin first, in their own case", async (t) => {
+  const dir = await repository(t);
+  await git(dir, "remote", "add", "a-fork", "git@github.com:me/Blame.git");
+  await git(dir, "remote", "add", "origin", "https://github.com/rchrp/Blame");
+  await git(dir, "remote", "add", "mirror", "git@github.com:RCHRP/blame.git");
+  await git(dir, "remote", "add", "lab", "git@gitlab.com:rchrp/Blame.git");
+
+  assert.deepEqual((await identity(dir)).github, [
+    { owner: "rchrp", name: "Blame" },
+    { owner: "me", name: "Blame" },
+  ]);
+});
+
+test("a GitHub repository is read from every way of writing its remote", () => {
+  for (const url of [
+    "git@github.com:rchrp/Blame.git",
+    "https://user:token@www.github.com/rchrp/Blame.git/",
+    "ssh://git@ssh.github.com:443/rchrp/Blame.git",
+    "git@github.com-work:rchrp/Blame.git",
+  ]) {
+    assert.deepEqual(
+      githubRepository(url),
+      { owner: "rchrp", name: "Blame" },
+      url,
+    );
+  }
+  for (const url of [
+    "https://github.com/rchrp",
+    "https://github.com/rchrp/Blame/tree/main",
+    "https://gitlab.com/rchrp/Blame",
+    "/Users/me/code/app",
+  ]) {
+    assert.equal(githubRepository(url), undefined, url);
+  }
 });
 
 test("a remote's address keeps its host and path only", () => {
