@@ -313,6 +313,8 @@ const api: BlameDesktopApi = {
       ipcRenderer.on("window:focused", handler);
       return () => ipcRenderer.removeListener("window:focused", handler);
     },
+    setButtonsOffset: (x, y) =>
+      ipcRenderer.send("window:set-buttons-offset", x, y),
     setButtonsVisible: (visible) =>
       ipcRenderer.send("window:set-buttons-visible", visible),
     setPresentation: (input) =>

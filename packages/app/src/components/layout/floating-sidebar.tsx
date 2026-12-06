@@ -11,8 +11,10 @@ const container = '[data-slot="sidebar-container"]'
 function menuIsUp() {
   return document.querySelector(`${container} [aria-expanded="true"]`) !== null
 }
-// The panel is mostly in place by then: the window buttons appear on it.
-const buttonsAppearMs = 140
+// A slide takes 200 ms: the buttons follow it for that long at least, and stop
+// at the latest after the other.
+const buttonsFollowMinMs = 260
+const buttonsFollowMaxMs = 700
 
 // macOS: with the sidebar collapsed, the window's buttons are hidden and the
 // sidebar floats over the page when the pointer reaches the left edge (or the
@@ -105,19 +107,47 @@ export function FloatingSidebar({
     }
   }, [enabled, hover])
 
-  // The window's buttons live in the sidebar's top row: in view whenever that
-  // row is. Hidden at once on the way out, shown once the panel has arrived.
+  // The window's buttons live in the sidebar's top row, and move with it:
+  // each frame they take the panel's place, so they slide in and out with it
+  // (macOS buttons cannot be animated from CSS). Shown while the sidebar is
+  // beside the page or floating over it, hidden once it is gone.
   React.useLayoutEffect(() => {
     if (platform.platform !== "darwin" || !controls?.setButtonsVisible) return
-    if (!enabled || !open) {
-      controls.setButtonsVisible(!enabled)
+    const target = !enabled || open
+    const panel = document.querySelector<HTMLElement>(container)
+    const row = panel?.querySelector<HTMLElement>("[data-window-buttons-row]")
+    if (!panel || !row || !controls.setButtonsOffset) {
+      controls.setButtonsVisible(target)
       return
     }
-    const timer = setTimeout(
-      () => controls.setButtonsVisible?.(true),
-      buttonsAppearMs
-    )
-    return () => clearTimeout(timer)
+    const place = () => {
+      const left = Math.min(0, Math.round(panel.getBoundingClientRect().left))
+      const top = Math.round(parseFloat(getComputedStyle(row).paddingTop) || 0)
+      controls.setButtonsOffset?.(left, top)
+      return left
+    }
+    const start = performance.now()
+    let frame = 0
+    let still = 0
+    place()
+    if (target) controls.setButtonsVisible(true)
+    const tick = () => {
+      const left = place()
+      const arrived = target ? left >= 0 : left <= 1 - panel.offsetWidth
+      still = arrived ? still + 1 : 0
+      const elapsed = performance.now() - start
+      // The row's own padding moves for as long as the slide does.
+      if (
+        (still >= 2 && elapsed >= buttonsFollowMinMs) ||
+        elapsed > buttonsFollowMaxMs
+      ) {
+        if (!target) controls.setButtonsVisible?.(false)
+        return
+      }
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
   }, [controls, enabled, open, platform.platform])
 
   React.useEffect(

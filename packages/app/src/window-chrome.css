@@ -15,6 +15,22 @@
   );
 }
 
+/* Collapsed, the sidebar is a panel of its own when it floats: its top row
+   gets the same 0.5rem margin the panel has on its other sides, as the window
+   buttons do (the page follows this padding). It moves with the slide. */
+[data-blame-platform="darwin"] [data-window-buttons-row] {
+  transition:
+    height 200ms linear,
+    padding-top 200ms linear;
+}
+
+[data-blame-platform="darwin"]
+  [data-slot="sidebar"][data-state="collapsed"]
+  [data-window-buttons-row] {
+  height: 2.75rem;
+  padding-top: 0.5rem;
+}
+
 [data-window-header-row] {
   transition: padding-left 200ms linear;
 }

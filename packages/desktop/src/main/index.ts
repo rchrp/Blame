@@ -72,7 +72,8 @@ import {
   type MainWindowPresentation,
   type MainWindowRole,
 } from "./main-window-presentation";
-import { macosButtonPosition, mainWindowChrome } from "./main-window-chrome";
+import { mainWindowChrome } from "./main-window-chrome";
+import { registerWindowButtonsIpc } from "./window-buttons";
 import { cleanupThenQuit, quitAfterCleanup } from "./application-quit";
 import { createMainWindowNavigationGuard } from "./main-window-navigation";
 import {
@@ -523,14 +524,7 @@ function registerIpcHandlers() {
     else window.maximize();
   });
 
-  ipcMain.on("window:set-buttons-visible", (event, visible: unknown) => {
-    if (process.platform !== "darwin" || typeof visible !== "boolean") return;
-    const window = getEventWindow(event);
-    if (!window) return;
-    window.setWindowButtonVisibility(visible);
-    // Showing them again puts them back where macOS has them by default.
-    if (visible) window.setWindowButtonPosition(macosButtonPosition("workspace"));
-  });
+  registerWindowButtonsIpc(getEventWindow);
 
   ipcMain.on("window:close", (event) => {
     getEventWindow(event)?.close();
