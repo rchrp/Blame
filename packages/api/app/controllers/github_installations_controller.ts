@@ -1,6 +1,8 @@
 import GithubInstallationsService, {
   serializeGithubInstallation,
 } from '#services/github/github_installations_service'
+import GithubRepositoriesService from '#services/github/github_repositories_service'
+import { issueGithubCloneTokenValidator } from '#validators/github'
 import type { HttpContext } from '@adonisjs/core/http'
 import { Exception } from '@adonisjs/core/exceptions'
 
@@ -36,6 +38,23 @@ export default class GithubInstallationsController {
   async index({ auth }: HttpContext) {
     const installations = await new GithubInstallationsService().list(auth.getUserOrFail().id)
     return { installations: installations.map(serializeGithubInstallation) }
+  }
+
+  // The repositories the installation covers, to pick one to clone.
+  async repositories({ auth, params }: HttpContext) {
+    return new GithubRepositoriesService().list(auth.getUserOrFail().id, params.id)
+  }
+
+  // A short token that reads one repository, for the clone alone.
+  async cloneToken({ auth, params, request, response }: HttpContext) {
+    const { name } = await request.validateUsing(issueGithubCloneTokenValidator)
+    const token = await new GithubRepositoriesService().cloneToken(
+      auth.getUserOrFail().id,
+      params.id,
+      name
+    )
+    response.header('Cache-Control', 'no-store')
+    return token
   }
 }
 

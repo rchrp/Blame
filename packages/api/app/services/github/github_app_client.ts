@@ -34,6 +34,9 @@ export const agentTokenPermissions = {
   },
 } as const
 
+/** What a clone needs: the code of one repository, read only. */
+const cloneTokenPermissions = { contents: 'read' } as const
+
 export type AgentTokenLevel = keyof typeof agentTokenPermissions
 
 export class GithubApiError extends Error {
@@ -51,6 +54,17 @@ export type GithubRepositoryToken = {
   expiresAt: string
   /** Names of the repositories GitHub scoped the token to. */
   repositories: string[]
+}
+
+/** A repository an installation covers, as the clone picker lists it. */
+export type GithubInstallationRepository = {
+  name: string
+  owner: string
+  isPrivate: boolean
+  description: string | null
+  defaultBranch: string | null
+  pushedAt: string | null
+  archived: boolean
 }
 
 export type GithubUserInstallation = {
@@ -95,11 +109,58 @@ export class GithubAppClient {
     repositoryName: string,
     level: AgentTokenLevel
   ): Promise<GithubRepositoryToken> {
+    return this.installationToken(installationId, repositoryName, agentTokenPermissions[level])
+  }
+
+  /**
+   * A one-hour token that only reads the code of one repository: what a clone
+   * needs. The desktop passes it to git for that clone and drops it.
+   */
+  createCloneToken(installationId: string, repositoryName: string) {
+    return this.installationToken(installationId, repositoryName, cloneTokenPermissions)
+  }
+
+  /**
+   * The repositories the installation covers, newest push first, up to
+   * `maximum` (GitHub pages them by 100). `truncated` says there are more.
+   */
+  async listInstallationRepositories(installationId: string, maximum = 500) {
+    const token = await this.installationToken(installationId, undefined, { metadata: 'read' })
+    const repositories: GithubInstallationRepository[] = []
+    let total = 0
+    for (let page = 1; repositories.length < maximum; page += 1) {
+      const response = await this.fetcher(
+        new URL(`/installation/repositories?per_page=100&page=${page}`, apiOrigin),
+        {
+          headers: { ...githubHeaders, Authorization: `Bearer ${token.token}` },
+          redirect: 'error',
+          signal: AbortSignal.timeout(requestTimeoutMs),
+        }
+      )
+      if (!response.ok) throw await githubError(response)
+      const body = record(await response.json())
+      total = typeof body.total_count === 'number' ? body.total_count : total
+      const batch = Array.isArray(body.repositories) ? body.repositories : []
+      for (const value of batch) {
+        const repository = installationRepository(record(value))
+        if (repository) repositories.push(repository)
+      }
+      if (batch.length < 100) break
+    }
+    repositories.sort((left, right) => (right.pushedAt ?? '').localeCompare(left.pushedAt ?? ''))
+    return { repositories: repositories.slice(0, maximum), truncated: total > maximum }
+  }
+
+  private async installationToken(
+    installationId: string,
+    repositoryName: string | undefined,
+    permissions: Record<string, string>
+  ): Promise<GithubRepositoryToken> {
     const body = await this.request(
       `/app/installations/${encodeURIComponent(installationId)}/access_tokens`,
       {
         method: 'POST',
-        body: { repositories: [repositoryName], permissions: agentTokenPermissions[level] },
+        body: { ...(repositoryName ? { repositories: [repositoryName] } : {}), permissions },
       }
     )
     const token = text(body.token)
@@ -185,6 +246,23 @@ export async function githubUserInstallations(
     if (identifier(installation.app_id) !== appId || !installationId || !accountLogin) return []
     return [{ installationId, accountLogin }]
   })
+}
+
+function installationRepository(
+  value: Record<string, unknown>
+): GithubInstallationRepository | undefined {
+  const name = text(value.name)
+  const owner = text(record(value.owner).login)
+  if (!name || !owner) return undefined
+  return {
+    name,
+    owner,
+    isPrivate: value.private === true,
+    description: text(value.description) ?? null,
+    defaultBranch: text(value.default_branch) ?? null,
+    pushedAt: text(value.pushed_at) ?? null,
+    archived: value.archived === true,
+  }
 }
 
 async function githubError(response: Response) {

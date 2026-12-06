@@ -48,6 +48,8 @@ export function hostedRoutes() {
     .group(() => {
       router.post('/connect-intents', [GithubInstallationsController, 'createIntent'])
       router.get('/installations', [GithubInstallationsController, 'index'])
+      router.get('/installations/:id/repositories', [GithubInstallationsController, 'repositories'])
+      router.post('/installations/:id/clone-token', [GithubInstallationsController, 'cloneToken'])
     })
     .prefix('integrations/github')
     .as('integrations.github')

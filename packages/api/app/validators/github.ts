@@ -21,3 +21,10 @@ export const updateGithubAgentAccessValidator = vine.create({
 export const issueGithubAgentTokenValidator = vine.create({
   level: vine.enum(['read', 'write'] as const),
 })
+
+export const issueGithubCloneTokenValidator = vine.create({
+  name: vine
+    .string()
+    .trim()
+    .regex(/^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/),
+})
