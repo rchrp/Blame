@@ -3,7 +3,7 @@
 // import this file through `engine/protocol.ts`, and neither may load the
 // engine host's code.
 
-import type { TurnOutcome } from "@blame/engine-client";
+import type { CompactionMode, TurnOutcome } from "@blame/engine-client";
 import type { AgentPersonalization } from "../personalization.js";
 import type { ApproveAndMergeResult } from "../types.js";
 import type { EngineModelChoice } from "./protocol.js";
@@ -14,8 +14,18 @@ export type StoryProject = { id: string; path: string };
 /** Where a story runs (`UserStory.runMode`). */
 export type StoryRunMode = "local-container" | "vercel-compose" | "direct";
 
-/** A model with the most input it takes, when the picker knows it. */
-export type StoryModel = EngineModelChoice & { maxInputTokens?: number };
+/** A model with what the picker knows of its context, when it does. */
+export type StoryModel = EngineModelChoice & {
+  /** The most input it takes, through any provider: a limit's ceiling. */
+  maxInputTokens?: number;
+  /** The input this provider takes: where a story compacts at the latest. */
+  contextWindow?: number;
+  /**
+   * It costs nothing per token (served on this computer, or listed free):
+   * smart compaction has nothing to save, so it compacts near its window.
+   */
+  free?: boolean;
+};
 
 /**
  * What only a window knows and a story's start needs: the person's settings
@@ -147,6 +157,7 @@ export type StoryTurnChoice = {
   /** The composer's model for this story; else its last model, else the account's. */
   model?: StoryModel;
   maxContextTokens?: number;
+  compaction?: CompactionMode;
   personalization?: Partial<AgentPersonalization>;
   /** Ultra mode is on for the message. */
   ultra?: boolean;

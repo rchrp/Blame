@@ -12,6 +12,7 @@ import type {
   ToolCallId,
   TurnOutcome,
 } from "@blame/engine-client";
+import type { CompactionMode, Limits } from "@blame/engine-client";
 import type { AgentPersonalization } from "../personalization.js";
 import type {
   ApiConnection,
@@ -96,6 +97,8 @@ export type QuickChatSettings = {
   projectId?: string;
   model: EngineModelChoice;
   maxContextTokens?: number;
+  /** When the history is compacted before it nears `maxContextTokens`. */
+  compaction?: CompactionMode;
   /** How the person wants agents to talk and work (`personalization.ts`). */
   personalization?: Partial<AgentPersonalization>;
   codePractices?: ProjectCodePracticePreference[];
@@ -114,6 +117,8 @@ export type DevelopmentStorySettings = {
   title: string;
   model: EngineModelChoice;
   maxContextTokens?: number;
+  /** When the history is compacted before it nears `maxContextTokens`. */
+  compaction?: CompactionMode;
   personalization?: Partial<AgentPersonalization>;
   codePractices?: ProjectCodePracticePreference[];
   /** The story's managed preview, when it has one (its devtools scope). */
@@ -539,3 +544,16 @@ export type EnginePlatformClient = {
   /** Epics whose state changed (the orchestrator's conversation, spend). */
   onEpic?(callback: (event: EngineEpicEvent) => void): () => void;
 };
+
+/** The engine limits of a conversation's context and its compaction. */
+export function contextLimits(settings: {
+  maxContextTokens?: number;
+  compaction?: CompactionMode;
+}): Limits {
+  return {
+    ...(settings.maxContextTokens
+      ? { max_context_tokens: settings.maxContextTokens }
+      : {}),
+    ...(settings.compaction ? { compaction: settings.compaction } : {}),
+  };
+}

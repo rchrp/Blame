@@ -13,7 +13,11 @@ import {
 } from "../../development-prompt-parts.js";
 import { developmentStoryPurpose } from "../purposes/development-story.js";
 import { firstRunConfiguration } from "./first-configuration.js";
-import { storySessionSettings, storyTurnModel } from "./settings.js";
+import {
+  storyCompaction,
+  storySessionSettings,
+  storyTurnModel,
+} from "./settings.js";
 import {
   parseStory,
   storyLocation,
@@ -296,6 +300,7 @@ test("a story's first run uses the model it asked for, then keeps its last one",
       providerId: "anthropic",
       modelId: "default",
       maxInputTokens: 150_000,
+      contextWindow: 128_000,
     },
     runMode: "direct" as const,
     premium: false,
@@ -312,11 +317,14 @@ test("a story's first run uses the model it asked for, then keeps its last one",
   });
   assert.deepEqual(storyTurnModel(asked, preferences, undefined, true), {
     model: { providerId: "openai", modelId: "gpt", reasoning: "high" },
+    compaction: "threshold",
     maxContextTokens: 200_000,
   });
   const plain = story({ id: "plain" });
   assert.deepEqual(storyTurnModel(plain, preferences, undefined, true), {
     model: { providerId: "anthropic", modelId: "default" },
+    compaction: "smart",
+    maxContextTokens: 128_000,
   });
   const worked = story({
     id: "worked",
@@ -326,8 +334,26 @@ test("a story's first run uses the model it asked for, then keeps its last one",
   });
   assert.deepEqual(storyTurnModel(worked, preferences, undefined, false), {
     model: { providerId: "openai", modelId: "gpt", reasoning: "low" },
+    compaction: "smart",
   });
   assert.equal(storyTurnModel(plain, undefined, undefined, true), undefined);
+});
+
+test("a story compacts smartly, at the latest near its window, unless the model costs nothing", () => {
+  const window = { maxInputTokens: 922_000, contextWindow: 258_400 };
+  assert.deepEqual(storyCompaction(undefined, window), {
+    compaction: "smart",
+    maxContextTokens: 258_400,
+  });
+  assert.deepEqual(storyCompaction(undefined, { ...window, free: true }), {
+    compaction: "threshold",
+    maxContextTokens: 258_400,
+  });
+  assert.deepEqual(storyCompaction(2_000_000, window), {
+    compaction: "threshold",
+    maxContextTokens: 922_000,
+  });
+  assert.deepEqual(storyCompaction(undefined, {}), { compaction: "smart" });
 });
 
 test("a story's settings name its worktree, where it is and its preview", () => {

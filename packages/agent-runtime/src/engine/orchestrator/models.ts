@@ -46,8 +46,10 @@ export class EpicModels {
   fallback(): EngineModelChoice | undefined {
     const agent = this.host.stories.preferences()?.agentModel;
     if (!agent) return undefined;
-    const { maxInputTokens: _, ...model } = agent;
-    void _;
+    const { maxInputTokens, contextWindow, free, ...model } = agent;
+    void maxInputTokens;
+    void contextWindow;
+    void free;
     return model;
   }
 

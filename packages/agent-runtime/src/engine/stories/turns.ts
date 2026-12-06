@@ -48,6 +48,7 @@ export async function sendStoryMessage(
     snapshot,
     model: turn.model,
     maxContextTokens: turn.maxContextTokens,
+    compaction: turn.compaction,
     personalization: storyPersonalization(
       story,
       context.preferences,

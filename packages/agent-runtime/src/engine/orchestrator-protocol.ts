@@ -4,7 +4,11 @@
 // wake message. Types and pure helpers only: the main process and the
 // renderer import this file through `engine/protocol.ts`.
 
-import type { TurnOutcome, UserBlock } from "@blame/engine-client";
+import type {
+  CompactionMode,
+  TurnOutcome,
+  UserBlock,
+} from "@blame/engine-client";
 import type { AgentPersonalization } from "../personalization.js";
 import type { ModelIntent, ModelKey, ModelRange } from "./model-intent.js";
 import type { EngineModelChoice, EngineWorkspace } from "./protocol.js";
@@ -84,6 +88,7 @@ export type OrchestratorSettings = {
    */
   model: EngineModelChoice;
   maxContextTokens?: number;
+  compaction?: CompactionMode;
   personalization?: Partial<AgentPersonalization>;
 };
 

@@ -8,6 +8,7 @@ import type {
   ProjectRunConfiguration,
   ReasoningSelection,
 } from "../../types.js";
+import type { CompactionMode } from "@blame/engine-client";
 import type { EngineModelChoice, EngineSessionSettings } from "../protocol.js";
 import type {
   StoryModel,
@@ -24,6 +25,7 @@ export type StoryTurnInput = {
   snapshot: ProjectInitializationSnapshot;
   model: EngineModelChoice;
   maxContextTokens?: number;
+  compaction?: CompactionMode;
   personalization?: Partial<AgentPersonalization>;
 };
 
@@ -56,6 +58,7 @@ export function storySessionSettings(
       ...(input.maxContextTokens
         ? { maxContextTokens: input.maxContextTokens }
         : {}),
+      ...(input.compaction ? { compaction: input.compaction } : {}),
       ...(input.personalization
         ? { personalization: input.personalization }
         : {}),
@@ -88,16 +91,16 @@ export function readyInitialization(
 }
 
 /**
- * The model of a story's turn and its context cap: what the person picked
- * for the turn, else the model the story was created with (first run) or
- * last worked with, else the account's.
+ * The model of a story's turn and how its context is compacted: what the
+ * person picked for the turn, else the model the story was created with
+ * (first run) or last worked with, else the account's.
  */
 export function storyTurnModel(
   story: HostStory,
   preferences: StoryPreferences | undefined,
   choice: StoryTurnChoice | undefined,
   first: boolean,
-): { model: EngineModelChoice; maxContextTokens?: number } | undefined {
+): ({ model: EngineModelChoice } & StoryCompaction) | undefined {
   const picked: StoryModel | undefined =
     choice?.model ??
     (first && story.requestedModel
@@ -106,11 +109,48 @@ export function storyTurnModel(
     (first ? undefined : lastModel(story, preferences)) ??
     preferences?.agentModel;
   if (!picked) return undefined;
-  const { maxInputTokens, ...model } = picked;
-  const maxContextTokens =
-    choice?.maxContextTokens ??
-    contextCap(preferences?.contextLimits?.[story.id], maxInputTokens);
-  return { model, ...(maxContextTokens ? { maxContextTokens } : {}) };
+  const { maxInputTokens, contextWindow, free, ...model } = picked;
+  const compaction = choice?.compaction
+    ? {
+        compaction: choice.compaction,
+        ...(choice.maxContextTokens
+          ? { maxContextTokens: choice.maxContextTokens }
+          : {}),
+      }
+    : storyCompaction(preferences?.contextLimits?.[story.id], {
+        maxInputTokens,
+        contextWindow,
+        free,
+      });
+  return { model, ...compaction };
+}
+
+export type StoryCompaction = {
+  maxContextTokens?: number;
+  compaction: CompactionMode;
+};
+
+/**
+ * A story's compaction: at a threshold when the person picked a limit
+ * (never above what the model takes), else smart, compacting at the latest
+ * near the model's window. A model that costs nothing per token has nothing
+ * for smart compaction to save: it compacts near its window.
+ */
+export function storyCompaction(
+  limit: number | undefined,
+  model: Pick<StoryModel, "maxInputTokens" | "contextWindow" | "free">,
+): StoryCompaction {
+  if (limit)
+    return {
+      compaction: "threshold",
+      maxContextTokens: model.maxInputTokens
+        ? Math.min(limit, model.maxInputTokens)
+        : limit,
+    };
+  return {
+    compaction: model.free ? "threshold" : "smart",
+    ...(model.contextWindow ? { maxContextTokens: model.contextWindow } : {}),
+  };
 }
 
 /** How the agent talks and works on this story: the account's, with its own ambition. */
@@ -163,16 +203,11 @@ function lastModel(
     ...(same && account.maxInputTokens
       ? { maxInputTokens: account.maxInputTokens }
       : {}),
+    ...(same && account.contextWindow
+      ? { contextWindow: account.contextWindow }
+      : {}),
+    ...(same && account.free ? { free: true } : {}),
   };
-}
-
-// The cap sent to the agent: none by default, never above the model's limit.
-function contextCap(
-  choice: number | undefined,
-  modelLimit: number | undefined,
-) {
-  if (!choice) return undefined;
-  return modelLimit ? Math.min(choice, modelLimit) : choice;
 }
 
 const defaultCodePractices: ProjectCodePracticePreference[] = [

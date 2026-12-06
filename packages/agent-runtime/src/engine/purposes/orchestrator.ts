@@ -13,7 +13,11 @@ import {
 } from "../../personalization.js";
 import { loadPrompt } from "../../prompt-loader.js";
 import { webResearchGuidance } from "../../web-research-calls.js";
-import type { EngineModelChoice, OrchestratorSettings } from "../protocol.js";
+import {
+  contextLimits,
+  type EngineModelChoice,
+  type OrchestratorSettings,
+} from "../protocol.js";
 import { engineModel, type Purpose } from "./purpose.js";
 import { purposeEngineTools, purposeHarnessTools } from "./tool-sets.js";
 
@@ -71,9 +75,7 @@ export const orchestratorPurpose: Purpose<OrchestratorSettings> = {
           ...(harnessTools ? { tools: [...harnessTools] } : {}),
         },
       },
-      limits: settings.maxContextTokens
-        ? { max_context_tokens: settings.maxContextTokens }
-        : {},
+      limits: contextLimits(settings),
       // It never edits: nothing to undo.
       checkpoints: false,
       contract: orchestratorCompletionContract,

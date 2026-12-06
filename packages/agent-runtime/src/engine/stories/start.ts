@@ -258,6 +258,7 @@ export async function startStory(
       snapshot,
       model: turn.model,
       maxContextTokens: turn.maxContextTokens,
+      compaction: turn.compaction,
       personalization: storyPersonalization(story, preferences),
     });
     // A story keeps one conversation: a requeued story continues it. A

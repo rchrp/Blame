@@ -1,7 +1,7 @@
 // A quick chat: an agent that works in the project folder, on its current
 // branch, with the harness and the web research tools.
 
-import type { QuickChatSettings } from "../protocol.js";
+import { contextLimits, type QuickChatSettings } from "../protocol.js";
 import {
   engineModel,
   sessionToolNames,
@@ -44,9 +44,7 @@ export const quickChatPurpose: Purpose<QuickChatSettings> = {
           approveGitChanges: true,
         },
       },
-      limits: settings.maxContextTokens
-        ? { max_context_tokens: settings.maxContextTokens }
-        : {},
+      limits: contextLimits(settings),
       // Each message can be undone with its files.
       checkpoints: true,
     };

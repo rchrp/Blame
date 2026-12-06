@@ -5,7 +5,11 @@
 import { earlierStoriesHint } from "../../development-prompt-parts.js";
 import { normalizePersonalization } from "../../personalization.js";
 import type { CompletionContract } from "@blame/engine-client";
-import type { DevelopmentStorySettings, EngineMessage } from "../protocol.js";
+import {
+  contextLimits,
+  type DevelopmentStorySettings,
+  type EngineMessage,
+} from "../protocol.js";
 import {
   engineModel,
   sessionToolNames,
@@ -98,9 +102,7 @@ export const developmentStoryPurpose: Purpose<DevelopmentStorySettings> = {
             .responseStyle,
         },
       },
-      limits: settings.maxContextTokens
-        ? { max_context_tokens: settings.maxContextTokens }
-        : {},
+      limits: contextLimits(settings),
       // Each message can be undone with its files.
       checkpoints: true,
       contract: storyCompletionContract,
