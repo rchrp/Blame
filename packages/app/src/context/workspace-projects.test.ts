@@ -46,19 +46,19 @@ test("projects that keep their id stay the same objects", () => {
   assert.equal(state.recent[1], other)
 })
 
-test("a project the workspace lacks is dropped", () => {
-  const state = projectsInWorkspace(
-    { active: "gone", recent: [project("gone")] },
-    [cloud("else", { name: "Else" })]
-  )
-  assert.deepEqual(state.recent, [])
+test("a project the workspace lacks stays recent but is no longer open", () => {
+  const gone = project("gone")
+  const state = projectsInWorkspace({ active: "gone", recent: [gone] }, [
+    cloud("else", { name: "Else" }),
+  ])
+  assert.equal(state.active, undefined)
+  assert.deepEqual(state.recent, [gone])
 })
 
 test("a name never matches a project of another repository", () => {
-  const state = projectsInWorkspace({ recent: [project("mine")] }, [
-    cloud("theirs"),
-  ])
-  assert.deepEqual(state.recent, [])
+  const mine = project("mine")
+  const state = projectsInWorkspace({ recent: [mine] }, [cloud("theirs")])
+  assert.deepEqual(state.recent, [mine])
 })
 
 test("a project without a repository is found by name", () => {

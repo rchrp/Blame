@@ -62,6 +62,11 @@ export function ProjectSelector() {
     projects.removeRecentProject(path)
   }
 
+  function closeProject() {
+    setOpen(false)
+    projects.closeProject()
+  }
+
   return (
     <>
       <Popover open={open} onOpenChange={setOpen}>
@@ -82,6 +87,7 @@ export function ProjectSelector() {
           onOpenProject={openProject}
           onSelectProject={selectProject}
           onRemoveRecentProject={removeRecentProject}
+          onCloseProject={closeProject}
         />
       </Popover>
       <NewProjectDialog
@@ -118,6 +124,7 @@ function ProjectSelectorContent({
   onOpenProject,
   onSelectProject,
   onRemoveRecentProject,
+  onCloseProject,
 }: {
   activeProject?: Project
   recentProjects: Project[]
@@ -126,6 +133,7 @@ function ProjectSelectorContent({
   onOpenProject: () => Promise<void>
   onSelectProject: (path: string) => void
   onRemoveRecentProject: (path: string) => void
+  onCloseProject: () => void
 }) {
   return (
     <PopoverContent align="start" className="w-80 p-1">
@@ -153,6 +161,17 @@ function ProjectSelectorContent({
             onSelect={onSelectProject}
             onRemove={onRemoveRecentProject}
           />
+          {activeProject && (
+            <>
+              <CommandSeparator />
+              <CommandGroup>
+                <CommandItem onSelect={onCloseProject}>
+                  <XIcon />
+                  <span>Close Project</span>
+                </CommandItem>
+              </CommandGroup>
+            </>
+          )}
         </CommandList>
       </Command>
     </PopoverContent>

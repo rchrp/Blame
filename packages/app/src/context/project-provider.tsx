@@ -76,15 +76,16 @@ function useProjectState(
     projectWindows?.reportProject(activeProject?.path ?? null)
   }, [activeProject?.path, projectWindows])
 
+  // Signing out closes the open project, whose id belongs to the account.
+  // The recent projects stay: they are folders of this computer, and the next
+  // account to sign in finds them again.
   React.useEffect(() => {
     if (authStatus !== "unauthenticated") return
     let cancelled = false
     queueMicrotask(() => {
       if (cancelled) return
       setState((current) =>
-        sameProjectState(current, emptyProjectState())
-          ? current
-          : emptyProjectState()
+        current.active === undefined ? current : { ...current, active: undefined }
       )
     })
     return () => {
@@ -217,6 +218,12 @@ function useProjectState(
     setState((current) => removeRecentProjectState(current, path))
   }, [])
 
+  const closeProject = React.useCallback(() => {
+    setState((current) =>
+      current.active === undefined ? current : { ...current, active: undefined }
+    )
+  }, [])
+
   const value = React.useMemo(
     () => ({
       activeProject,
@@ -228,11 +235,13 @@ function useProjectState(
       openGeneratedProject,
       chooseProject,
       removeRecentProject,
+      closeProject,
       switchProject,
     }),
     [
       activeProject,
       chooseProject,
+      closeProject,
       openGeneratedProject,
       openProject,
       opening,

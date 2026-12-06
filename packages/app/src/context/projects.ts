@@ -22,6 +22,9 @@ export type ProjectContextValue = {
   ): Promise<void>
   chooseProject(): Promise<void>
   removeRecentProject(path: string): void
+  // Closes the open project: the window goes back to the welcome screen. The
+  // project stays in the recent ones.
+  closeProject(): void
   // Opens a project from the open one: asks for a new window or this one.
   switchProject(path: string): Promise<void>
 }

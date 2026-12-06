@@ -4,11 +4,13 @@ import type { Project } from "@/lib/projects"
 type RecentProjects = { active?: string; recent: Project[] }
 
 /**
- * The recent projects the workspace still has, each under the id it has
- * there. Signing in moves a project into the account's project for the same
- * repository, so the id the window knew may no longer exist: the project
- * then takes the account's id. A project the workspace lacks is dropped.
- * Projects that keep their id stay the same objects.
+ * The recent projects under the ids the workspace gives them. Signing in
+ * moves a project into the account's project for the same repository, so the
+ * id the window knew may no longer exist: the project then takes the
+ * account's id. A project the workspace lacks stays in the recent list, as
+ * recents belong to this computer, not to an account: opening it asks the
+ * account for a project again. It cannot stay the open project, whose id the
+ * account does not know. Projects that keep their id stay the same objects.
  */
 export function projectsInWorkspace(
   state: RecentProjects,
@@ -18,7 +20,11 @@ export function projectsInWorkspace(
   const recent: Project[] = []
   for (const project of state.recent) {
     const match = workspaceProject(project, workspace)
-    if (!match) continue
+    if (!match) {
+      if (project.id === state.active) active = undefined
+      recent.push(project)
+      continue
+    }
     const placed =
       match.id === project.id
         ? project
