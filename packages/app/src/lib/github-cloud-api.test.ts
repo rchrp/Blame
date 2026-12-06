@@ -92,6 +92,33 @@ test("starts a GitHub connection and lists the installations", async () => {
   ])
 })
 
+test("lists an installation's repositories and asks for a clone token", async () => {
+  const requests: Array<{ body?: unknown; method: string; url: string }> = []
+  globalThis.fetch = async (input, init) => {
+    requests.push({
+      ...(typeof init?.body === "string"
+        ? { body: JSON.parse(init.body) }
+        : {}),
+      method: init?.method ?? "GET",
+      url: String(input),
+    })
+    return jsonResponse({})
+  }
+  const api = createCloudApi({
+    token: "session",
+    url: "https://api.blame.test",
+  })
+
+  await api.githubRepositories("installation/1")
+  await api.githubCloneToken("installation/1", "web")
+  const base =
+    "https://api.blame.test/integrations/github/installations/installation%2F1"
+  assert.deepEqual(requests, [
+    { method: "GET", url: `${base}/repositories` },
+    { body: { name: "web" }, method: "POST", url: `${base}/clone-token` },
+  ])
+})
+
 test("keeps the API's message when a repository cannot be linked", async () => {
   const message =
     "The Blame GitHub App installation on blame does not include blame/app. Add the repository to the installation on GitHub."

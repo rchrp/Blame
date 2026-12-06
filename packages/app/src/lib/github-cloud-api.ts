@@ -2,6 +2,24 @@ import type { CloudRequester } from "./deploy-cloud-api.ts"
 
 export type GithubInstallation = { id: string; accountLogin: string }
 
+/** A repository a connected GitHub account lets Blame read, to clone it. */
+export type GithubRepository = {
+  name: string
+  owner: string
+  isPrivate: boolean
+  description: string | null
+  defaultBranch: string | null
+  pushedAt: string | null
+  archived: boolean
+}
+
+export type GithubRepositories = {
+  accountLogin: string
+  repositories: GithubRepository[]
+  // More than the list holds: the rest is cloned by its address.
+  truncated: boolean
+}
+
 export type ProjectGithub = {
   // False when the Blame server has no GitHub App configured.
   available: boolean
@@ -31,6 +49,18 @@ export function createGithubCloudApi(request: CloudRequester) {
     githubInstallations() {
       return request<{ installations: GithubInstallation[] }>(
         "/integrations/github/installations"
+      )
+    },
+    githubRepositories(installationId: string) {
+      return request<GithubRepositories>(
+        `/integrations/github/installations/${encodeURIComponent(installationId)}/repositories`
+      )
+    },
+    // A one-hour token that reads one repository's code: the clone alone.
+    githubCloneToken(installationId: string, name: string) {
+      return request<{ token: string; expiresAt: string; repository: string }>(
+        `/integrations/github/installations/${encodeURIComponent(installationId)}/clone-token`,
+        { body: JSON.stringify({ name }), method: "POST" }
       )
     },
     projectGithub(projectId: string) {

@@ -10,6 +10,7 @@ import {
 import * as React from "react"
 import { AnimatePresence, motion } from "motion/react"
 
+import { CloneRepositoryDialog } from "@/components/clone/clone-repository-dialog"
 import { BlameLogoMark } from "@/components/brand/blame-logo-mark"
 import { NewProjectDialog } from "@/components/new-project/new-project-dialog"
 import { useProjectMenuActions } from "@/components/navigation/use-project-menu-actions"
@@ -30,14 +31,20 @@ import { HostDependenciesDialog } from "@/pages/backlog/host-dependencies-dialog
 export function WelcomeScreen() {
   const projectOpening = useProjectOpening()
   const [newProjectOpen, setNewProjectOpen] = React.useState(false)
+  const [cloneOpen, setCloneOpen] = React.useState(false)
   useProjectMenuActions({
     onNewProject: () => {
-      if (!projectOpening.opening && !projectOpening.hostDependenciesDialog.open)
+      if (
+        !cloneOpen &&
+        !projectOpening.opening &&
+        !projectOpening.hostDependenciesDialog.open
+      )
         setNewProjectOpen(true)
     },
     onOpenProject: () => {
       if (
         !newProjectOpen &&
+        !cloneOpen &&
         !projectOpening.opening &&
         !projectOpening.hostDependenciesDialog.open
       )
@@ -75,9 +82,13 @@ export function WelcomeScreen() {
   }
 
   useWelcomeShortcuts({
-    enabled: !newProjectOpen && !projectOpening.hostDependenciesDialog.open,
+    enabled:
+      !newProjectOpen &&
+      !cloneOpen &&
+      !projectOpening.hostDependenciesDialog.open,
     onNewProject: () => setNewProjectOpen(true),
     onOpenProject: () => void projectOpening.chooseProject(),
+    onCloneRepository: () => setCloneOpen(true),
     onOpenRecent: (index) => {
       const project = recentProjects[index]
       if (project && !projectOpening.opening) void projectOpening.openProject(project.path)
@@ -92,6 +103,7 @@ export function WelcomeScreen() {
           opening={projectOpening.opening}
           onNewProject={() => setNewProjectOpen(true)}
           onOpenProject={() => void projectOpening.chooseProject()}
+          onCloneRepository={() => setCloneOpen(true)}
         />
         <RecentProjects
           projects={recentProjects}
@@ -104,27 +116,45 @@ export function WelcomeScreen() {
         open={newProjectOpen}
         onOpenChange={setNewProjectOpen}
       />
+      <CloneRepositoryDialog
+        open={cloneOpen}
+        onOpenChange={setCloneOpen}
+        onCloned={(path) => projectOpening.openProject(path)}
+      />
       <HostDependenciesDialog {...projectOpening.hostDependenciesDialog} />
     </>
   )
 }
 
-// N: new project, O: open a folder, 1-6: open a recent project.
+// N: new project, O: open a folder, C: clone a repository, 1-6: open a recent
+// project.
 function useWelcomeShortcuts({
   enabled,
+  onCloneRepository,
   onNewProject,
   onOpenProject,
   onOpenRecent,
 }: {
   enabled: boolean
+  onCloneRepository(): void
   onNewProject(): void
   onOpenProject(): void
   onOpenRecent(index: number): void
 }) {
-  const handlers = React.useRef({ onNewProject, onOpenProject, onOpenRecent })
+  const handlers = React.useRef({
+    onCloneRepository,
+    onNewProject,
+    onOpenProject,
+    onOpenRecent,
+  })
 
   React.useEffect(() => {
-    handlers.current = { onNewProject, onOpenProject, onOpenRecent }
+    handlers.current = {
+      onCloneRepository,
+      onNewProject,
+      onOpenProject,
+      onOpenRecent,
+    }
   })
 
   React.useEffect(() => {
@@ -136,6 +166,7 @@ function useWelcomeShortcuts({
       const key = event.key.toLowerCase()
       if (key === "n") handlers.current.onNewProject()
       else if (key === "o") handlers.current.onOpenProject()
+      else if (key === "c") handlers.current.onCloneRepository()
       else if (/^[1-6]$/.test(key)) handlers.current.onOpenRecent(Number(key) - 1)
       else return
       event.preventDefault()
@@ -287,10 +318,12 @@ function greeting() {
 
 function WelcomeActions({
   opening,
+  onCloneRepository,
   onNewProject,
   onOpenProject,
 }: {
   opening: boolean
+  onCloneRepository(): void
   onNewProject(): void
   onOpenProject(): void
 }) {
@@ -329,10 +362,12 @@ function WelcomeActions({
         onClick={onOpenProject}
       />
       <WelcomeAction
-        disabled
+        disabled={opening}
         icon={<GitBranchPlusIcon />}
         label="Clone Repository"
-        description="Coming soon."
+        description="From GitHub or an address."
+        shortcut="C"
+        onClick={onCloneRepository}
       />
     </motion.div>
   )

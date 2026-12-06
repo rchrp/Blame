@@ -10,6 +10,7 @@ import {
   CommandShortcut,
 } from "@/components/ui/command"
 import { Button } from "@/components/ui/button"
+import { CloneRepositoryDialog } from "@/components/clone/clone-repository-dialog"
 import { NewProjectDialog } from "@/components/new-project/new-project-dialog"
 import { useProjectMenuActions } from "@/components/navigation/use-project-menu-actions"
 import {
@@ -33,13 +34,15 @@ export function ProjectSelector() {
   const projects = useProjects()
   const [open, setOpen] = React.useState(false)
   const [newProjectOpen, setNewProjectOpen] = React.useState(false)
+  const [cloneOpen, setCloneOpen] = React.useState(false)
 
   useProjectMenuActions({
     onNewProject: () => {
-      if (!projects.opening) openNewProject()
+      if (!projects.opening && !cloneOpen) openNewProject()
     },
     onOpenProject: () => {
-      if (!projects.opening && !newProjectOpen) void openProject()
+      if (!projects.opening && !newProjectOpen && !cloneOpen)
+        void openProject()
     },
   })
 
@@ -50,6 +53,11 @@ export function ProjectSelector() {
 
   function openNewProject() {
     setNewProjectOpen(true)
+    setOpen(false)
+  }
+
+  function openClone() {
+    setCloneOpen(true)
     setOpen(false)
   }
 
@@ -85,6 +93,7 @@ export function ProjectSelector() {
           opening={projects.opening}
           onNewProject={openNewProject}
           onOpenProject={openProject}
+          onCloneRepository={openClone}
           onSelectProject={selectProject}
           onRemoveRecentProject={removeRecentProject}
           onCloseProject={closeProject}
@@ -93,6 +102,11 @@ export function ProjectSelector() {
       <NewProjectDialog
         open={newProjectOpen}
         onOpenChange={setNewProjectOpen}
+      />
+      <CloneRepositoryDialog
+        open={cloneOpen}
+        onOpenChange={setCloneOpen}
+        onCloned={(path) => projects.switchProject(path)}
       />
     </>
   )
@@ -122,6 +136,7 @@ function ProjectSelectorContent({
   opening,
   onNewProject,
   onOpenProject,
+  onCloneRepository,
   onSelectProject,
   onRemoveRecentProject,
   onCloseProject,
@@ -131,6 +146,7 @@ function ProjectSelectorContent({
   opening: boolean
   onNewProject: () => void
   onOpenProject: () => Promise<void>
+  onCloneRepository: () => void
   onSelectProject: (path: string) => void
   onRemoveRecentProject: (path: string) => void
   onCloseProject: () => void
@@ -143,6 +159,7 @@ function ProjectSelectorContent({
             opening={opening}
             onNewProject={onNewProject}
             onOpenProject={onOpenProject}
+            onCloneRepository={onCloneRepository}
           />
           {activeProject && (
             <>
@@ -182,10 +199,12 @@ function ProjectActions({
   opening,
   onNewProject,
   onOpenProject,
+  onCloneRepository,
 }: {
   opening: boolean
   onNewProject: () => void
   onOpenProject: () => Promise<void>
+  onCloneRepository: () => void
 }) {
   return (
     <CommandGroup>
@@ -197,7 +216,7 @@ function ProjectActions({
         <FolderOpenIcon />
         <span>{opening ? "Opening Project..." : "Open Project..."}</span>
       </CommandItem>
-      <CommandItem>
+      <CommandItem onSelect={onCloneRepository}>
         <GitBranchPlusIcon />
         <span>Clone Repository...</span>
       </CommandItem>
