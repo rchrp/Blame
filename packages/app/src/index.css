@@ -537,6 +537,42 @@
       inset 0 1px 0 oklch(1 0 0 / 0.22);
   }
 
+  /* "Smart" in the blues of the smart model slider. */
+  .smart-text {
+    background: linear-gradient(
+      90deg in oklch,
+      oklch(0.5 0.12 262),
+      oklch(0.6 0.2 250),
+      oklch(0.66 0.17 236)
+    );
+    background-clip: text;
+    -webkit-background-clip: text;
+    color: transparent;
+  }
+
+  .dark .smart-text {
+    background-image: linear-gradient(
+      90deg in oklch,
+      oklch(0.68 0.13 262),
+      oklch(0.74 0.17 248),
+      oklch(0.84 0.13 232)
+    );
+  }
+
+  /* A mark filled like the slider at its top, with its halo. */
+  .smart-mark {
+    background: linear-gradient(
+      135deg in oklch,
+      oklch(0.55 0.09 262),
+      oklch(0.66 0.2 248),
+      oklch(0.8 0.15 232)
+    );
+    box-shadow:
+      0 0 0 1px oklch(0.7 0.17 250 / 0.3),
+      0 0 12px oklch(0.65 0.2 250 / 0.4),
+      inset 0 1px 0 oklch(1 0 0 / 0.22);
+  }
+
   .user-story-title-cloud {
     position: relative;
     display: inline-block;

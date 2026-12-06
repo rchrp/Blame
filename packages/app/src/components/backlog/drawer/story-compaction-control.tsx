@@ -28,11 +28,11 @@ import {
 } from "@/lib/notched-slider"
 import { cn } from "@/lib/utils"
 
-// How a story's context is compacted. Automatic by default: the engine
+// How a story's context is compacted. Smart by default: the engine
 // summarises older steps when that costs less than reading them again.
 // With a threshold, the person picks the context limit and the engine
 // compacts near four fifths of it. Kept as the story's context limit: none
-// means automatic.
+// means smart.
 
 export type StoryContextBudget = {
   // The limit the person picked: compaction at a threshold.
@@ -68,7 +68,12 @@ export function useStoryContextBudget(
 export function compactionSummary(budget: StoryContextBudget) {
   return budget.choice && budget.limit
     ? `Compacts at ${compactTokens(compactionPoint(budget.limit))}`
-    : "Auto-compaction"
+    : "Smart compaction"
+}
+
+// "Smart" in the smart model slider's blues.
+function Smart() {
+  return <span className="smart-text font-semibold">Smart</span>
 }
 
 // The control, where the context is read: in the pill before the story
@@ -86,7 +91,13 @@ export function CompactionControl({
       <PillFace budget={budget} />
     ) : (
       <span className="flex items-center gap-0.5">
-        {compactionSummary(budget)}
+        {budget.choice && budget.limit ? (
+          compactionSummary(budget)
+        ) : (
+          <span>
+            <Smart /> compaction
+          </span>
+        )}
         <ChevronDownIcon className="size-3 opacity-60" />
       </span>
     )
@@ -123,13 +134,13 @@ function PillFace({ budget }: { budget: StoryContextBudget }) {
       {threshold ? (
         <ThresholdRing ratio={point / (budget.maximum ?? budget.limit ?? 1)} />
       ) : (
-        <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-foreground/[0.06] ring-1 ring-foreground/10">
-          <FoldVerticalIcon className="size-3.5 text-foreground/70" />
+        <span className="smart-mark flex size-7 shrink-0 items-center justify-center rounded-full">
+          <FoldVerticalIcon className="size-3.5 text-white" />
         </span>
       )}
       <span className="grid gap-0.5 text-left leading-none tabular-nums">
         <span className="text-sm font-semibold text-foreground">
-          {threshold ? compactTokens(point) : "Auto"}
+          {threshold ? compactTokens(point) : <Smart />}
         </span>
         <span className="text-[10px] font-medium text-muted-foreground">
           compaction
@@ -174,7 +185,7 @@ function ThresholdRing({ ratio }: { ratio: number }) {
   )
 }
 
-type Mode = "auto" | "threshold"
+type Mode = "smart" | "threshold"
 
 // Back to a threshold, the one picked before comes back while the app runs.
 const lastThresholds = new Map<string, number>()
@@ -186,7 +197,7 @@ function CompactionSettings({
   budget: StoryContextBudget
   storyId: string
 }) {
-  const mode: Mode = budget.choice ? "threshold" : "auto"
+  const mode: Mode = budget.choice ? "threshold" : "smart"
   const canPick = budget.options.length > 1
   const providerOption = budget.options.find(
     (option) => option.value === undefined
@@ -212,8 +223,8 @@ function CompactionSettings({
       </div>
       <Tabs value={mode} onValueChange={pickMode}>
         <TabsList className="h-8 w-full">
-          <TabsTrigger className="text-xs" value="auto">
-            Automatic
+          <TabsTrigger className="text-xs" value="smart">
+            <Smart />
           </TabsTrigger>
           <TabsTrigger
             className="text-xs"
@@ -227,11 +238,12 @@ function CompactionSettings({
           </TabsTrigger>
         </TabsList>
       </Tabs>
-      {mode === "auto" ? (
+      {mode === "smart" ? (
         <p className="rounded-md bg-foreground/[0.04] px-2.5 py-2 text-xs text-pretty text-muted-foreground">
           <span className="font-medium text-foreground">Recommended.</span>{" "}
-          Compacts once a summary costs less than rereading the history, at a
-          pause between steps. Usually long before the context is full.
+          Works out the best moment for each story: it compacts once a summary
+          costs less than rereading the history, at a pause between steps.
+          Usually long before the context is full.
         </p>
       ) : (
         <ThresholdPicker budget={budget} storyId={storyId} />
