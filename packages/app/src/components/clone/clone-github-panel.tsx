@@ -79,7 +79,7 @@ export function CloneGithubPanel({
 
 function ConnectGithub({ github }: { github: Github }) {
   return (
-    <div className="grid justify-items-center gap-4 rounded-xl border border-dashed px-6 py-9 text-center">
+    <div className="grid justify-items-center gap-4 rounded-xl border bg-foreground/[0.03] px-6 py-9 text-center">
       <span className="flex size-10 items-center justify-center rounded-xl bg-foreground/[0.06] [&_svg]:size-5">
         <GithubMark />
       </span>
@@ -145,7 +145,7 @@ function AccountRepositories({
         {installations.length > 1 ? (
           <Select value={github.selected} onValueChange={selectAccount}>
             <SelectTrigger
-              className="h-10 w-44 shrink-0"
+              className="w-44 shrink-0 data-[size=default]:h-10"
               aria-label="GitHub account"
             >
               <SelectValue />
@@ -376,7 +376,7 @@ function Notice({
   title: string
 }) {
   return (
-    <div className="grid h-56 content-center justify-items-center gap-3 rounded-xl border border-dashed px-6 text-center">
+    <div className="grid h-56 content-center justify-items-center gap-3 rounded-xl border bg-foreground/[0.03] px-6 text-center">
       <div className="grid gap-1">
         <p className="font-medium">{title}</p>
         <p className="max-w-sm text-sm text-muted-foreground">{text}</p>

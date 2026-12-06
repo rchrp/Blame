@@ -175,7 +175,7 @@ function CloneDialogContent({
       ) : (
         <div className="grid min-h-0 flex-1 gap-5 overflow-y-auto overscroll-contain px-5 py-5">
           <Tabs value={tab} onValueChange={changeTab}>
-            <TabsList className="w-full">
+            <TabsList className="w-full group-data-horizontal/tabs:h-10">
               <TabsTrigger value="github" className="flex-1">
                 <GithubMark className="size-4" />
                 GitHub
