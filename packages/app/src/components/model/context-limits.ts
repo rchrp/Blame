@@ -6,6 +6,8 @@ type ContextModel = {
   contextWindow?: number
   cost?: { input: number | null; output: number | null }
   id: string
+  // The most this provider takes past its own budget, counted dearer.
+  inputCeiling?: number
   local?: boolean
   maxInputTokens?: number
 }
@@ -23,13 +25,16 @@ export function providerInputLimit(model: ContextModel | undefined) {
 }
 
 // The same model can take more through another provider (an API key rather
-// than a ChatGPT plan, say): that is as far as a cap may go.
+// than a ChatGPT plan, say): that is as far as a cap may go, unless this
+// provider says how far it goes itself (a ChatGPT plan's larger window).
 export function modelInputLimit(
   model: ContextModel | undefined,
   providers: { models: Record<string, ContextModel> }[]
 ) {
   const own = providerInputLimit(model)
   if (!model) return own
+  if (model.inputCeiling && model.inputCeiling > 0)
+    return Math.max(own ?? 0, model.inputCeiling)
   const others = providers
     .map((provider) => providerInputLimit(provider.models[model.id]))
     .filter((limit): limit is number => limit !== undefined)

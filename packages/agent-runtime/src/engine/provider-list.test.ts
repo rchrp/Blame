@@ -45,7 +45,7 @@ const catalog: ModelCatalog = {
       auth: "subscription",
       needs_base_url: false,
       sources: ["openai"],
-      models: [model("gpt-next")],
+      models: [model("gpt-next", { max_input_tokens: 922_000 })],
     },
     {
       id: "openai-compatible",
@@ -173,5 +173,28 @@ it("offers no reasoning choice a model does not take", () => {
       }),
     ),
     ["low", "medium", "high"],
+  );
+});
+
+it("gives a ChatGPT plan's models the plan's windows over the API's", () => {
+  const listed = providerList({
+    catalog,
+    credentials: [],
+    planWindows: {
+      "gpt-next": { maxInputTokens: 475_000, ceiling: 828_400 },
+      "claude-older": { maxInputTokens: 1 },
+    },
+  });
+  const chatGpt = listed.all.find((provider) => provider.id === "chatgpt");
+  assert.equal(chatGpt?.models["gpt-next"]?.maxInputTokens, 475_000);
+  assert.equal(chatGpt?.models["gpt-next"]?.inputCeiling, 828_400);
+  const anthropic = listed.all.find((provider) => provider.id === "anthropic");
+  assert.equal(anthropic?.models["claude-older"]?.maxInputTokens, undefined);
+  const without = providerList({ catalog, credentials: [] });
+  assert.equal(
+    without.all.find((provider) => provider.id === "chatgpt")?.models[
+      "gpt-next"
+    ]?.maxInputTokens,
+    922_000,
   );
 });

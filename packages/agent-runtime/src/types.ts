@@ -16,6 +16,11 @@ export type BlameModel = {
   contextWindow?: number;
   // The usable input budget, below the window (ChatGPT plans cap it lower).
   maxInputTokens?: number;
+  /**
+   * The most input this provider takes when asked for more than
+   * `maxInputTokens`, counted dearer (a ChatGPT plan's larger window).
+   */
+  inputCeiling?: number;
   maxTokens?: number;
   /** Served on this computer: it costs nothing per token. */
   local?: boolean;

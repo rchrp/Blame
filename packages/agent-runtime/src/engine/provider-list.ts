@@ -17,6 +17,7 @@ import type {
   ReasoningSelection,
 } from "../types.js";
 
+import type { PlanWindows } from "./chatgpt-models.js";
 import type { CompatibleModel } from "./local-servers.js";
 
 export const openAICompatibleProviderId = "openai-compatible";
@@ -43,6 +44,8 @@ export function providerList(input: {
   catalog: ModelCatalog;
   credentials: ProviderCredentialSummary[];
   compatibleModels?: CompatibleModels;
+  /** The ChatGPT plan's windows, when it could be asked. */
+  planWindows?: PlanWindows;
   recommendations?: ModelRecommendations;
 }): ProviderListResponse {
   const recommendations = input.recommendations ?? emptyRecommendations();
@@ -63,7 +66,12 @@ export function providerList(input: {
     };
   });
   const all = input.catalog.providers.map((provider) =>
-    blameProvider(provider, credentials, input.compatibleModels ?? {}),
+    blameProvider(
+      provider,
+      credentials,
+      input.compatibleModels ?? {},
+      input.planWindows ?? {},
+    ),
   );
   const connected = [
     ...new Set(credentials.map((credential) => credential.providerId)),
@@ -89,11 +97,15 @@ function blameProvider(
   provider: ProviderInfo,
   credentials: ProviderCredentialSummary[],
   compatibleModels: CompatibleModels,
+  planWindows: PlanWindows,
 ): BlameProvider {
   const models =
     provider.id === openAICompatibleProviderId
       ? compatibleProviderModels(credentials, compatibleModels)
       : provider.models.map(blameModel);
+  if (provider.id === "chatgpt")
+    for (const model of models)
+      Object.assign(model, planWindow(planWindows[model.id]));
   return {
     id: provider.id,
     name: provider.name,
@@ -136,6 +148,18 @@ function compatibleProviderModels(
     cost: { input: null, output: null },
     variants: {},
   }));
+}
+
+/**
+ * A ChatGPT plan's model takes the plan's windows over the API's: its usual
+ * window is its budget, the larger one a ceiling past it.
+ */
+function planWindow(window: PlanWindows[string] | undefined) {
+  if (!window) return {};
+  return {
+    maxInputTokens: window.maxInputTokens,
+    ...(window.ceiling ? { inputCeiling: window.ceiling } : {}),
+  };
 }
 
 /** Whether a server's address is on this computer. */

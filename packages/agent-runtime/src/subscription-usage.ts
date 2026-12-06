@@ -170,7 +170,7 @@ function windowLabel(seconds: number) {
   return `${Math.round(hours)} hours`;
 }
 
-function codexAccountId(token: string) {
+export function codexAccountId(token: string) {
   try {
     const payload = JSON.parse(
       Buffer.from(token.split(".")[1] ?? "", "base64url").toString("utf8"),

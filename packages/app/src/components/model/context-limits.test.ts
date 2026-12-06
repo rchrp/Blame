@@ -101,3 +101,17 @@ test("a model that costs nothing compacts near its window", () => {
     maxContextTokens: 29_491,
   })
 })
+
+test("a ChatGPT plan's ceiling bounds the cap, whatever an API key takes", () => {
+  const plan = { ...codex, maxInputTokens: 475_000, inputCeiling: 828_400 }
+  assert.equal(modelInputLimit(plan, [{ models: { [api.id]: api } }]), 828_400)
+  const options = contextLimitOptions(475_000, 828_400)
+  assert.deepEqual(
+    options.filter((option) => option.experimental).map((o) => o.tokens),
+    [600_000, 828_400]
+  )
+  assert.deepEqual(compactionSettings(undefined, plan, []), {
+    compaction: "smart",
+    maxContextTokens: 475_000,
+  })
+})

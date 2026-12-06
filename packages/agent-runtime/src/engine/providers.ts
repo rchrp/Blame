@@ -28,6 +28,7 @@ import type {
   ProviderListResponse,
   SaveProviderCredentialInput,
 } from "../types.js";
+import { type PlanWindows, readPlanWindows } from "./chatgpt-models.js";
 import type { CredentialResolver } from "./credentials.js";
 import {
   compatibleServerModels,
@@ -66,6 +67,11 @@ export type ProviderServices = {
   fetch?: typeof fetch;
 };
 
+// How long a ChatGPT plan's windows are kept before asking again, and a
+// failed ask before trying again.
+const planWindowsTtlMs = 60 * 60_000;
+const planWindowsRetryMs = 5 * 60_000;
+
 // A sign-in left open in the browser this long is given up.
 const signInTimeoutMs = 10 * 60_000;
 
@@ -79,6 +85,10 @@ export function isDeviceCredentialId(id: string) {
 
 export class EngineProviders {
   private readonly services: ProviderServices;
+  private planWindowsCache?: {
+    until: number;
+    windows: Promise<PlanWindows>;
+  };
 
   constructor(services: ProviderServices) {
     this.services = services;
@@ -90,8 +100,16 @@ export class EngineProviders {
       this.services.catalog(refresh),
       this.allCredentials(connection),
     ]);
-    const compatibleModels = await this.compatibleModels(credentials);
-    const offered = providerList({ catalog, credentials, compatibleModels });
+    const [compatibleModels, planWindows] = await Promise.all([
+      this.compatibleModels(credentials),
+      this.planWindows(credentials, refresh),
+    ]);
+    const offered = providerList({
+      catalog,
+      credentials,
+      compatibleModels,
+      planWindows,
+    });
     // Ranked by the API from what the engine offers; without it the list
     // is still whole, newest first.
     const recommendations = connection
@@ -104,8 +122,39 @@ export class EngineProviders {
       catalog,
       credentials,
       compatibleModels,
+      planWindows,
       recommendations,
     });
+  }
+
+  /**
+   * The context a ChatGPT plan gives each model, asked with the first
+   * ChatGPT credential and kept an hour. Without an answer the catalog's
+   * limits stay.
+   */
+  private async planWindows(
+    credentials: ProviderCredentialSummary[],
+    refresh: boolean,
+  ): Promise<PlanWindows> {
+    const chatGpt = credentials.find(
+      (credential) => credential.providerId === "chatgpt",
+    );
+    if (!chatGpt) return {};
+    const cached = this.planWindowsCache;
+    if (cached && !refresh && cached.until > Date.now()) return cached.windows;
+    const entry = {
+      until: Date.now() + planWindowsTtlMs,
+      windows: Promise.resolve<PlanWindows>({}),
+    };
+    entry.windows = (async () => {
+      const token = await this.services.credentials.chatGptToken(chatGpt.label);
+      return token ? readPlanWindows(token, this.services.fetch) : {};
+    })().catch(() => {
+      entry.until = Date.now() + planWindowsRetryMs;
+      return {};
+    });
+    this.planWindowsCache = entry;
+    return entry.windows;
   }
 
   /**
