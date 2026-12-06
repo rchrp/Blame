@@ -1,5 +1,5 @@
 import * as React from "react"
-import { ChevronDownIcon, FoldVerticalIcon } from "lucide-react"
+import { ChevronDownIcon, ChevronsDownUpIcon } from "lucide-react"
 
 import {
   saveStoryContextLimit,
@@ -135,7 +135,7 @@ function PillFace({ budget }: { budget: StoryContextBudget }) {
         <ThresholdRing ratio={point / (budget.maximum ?? budget.limit ?? 1)} />
       ) : (
         <span className="smart-mark flex size-7 shrink-0 items-center justify-center rounded-full">
-          <FoldVerticalIcon className="size-3.5 text-white" />
+          <ChevronsDownUpIcon className="size-4 text-white" strokeWidth={2.5} />
         </span>
       )}
       <span className="grid gap-0.5 text-left leading-none tabular-nums">
