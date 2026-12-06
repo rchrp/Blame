@@ -1,4 +1,9 @@
-import { LoaderCircleIcon, PlugZapIcon, UnlinkIcon } from "lucide-react"
+import {
+  LoaderCircleIcon,
+  PlugZapIcon,
+  PlusIcon,
+  UnlinkIcon,
+} from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -10,7 +15,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-import { SettingsGroup, SettingsRow } from "./settings-layout"
+import { SettingsGroup, SettingsRow, StatusText } from "./settings-layout"
 import { useProjectGithub } from "./use-project-github"
 
 export type ProjectGithubState = ReturnType<typeof useProjectGithub>
@@ -83,23 +88,7 @@ function ProjectGithubRows({ state }: { state: ProjectGithubState }) {
         title="GitHub installations"
         description={installationsSummary(state)}
       >
-        <Button
-          type="button"
-          variant="outline"
-          disabled={!available || state.connecting}
-          onClick={() => void state.connect()}
-        >
-          {state.connecting ? (
-            <LoaderCircleIcon className="animate-spin" />
-          ) : (
-            <PlugZapIcon />
-          )}
-          {state.connecting
-            ? "Waiting for GitHub…"
-            : state.installations.length
-              ? "Add account"
-              : "Connect GitHub"}
-        </Button>
+        <InstallationsAction state={state} disabled={!available} />
       </SettingsRow>
       {linked ? (
         <SettingsRow
@@ -119,6 +108,53 @@ function ProjectGithubRows({ state }: { state: ProjectGithubState }) {
       ) : (
         <RepositoryLinkForm state={state} disabled={!available} />
       )}
+    </>
+  )
+}
+
+// Before any installation, one clear call to connect; after, the connected
+// state first and adding an account as the lesser action.
+function InstallationsAction({
+  disabled,
+  state,
+}: {
+  disabled: boolean
+  state: ProjectGithubState
+}) {
+  if (state.connecting) {
+    return (
+      <Button type="button" variant="outline" disabled>
+        <LoaderCircleIcon className="animate-spin" />
+        Waiting for GitHub…
+      </Button>
+    )
+  }
+  if (!state.installations.length) {
+    return (
+      <Button
+        type="button"
+        variant="outline"
+        disabled={disabled}
+        onClick={() => void state.connect()}
+      >
+        <PlugZapIcon />
+        Connect GitHub
+      </Button>
+    )
+  }
+  return (
+    <>
+      <StatusText title="Connected" tone="success" />
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        disabled={disabled}
+        onClick={() => void state.connect()}
+      >
+        <PlusIcon />
+        Add account
+      </Button>
     </>
   )
 }
@@ -197,7 +233,7 @@ function installationsSummary(state: ProjectGithubState) {
   if (!state.installations.length)
     return "Connect GitHub to use the Blame GitHub App on your account or organization. Installations you already made are found too."
   const accounts = state.installations.map(({ accountLogin }) => accountLogin)
-  return `Connected on ${accounts.join(", ")}. Add an account to use the repositories of another GitHub account or organization.`
+  return `Blame GitHub App installed on ${accounts.join(", ")}.`
 }
 
 function linkedDescription(state: ProjectGithubState, installationId: string) {
