@@ -14,8 +14,8 @@ use blame_engine_core::{
 };
 use blame_engine_protocol::catalog::Price;
 use blame_engine_protocol::{
-    ApprovalDecision, ContextEdit, Delivery, Delta, ErrorKind, RecordBody, SessionActivity,
-    SessionId, ToolOutcome, ToolSpec, TurnOutcome, Usage, WorkspaceRestore,
+    ApprovalDecision, CompactionMode, ContextEdit, Delivery, Delta, ErrorKind, RecordBody,
+    SessionActivity, SessionId, ToolOutcome, ToolSpec, TurnOutcome, Usage, WorkspaceRestore,
 };
 use common::*;
 use serde_json::json;
@@ -799,7 +799,57 @@ async fn a_history_compacts_once_it_pays_with_no_context_limit() {
 }
 
 #[tokio::test]
-async fn a_context_limit_compacts_only_at_its_threshold() {
+async fn a_smart_session_with_a_limit_still_compacts_once_it_pays() {
+    let world = World::new(ScriptedProvider::new().priced(anthropic_price()));
+    world
+        .provider
+        .push(Script::text("first answer").with_usage(long_history()))
+        .push(Script::text("the user said first"))
+        .push(Script::text("second answer"));
+    // The limit is only the latest point: 100k pays long before 80% of 400k.
+    let mut limited = config();
+    limited.limits.max_context_tokens = Some(400_000);
+    let session = Session::create(world.ports(), Default::default(), sid(), limited)
+        .await
+        .unwrap();
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let records = session.records().await;
+    let through = records.iter().find_map(|r| match r.body {
+        RecordBody::ContextCompacted { through, .. } => Some(through),
+        _ => None,
+    });
+    assert!(through.is_some());
+    assert_eq!(world.provider.request_messages().len(), 3);
+}
+
+#[tokio::test]
+async fn a_model_that_costs_nothing_compacts_only_near_its_limit() {
+    let free = Price {
+        input: 0,
+        output: 0,
+        cache_read: None,
+        cache_write: None,
+    };
+    let world = World::new(ScriptedProvider::new().priced(free));
+    world
+        .provider
+        .push(Script::text("first answer").with_usage(long_history()))
+        .push(Script::text("second answer"));
+    let session = create(&world).await;
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let records = session.records().await;
+    assert!(
+        !records
+            .iter()
+            .any(|r| matches!(r.body, RecordBody::ContextCompacted { .. }))
+    );
+    assert_eq!(world.provider.request_messages().len(), 2);
+}
+
+#[tokio::test]
+async fn a_threshold_compacts_only_near_its_limit() {
     let world = World::new(ScriptedProvider::new().priced(anthropic_price()));
     world
         .provider
@@ -809,6 +859,7 @@ async fn a_context_limit_compacts_only_at_its_threshold() {
     // at which the cost model would.
     let mut capped = config();
     capped.limits.max_context_tokens = Some(400_000);
+    capped.limits.compaction = Some(CompactionMode::Threshold);
     let session = Session::create(world.ports(), Default::default(), sid(), capped)
         .await
         .unwrap();

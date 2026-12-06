@@ -57,15 +57,18 @@ impl PriceRatios {
         output: 5.0,
     };
 
-    /// The ratios of a listed price. A price with no cached read costs reads
-    /// at the full price, one with no cache write writes at no premium.
-    pub fn of(price: &Price) -> Option<Self> {
+    /// The ratios of a listed price. A price that lists no cached read takes
+    /// the `fallback`'s (the catalog misses providers that cache on their
+    /// own); one with no cache write writes at no premium.
+    pub fn of(price: &Price, fallback: Self) -> Option<Self> {
         if price.input == 0 {
             return None;
         }
         let input = price.input as f64;
         Some(Self {
-            cache_read: price.cache_read.map_or(1.0, |read| read as f64 / input),
+            cache_read: price
+                .cache_read
+                .map_or(fallback.cache_read, |read| read as f64 / input),
             cache_write: price.cache_write.map_or(1.0, |write| write as f64 / input),
             output: price.output as f64 / input,
         })
@@ -88,7 +91,8 @@ pub struct CompactionCost {
     /// How far past the best point a compaction waits for the start of a
     /// turn, as a share of `x*`.
     pub boundary_slack: f64,
-    /// Used when the provider lists no price for the model.
+    /// Used when the provider lists no price for the model, and for the
+    /// cached read of a price that lists none.
     pub default_prices: PriceRatios,
 }
 

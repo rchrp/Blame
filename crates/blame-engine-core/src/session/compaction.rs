@@ -8,8 +8,8 @@ use crate::projection::{View, cache_breakpoints, with_user_text};
 use crate::race::{Either, race};
 use blame_engine_protocol::catalog::Price;
 use blame_engine_protocol::{
-    AssistantBlock, ErrorKind, NoticeLevel, RecordBody, Seq, SessionActivity, SessionConfig,
-    ToolSpec, Usage,
+    AssistantBlock, CompactionMode, ErrorKind, NoticeLevel, RecordBody, Seq, SessionActivity,
+    SessionConfig, ToolSpec, Usage,
 };
 use tokio_util::sync::CancellationToken;
 
@@ -152,24 +152,31 @@ async fn plan(inner: &Inner, reason: Reason) -> Result<Option<Seq>, EngineError>
     let view = View::new(&core.records);
     let options = &inner.options.compaction;
     let max = config.limits.max_context_tokens;
+    let smart = config.limits.compaction.unwrap_or_default() == CompactionMode::Smart;
     let keep = match (reason, max) {
         (Reason::Overflow, _) => 0,
+        // Compacting long before the limit, keep no more than without one.
+        (_, Some(max)) if smart => {
+            ((max as f64 * options.keep_ratio) as u64).min(options.keep_tokens_without_limit)
+        }
         (_, Some(max)) => (max as f64 * options.keep_ratio) as u64,
         (_, None) => options.keep_tokens_without_limit,
     };
     let due = match reason {
         Reason::Auto => {
             let estimate = view.estimate_tokens(&specs);
-            // A context limit is the person's threshold; without one, the
-            // cost model decides.
             core.compact_requested
-                || match max {
-                    Some(max) => estimate as f64 >= max as f64 * options.trigger_ratio,
-                    None => options.cost.as_ref().is_some_and(|cost| {
-                        let prices = inner.ports.provider.price(&config.model);
-                        situation(&view, cost, &config, prices, estimate, keep, &specs).due()
-                    }),
-                }
+                || max.is_some_and(|max| estimate as f64 >= max as f64 * options.trigger_ratio)
+                || (smart
+                    && options.cost.as_ref().is_some_and(|cost| {
+                        let price = inner.ports.provider.price(&config.model);
+                        // A model that costs nothing per token has nothing
+                        // to save by compacting early.
+                        !price
+                            .as_ref()
+                            .is_some_and(|p| p.input == 0 && p.output == 0)
+                            && situation(&view, cost, &config, price, estimate, keep, &specs).due()
+                    }))
         }
         Reason::Overflow | Reason::Manual => true,
     };
@@ -212,7 +219,7 @@ fn situation(
         remaining: cost.remaining_requests(&config.purpose),
         prices: price
             .as_ref()
-            .and_then(PriceRatios::of)
+            .and_then(|price| PriceRatios::of(price, cost.default_prices))
             .unwrap_or(cost.default_prices),
         boundary: view.at_turn_start() || view.step_just_finished(),
         slack: cost.boundary_slack,

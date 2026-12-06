@@ -73,7 +73,10 @@ fn ratios_come_from_the_listed_price() {
         cache_read: Some(300_000),
         cache_write: Some(3_750_000),
     };
-    assert_eq!(PriceRatios::of(&anthropic), Some(PriceRatios::ANTHROPIC));
+    assert_eq!(
+        PriceRatios::of(&anthropic, PriceRatios::ANTHROPIC),
+        Some(PriceRatios::ANTHROPIC)
+    );
     // No write premium listed: writes cost a fresh token.
     let openai = Price {
         input: 2_000_000,
@@ -81,17 +84,24 @@ fn ratios_come_from_the_listed_price() {
         cache_read: Some(200_000),
         cache_write: None,
     };
-    let ratios = PriceRatios::of(&openai).unwrap();
+    let ratios = PriceRatios::of(&openai, PriceRatios::ANTHROPIC).unwrap();
     assert!((ratios.cache_read - 0.1).abs() < 1e-9);
     assert!((ratios.cache_write - 1.0).abs() < 1e-9);
     assert!((ratios.output - 4.0).abs() < 1e-9);
+    // No cached read listed: the catalog may only miss it.
+    let unlisted = Price {
+        cache_read: None,
+        ..openai
+    };
+    let ratios = PriceRatios::of(&unlisted, PriceRatios::ANTHROPIC).unwrap();
+    assert!((ratios.cache_read - 0.1).abs() < 1e-9);
     let free = Price {
         input: 0,
         output: 0,
         cache_read: None,
         cache_write: None,
     };
-    assert_eq!(PriceRatios::of(&free), None);
+    assert_eq!(PriceRatios::of(&free, PriceRatios::ANTHROPIC), None);
 }
 
 #[test]

@@ -266,11 +266,14 @@ pub struct Limits {
     pub max_requests_per_turn: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_parallel_tool_calls: Option<u32>,
-    /// The context the session works in. The history is compacted as it
-    /// nears this limit; without one, the engine compacts when it costs
-    /// less than reading the history again.
+    /// The context the session works in: the history is compacted as it
+    /// nears it, whatever `compaction` says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_context_tokens: Option<u64>,
+    /// When the history is compacted before it nears `max_context_tokens`.
+    /// Absent: `smart`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compaction: Option<CompactionMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_cost_micro_usd: Option<u64>,
     /// Wall time of one turn, from the message that opened it. A request or
@@ -281,6 +284,19 @@ pub struct Limits {
     /// writes, output). Checked before each request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_turn_tokens: Option<u64>,
+}
+
+/// When a session's history is compacted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum CompactionMode {
+    /// As soon as compacting costs less than reading the history again, and
+    /// at the latest near `max_context_tokens`.
+    #[default]
+    Smart,
+    /// Only near `max_context_tokens`.
+    Threshold,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -120,10 +120,8 @@ pub struct CompactionOptions {
     /// Sent after the history to obtain the summary.
     pub instruction: String,
     /// Compact as soon as it pays, by the cost model of
-    /// [`crate::compaction_cost`], in sessions that set no
-    /// `max_context_tokens` (one that sets it compacts at `trigger_ratio`
-    /// of it). `None` leaves those to compact only when the provider says
-    /// the context does not fit.
+    /// [`crate::compaction_cost`], in sessions whose compaction is `smart`
+    /// (the default). `None` leaves only `trigger_ratio`.
     pub cost: Option<CompactionCost>,
 }
 

@@ -54,6 +54,9 @@ remote_log: boolean, } } | { "method": "session/create", "params": { session?: S
 data: string, } } | { "method": "tool/progress", "params": { call: ToolCallId, text: string, } } | { "method": "catalog/list", "params": { refresh: boolean, } } | { "method": "shutdown", "params": Record<symbol, never> } | { "method": "$/cancel", "params": { id: number, } };
 
 // prettier-ignore
+export type CompactionMode = "smart" | "threshold";
+
+// prettier-ignore
 export type CompletionContract = { 
 /**
  * The call that ends the turn; its input, once accepted, is the result.
@@ -139,11 +142,15 @@ export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in
 // prettier-ignore
 export type Limits = { max_requests_per_turn?: number, max_parallel_tool_calls?: number, 
 /**
- * The context the session works in. The history is compacted as it
- * nears this limit; without one, the engine compacts when it costs
- * less than reading the history again.
+ * The context the session works in: the history is compacted as it
+ * nears it, whatever `compaction` says.
  */
-max_context_tokens?: number, max_cost_micro_usd?: number, 
+max_context_tokens?: number, 
+/**
+ * When the history is compacted before it nears `max_context_tokens`.
+ * Absent: `smart`.
+ */
+compaction?: CompactionMode, max_cost_micro_usd?: number, 
 /**
  * Wall time of one turn, from the message that opened it. A request or
  * a tool still running then is stopped.
