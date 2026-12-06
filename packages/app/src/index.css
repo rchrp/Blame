@@ -559,18 +559,9 @@
     );
   }
 
-  /* A mark filled like the slider at its top, with its halo. */
-  .smart-mark {
-    background: linear-gradient(
-      135deg in oklch,
-      oklch(0.55 0.09 262),
-      oklch(0.66 0.2 248),
-      oklch(0.8 0.15 232)
-    );
-    box-shadow:
-      0 0 0 1px oklch(0.7 0.17 250 / 0.3),
-      0 0 12px oklch(0.65 0.2 250 / 0.4),
-      inset 0 1px 0 oklch(1 0 0 / 0.22);
+  /* The slider's halo, around the smart compaction donut. */
+  .smart-ring {
+    filter: drop-shadow(0 0 4px oklch(0.65 0.2 250 / 0.45));
   }
 
   .user-story-title-cloud {

@@ -1,5 +1,5 @@
 import * as React from "react"
-import { ChevronDownIcon, ChevronsDownUpIcon } from "lucide-react"
+import { ChevronDownIcon } from "lucide-react"
 
 import {
   saveStoryContextLimit,
@@ -134,9 +134,7 @@ function PillFace({ budget }: { budget: StoryContextBudget }) {
       {threshold ? (
         <ThresholdRing ratio={point / (budget.maximum ?? budget.limit ?? 1)} />
       ) : (
-        <span className="smart-mark flex size-7 shrink-0 items-center justify-center rounded-full">
-          <ChevronsDownUpIcon className="size-4 text-white" strokeWidth={2.5} />
-        </span>
+        <SmartRing />
       )}
       <span className="grid gap-0.5 text-left leading-none tabular-nums">
         <span className="text-sm font-semibold text-foreground">
@@ -147,6 +145,36 @@ function PillFace({ budget }: { budget: StoryContextBudget }) {
         </span>
       </span>
     </span>
+  )
+}
+
+// The context donut, full, in the smart model slider's blues.
+function SmartRing() {
+  const gradient = React.useId()
+  const size = 28
+  const stroke = 4
+  return (
+    <svg
+      aria-hidden
+      className="smart-ring size-7 shrink-0"
+      viewBox={`0 0 ${size} ${size}`}
+    >
+      <defs>
+        <linearGradient id={gradient} x1="0" x2="1" y1="0" y2="1">
+          <stop offset="0%" stopColor="oklch(0.55 0.09 262)" />
+          <stop offset="50%" stopColor="oklch(0.66 0.2 248)" />
+          <stop offset="100%" stopColor="oklch(0.8 0.15 232)" />
+        </linearGradient>
+      </defs>
+      <circle
+        cx={size / 2}
+        cy={size / 2}
+        fill="none"
+        r={(size - stroke) / 2}
+        stroke={`url(#${gradient})`}
+        strokeWidth={stroke}
+      />
+    </svg>
   )
 }
 
