@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import { posix } from "node:path";
 
 import {
@@ -31,6 +29,10 @@ import {
 } from "../workspace-runtime-git.ts";
 
 import { gitCommitFiles } from "./workspace-git-commit.ts";
+import {
+  legacyRemoteUrl,
+  readGitRepositoryIdentity,
+} from "./workspace-git-identity.ts";
 import { RuntimeStoppedError } from "../runtime-power.ts";
 
 export type GitLogInput = {
@@ -586,20 +588,18 @@ function gitEmptyFilePath(cwd: string) {
   return "/dev/null";
 }
 
-export async function gitRepositoryFingerprint(root: string) {
+/** Which code the folder holds, for finding its project in the account. */
+export async function gitRepositoryIdentity(root: string) {
   const cwd = resolveRuntimePath(root);
   await ensureRuntimeGitSafeDirectory(cwd);
-  const remoteUrls = await gitRemoteUrls(cwd);
-  if (remoteUrls.length > 0) {
-    return fingerprintValue(["remotes", ...remoteUrls]);
-  }
+  return readGitRepositoryIdentity(
+    async (args) => (await runRuntimeGit(cwd, args)).stdout,
+  );
+}
 
-  const rootCommits = await gitRootCommits(cwd);
-  if (rootCommits.length > 0) {
-    return fingerprintValue(["root-commits", ...rootCommits]);
-  }
-
-  return null;
+/** What versions before 2026-12 sent alone; kept for their callers. */
+export async function gitRepositoryFingerprint(root: string) {
+  return (await gitRepositoryIdentity(root)).fingerprint;
 }
 
 async function gitRemoteUrls(cwd: string) {
@@ -615,7 +615,7 @@ async function gitRemoteUrls(cwd: string) {
       .filter(Boolean)
       .map((line) => line.split(/\s+/, 2)[1])
       .filter(Boolean)
-      .map(normalizeGitRemoteUrl)
+      .map(legacyRemoteUrl)
       .sort();
   } catch {
     return [];
@@ -626,43 +626,4 @@ export function commandText(error: unknown, key: "stdout" | "stderr") {
   if (!error || typeof error !== "object") return "";
   const value = (error as Record<string, unknown>)[key];
   return typeof value === "string" ? value : "";
-}
-
-async function gitRootCommits(cwd: string) {
-  try {
-    const { stdout } = await runRuntimeGit(cwd, [
-      "rev-list",
-      "--max-parents=0",
-      "HEAD",
-    ]);
-    return stdout
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean)
-      .sort();
-  } catch {
-    return [];
-  }
-}
-
-function normalizeGitRemoteUrl(value: string) {
-  const trimmed = value.trim().replace(/\.git$/, "");
-  const sshMatch = trimmed.match(/^([^@]+@[^:]+):(.+)$/);
-  if (sshMatch) {
-    return `ssh://${sshMatch[1]}/${sshMatch[2]}`.toLowerCase();
-  }
-  try {
-    const url = new URL(trimmed);
-    url.username = "";
-    url.password = "";
-    url.hash = "";
-    url.search = "";
-    return url.toString().replace(/\/$/, "").toLowerCase();
-  } catch {
-    return trimmed.toLowerCase();
-  }
-}
-
-function fingerprintValue(parts: string[]) {
-  return `git:${createHash("sha256").update(parts.join("\n")).digest("hex")}`;
 }

@@ -510,6 +510,9 @@ export type BlameDesktopApi = {
       root: string;
     }): Promise<string>;
     gitRepositoryFingerprint(input: { root: string }): Promise<string | null>;
+    gitRepositoryIdentity(input: {
+      root: string;
+    }): Promise<{ fingerprint: string | null; keys: string[] }>;
     ensureGitRepository(input: { root: string }): Promise<boolean>;
     cloneRepository(input: CloneRepositoryInput): Promise<{ path: string }>;
     cancelRepositoryClone(input: { runId: string }): Promise<boolean>;

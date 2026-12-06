@@ -71,6 +71,7 @@ export {
   gitLog,
   gitPush,
   gitRepositoryFingerprint,
+  gitRepositoryIdentity,
   gitResolveConflictFile,
   gitRollbackFiles,
   gitStageFiles,

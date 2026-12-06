@@ -522,6 +522,8 @@ const api: BlameDesktopApi = {
       ipcRenderer.invoke("workspace:read-git-file", input),
     gitRepositoryFingerprint: (input) =>
       ipcRenderer.invoke("workspace:git-repository-fingerprint", input),
+    gitRepositoryIdentity: (input) =>
+      ipcRenderer.invoke("workspace:git-repository-identity", input),
     ensureGitRepository: (input) =>
       ipcRenderer.invoke("workspace:ensure-git-repository", input),
     cloneRepository: (input) =>

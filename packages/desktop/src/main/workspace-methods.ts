@@ -39,6 +39,7 @@ import {
   gitPublishBranch,
   gitPush,
   gitRepositoryFingerprint,
+  gitRepositoryIdentity,
   gitResolveConflictFile,
   gitRollbackFiles,
   gitSnapshot,
@@ -189,6 +190,8 @@ export const workspaceMethods = {
   "workspace:read-git-file": (input: GitFileInput) => readGitFile(input),
   "workspace:git-repository-fingerprint": (input: { root: string }) =>
     gitRepositoryFingerprint(input.root),
+  "workspace:git-repository-identity": (input: { root: string }) =>
+    gitRepositoryIdentity(input.root),
   "workspace:ensure-git-repository": (input: { root: string }) =>
     ensureWorkspaceGitRepository(input.root),
   "workspace:clone-repository": (input: CloneRepositoryInput) =>
