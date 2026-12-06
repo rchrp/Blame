@@ -177,6 +177,35 @@ test.group('workspace transfer', (group) => {
     assert.equal(existing.lastStoryNumber, 3)
   })
 
+  test('merges into the account project for the same code cloned another way', async ({
+    assert,
+  }) => {
+    const root = `root:${'a'.repeat(40)}`
+    const local = await createUser()
+    await Project.create({
+      name: 'Shop',
+      userId: local.id,
+      repositoryFingerprint: 'fingerprint-https',
+      repositoryKeys: [root, `origin:${'b'.repeat(40)}`],
+    })
+    const account = await createUser()
+    const existing = await Project.create({
+      name: 'Shop',
+      userId: account.id,
+      repositoryFingerprint: 'fingerprint-ssh',
+      repositoryKeys: [root, `origin:${'c'.repeat(40)}`],
+    })
+
+    await new WorkspaceTransferService().import(account.id, await handOver(local.id))
+
+    assert.equal(await count('projects', 'user_id', account.id), 1)
+    await existing.refresh()
+    assert.includeMembers(existing.repositoryKeys, [
+      `origin:${'b'.repeat(40)}`,
+      'legacy:fingerprint-https',
+    ])
+  })
+
   test('keeps the settings an account already has', async ({ assert }) => {
     const local = await localWorkspace()
     const account = await createUser()

@@ -2,6 +2,7 @@ import encryption from '@adonisjs/core/services/encryption'
 import db from '@adonisjs/lucid/services/db'
 import type { TransactionClientContract } from '@adonisjs/lucid/types/database'
 import { createHash } from 'node:crypto'
+import { learnedKeys, matchingProject, parseRepositoryKeys } from '#services/project_identity'
 
 export type WorkspaceRow = Record<string, unknown>
 
@@ -209,7 +210,10 @@ class WorkspaceImporter {
     if (!target.exists && (spec.key || table === 'projects')) {
       const same = await this.matching(table, spec, row)
       if (same) target = { id: String(same.id), exists: true }
-      if (same && table === 'projects') this.absorbed.add(target.id)
+      if (same && table === 'projects') {
+        this.absorbed.add(target.id)
+        await this.learnKeys(same, row)
+      }
     }
     this.targetsOf(table).set(sourceId, target)
     return target
@@ -236,14 +240,44 @@ class WorkspaceImporter {
 
   /** The row of the account that an imported one stands for, by repository or key. */
   private async matching(table: WorkspaceTable, spec: TableSpec, row: WorkspaceRow) {
+    if (table === 'projects') return this.matchingProject(row)
     const query = this.transaction.from(table).where(spec.owner, String(row[spec.owner]))
-    if (table === 'projects') {
-      if (!row.repository_fingerprint) return undefined
-      query.where('repository_fingerprint', String(row.repository_fingerprint))
-    } else if (spec.key) {
+    if (spec.key) {
       for (const column of spec.key) query.where(column, row[column] as string)
     } else return undefined
     return (await query.first()) as WorkspaceRow | null
+  }
+
+  /** The account's project for the same code (app/services/project_identity.ts). */
+  private async matchingProject(row: WorkspaceRow) {
+    const rows = (await this.transaction
+      .from('projects')
+      .where('user_id', String(row.user_id))
+      .select(
+        'id',
+        'name',
+        'repository_fingerprint',
+        'repository_keys',
+        'updated_at'
+      )) as WorkspaceRow[]
+    const match = matchingProject(rows.map(identifiedProject), {
+      fingerprint: row.repository_fingerprint ? String(row.repository_fingerprint) : null,
+      keys: parseRepositoryKeys(row.repository_keys),
+    })
+    return match ? rows.find((candidate) => String(candidate.id) === match.id) : undefined
+  }
+
+  /** The account's project learns the keys the imported one was found by. */
+  private async learnKeys(project: WorkspaceRow, row: WorkspaceRow) {
+    const keys = learnedKeys(identifiedProject(project), {
+      fingerprint: row.repository_fingerprint ? String(row.repository_fingerprint) : null,
+      keys: parseRepositoryKeys(row.repository_keys),
+    })
+    if (keys.length === parseRepositoryKeys(project.repository_keys).length) return
+    await this.transaction
+      .from('projects')
+      .where('id', String(project.id))
+      .update({ repository_keys: JSON.stringify(keys) })
   }
 
   /** The owning user of each id that exists in the table. */
@@ -498,4 +532,15 @@ async function readMcpSecrets(sealed: unknown): Promise<Record<string, unknown> 
   if (typeof decrypted !== 'string') return undefined
   const parsed: unknown = JSON.parse(decrypted)
   return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : undefined
+}
+
+function identifiedProject(row: WorkspaceRow) {
+  const updated = row.updated_at ? new Date(row.updated_at as string | Date).getTime() : 0
+  return {
+    id: String(row.id),
+    name: String(row.name ?? ''),
+    repositoryFingerprint: row.repository_fingerprint ? String(row.repository_fingerprint) : null,
+    repositoryKeys: parseRepositoryKeys(row.repository_keys),
+    updatedAt: { toMillis: () => (Number.isNaN(updated) ? 0 : updated) },
+  }
 }

@@ -15,6 +15,7 @@ const projectColumns = [
   'id',
   'user_id',
   'repository_fingerprint',
+  'repository_keys',
   'name',
   'created_at',
   'updated_at',

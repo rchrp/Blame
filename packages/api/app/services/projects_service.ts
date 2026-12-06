@@ -1,4 +1,5 @@
 import Project from '#models/project'
+import { learnedKeys, matchingProject } from '#services/project_identity'
 import type { Infer } from '@vinejs/vine/types'
 import type { ensureProjectValidator } from '#validators/project'
 
@@ -9,49 +10,38 @@ export default class ProjectsService {
     return Project.query().where('userId', userId).orderBy('updatedAt', 'desc')
   }
 
+  /**
+   * The account's project for the folder the desktop opened, found by what
+   * Git says about its code (app/services/project_identity.ts); a new one
+   * when none matches. A found project learns the folder's keys, so the next
+   * clone, protocol or computer finds it too.
+   */
   async ensure(userId: string, input: EnsureProjectInput) {
-    const existing = await this.findExistingProject(userId, input)
+    const fingerprint = input.repositoryFingerprint ?? null
+    const identity = {
+      fingerprint,
+      keys: input.repositoryKeys ?? [],
+      knownProjectId: input.knownProjectId ?? null,
+      name: input.name,
+    }
+    const existing = matchingProject(await this.list(userId), identity)
 
     if (!existing) {
       return Project.create({
         name: input.name,
-        repositoryFingerprint: input.repositoryFingerprint ?? null,
+        repositoryFingerprint: fingerprint,
+        repositoryKeys: [...identity.keys].sort(),
         userId,
       })
     }
 
-    existing.merge({ name: input.name })
+    existing.merge({
+      name: input.name,
+      repositoryKeys: learnedKeys(existing, identity),
+      ...(existing.repositoryFingerprint ? {} : { repositoryFingerprint: fingerprint }),
+    })
     await existing.save()
     return existing
-  }
-
-  private async findExistingProject(userId: string, input: EnsureProjectInput) {
-    if (!input.repositoryFingerprint) {
-      return undefined
-    }
-
-    const fingerprintMatch = await Project.query()
-      .where('userId', userId)
-      .where('repositoryFingerprint', input.repositoryFingerprint)
-      .first()
-
-    if (fingerprintMatch) {
-      return fingerprintMatch
-    }
-
-    const legacyMatch = await Project.query()
-      .where('userId', userId)
-      .where('name', input.name)
-      .whereNull('repositoryFingerprint')
-      .first()
-
-    if (!legacyMatch) {
-      return undefined
-    }
-
-    legacyMatch.repositoryFingerprint = input.repositoryFingerprint
-    await legacyMatch.save()
-    return legacyMatch
   }
 
   async findForUser(userId: string, id: string) {

@@ -1,4 +1,5 @@
 import { assignUuidV7Id } from '#lib/uuid_v7_model'
+import { parseRepositoryKeys } from '#services/project_identity'
 import { BaseModel, beforeCreate, column } from '@adonisjs/lucid/orm'
 import { DateTime } from 'luxon'
 
@@ -18,6 +19,13 @@ export default class Project extends BaseModel {
 
   @column()
   declare repositoryFingerprint: string | null
+
+  /** Hashed Git keys the project is found by: see project_identity.ts. */
+  @column({
+    prepare: (value: readonly string[] | null) => (value?.length ? JSON.stringify(value) : null),
+    consume: (value: unknown) => parseRepositoryKeys(value),
+  })
+  declare repositoryKeys: string[]
 
   @column()
   declare name: string
