@@ -267,7 +267,8 @@ test.group('Project GitHub access for the agent', (group) => {
     const intent = await client.post('/api/v1/integrations/github/connect-intents').loginAs(user)
     intent.assertStatus(200)
     const url = new URL(intent.body().url)
-    assert.equal(url.origin + url.pathname, 'https://github.com/apps/blame-test/installations/new')
+    assert.equal(url.origin + url.pathname, 'https://github.com/login/oauth/authorize')
+    assert.equal(url.searchParams.get('client_id'), 'Iv1.test')
     const state = url.searchParams.get('state')!
 
     const github = mockGithub((call) => {
@@ -292,7 +293,7 @@ test.group('Project GitHub access for the agent', (group) => {
 
       const connected = await client
         .get('/api/v1/integrations/github/callback')
-        .qs({ state, code: 'code', installation_id: '4', setup_action: 'install' })
+        .qs({ state, code: 'code' })
       connected.assertStatus(200)
       assert.deepEqual(
         github.calls.map((call) => call.url),
@@ -311,6 +312,61 @@ test.group('Project GitHub access for the agent', (group) => {
         ['acme']
       )
       assert.notInclude(JSON.stringify(listed.body()), 'ghu_')
+    } finally {
+      github.restore()
+    }
+  })
+  test('opens the installation page to add an account', async ({ client, assert }) => {
+    const user = await createLicensedUser()
+    const intent = await client
+      .post('/api/v1/integrations/github/connect-intents')
+      .json({ install: true })
+      .loginAs(user)
+    intent.assertStatus(200)
+    const url = new URL(intent.body().url)
+    assert.equal(url.origin + url.pathname, 'https://github.com/apps/blame-test/installations/new')
+    assert.isNotEmpty(url.searchParams.get('state'))
+  })
+
+  test('sends an authorization GitHub lists no installation for to the installation page, once', async ({
+    client,
+    assert,
+  }) => {
+    const user = await createLicensedUser()
+    await GithubAppInstallation.create({
+      userId: user.id,
+      installationId: githubInstallationId,
+      accountLogin: 'acme',
+    })
+    const intent = await client.post('/api/v1/integrations/github/connect-intents').loginAs(user)
+    const state = new URL(intent.body().url).searchParams.get('state')!
+
+    const github = mockGithub((call) =>
+      call.url === 'https://github.com/login/oauth/access_token'
+        ? Response.json({ access_token: 'ghu_userAuthorizationToken' })
+        : Response.json({ installations: [] })
+    )
+    try {
+      const authorized = await client
+        .get('/api/v1/integrations/github/callback')
+        .qs({ state, code: 'code' })
+        .redirects(0)
+      authorized.assertStatus(302)
+      const next = new URL(authorized.header('location')!)
+      assert.equal(
+        next.origin + next.pathname,
+        'https://github.com/apps/blame-test/installations/new'
+      )
+      assert.deepEqual([...next.searchParams.keys()], ['state'])
+      assert.equal(next.searchParams.get('state'), state)
+      assert.lengthOf(await GithubAppInstallation.query().where('userId', user.id), 0)
+
+      const installed = await client
+        .get('/api/v1/integrations/github/callback')
+        .qs({ state, code: 'code', setup_action: 'install' })
+        .redirects(0)
+      installed.assertStatus(200)
+      assert.include(installed.text(), 'did not list any installation')
     } finally {
       github.restore()
     }

@@ -5,19 +5,30 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { Exception } from '@adonisjs/core/exceptions'
 
 export default class GithubInstallationsController {
-  async createIntent({ auth }: HttpContext) {
-    const intent = new GithubInstallationsService().createIntent(auth.getUserOrFail().id)
+  // `install: true` opens GitHub's installation page, to add another account.
+  async createIntent({ auth, request }: HttpContext) {
+    const intent = new GithubInstallationsService().createIntent(auth.getUserOrFail().id, {
+      install: request.input('install') === true,
+    })
     return { url: intent.url, expiresAt: intent.expiresAt.toISO() }
   }
 
-  // GitHub's setup URL after an installation, with the user's authorization code.
+  // GitHub's callback after an authorization or an installation, with the
+  // user's authorization code.
   async callback({ request, response }: HttpContext) {
     const state = callbackInput(request.input('state'), 4_096)
     const code = callbackInput(request.input('code'), 512)
-    const count = await new GithubInstallationsService().callback({ state, code })
+    const setupAction = request.input('setup_action')
+    const result = await new GithubInstallationsService().callback({
+      state,
+      code,
+      setupAction: typeof setupAction === 'string' && setupAction ? setupAction : undefined,
+    })
     response.header('Cache-Control', 'no-store')
+    // The request's query, with its code, stays out of GitHub's URL.
+    if (result.next) return response.redirect().withQs(false).toPath(result.next)
     response.header('Content-Type', 'text/plain; charset=utf-8')
-    return count
+    return result.connected
       ? 'GitHub is connected to Blame. You can close this page and go back to Blame.'
       : 'GitHub did not list any installation of the Blame GitHub App for your account. Install the app on GitHub, then try again from Blame.'
   }
