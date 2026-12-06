@@ -512,6 +512,22 @@ export type ProjectSetupEvent = {
   data: string
 }
 
+export type CloneRepositoryInput = {
+  runId: string
+  url: string
+  parentPath: string
+  folderName: string
+  // A short GitHub installation token, for a private repository.
+  token?: string
+}
+
+export type CloneProgressEvent = {
+  // What Git is doing: Preparing, Downloading, Unpacking, Setting up files.
+  label: string
+  // Overall progress, 0 to 100.
+  percent: number
+}
+
 export type ProjectCreationEvent = {
   type: "stdout" | "stderr" | "exit"
   data: string
@@ -784,6 +800,10 @@ export type WorkspaceClient = {
   }): Promise<string>
   gitRepositoryFingerprint(input: { root: string }): Promise<string | null>
   ensureGitRepository(input: { root: string }): Promise<boolean>
+  /** Clones a repository into a new folder; progress arrives on onCloneEvent. */
+  cloneRepository(input: CloneRepositoryInput): Promise<{ path: string }>
+  /** Stops a running clone and removes what it downloaded. */
+  cancelRepositoryClone(input: { runId: string }): Promise<boolean>
   /** The new project's empty folder, before the agent generates it. */
   prepareNewProject(input: {
     parentPath: string
@@ -899,6 +919,10 @@ export type WorkspaceClient = {
   onSetupEvent(
     runId: string,
     callback: (event: ProjectSetupEvent) => void
+  ): () => void
+  onCloneEvent?(
+    runId: string,
+    callback: (event: CloneProgressEvent) => void
   ): () => void
   onProjectCreationEvent?(
     runId: string,

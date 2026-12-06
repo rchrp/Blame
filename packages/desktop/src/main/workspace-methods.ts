@@ -101,6 +101,11 @@ import {
   type WorkspacePathInput,
   type WorkspaceSearchInput,
 } from "./workspace-server.ts";
+import {
+  cancelRepositoryClone,
+  cloneRepository,
+  type CloneRepositoryInput,
+} from "./repository-clone.ts";
 import { readGitIdentity, saveGitIdentity } from "./git-identity.ts";
 import { resetRuntimeGitIdentityConfigured } from "./workspace-runtime.ts";
 import {
@@ -186,6 +191,10 @@ export const workspaceMethods = {
     gitRepositoryFingerprint(input.root),
   "workspace:ensure-git-repository": (input: { root: string }) =>
     ensureWorkspaceGitRepository(input.root),
+  "workspace:clone-repository": (input: CloneRepositoryInput) =>
+    cloneRepository(input),
+  "workspace:cancel-clone-repository": (input: { runId: string }) =>
+    cancelRepositoryClone(input.runId),
   "workspace:prepare-new-project": (input: PrepareNewProjectInput) =>
     prepareNewProject(input),
   "workspace:finish-new-project": (input: FinishNewProjectInput) =>

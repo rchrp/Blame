@@ -93,6 +93,20 @@ export type GitConflictFile = {
   result: string;
 };
 
+export type CloneRepositoryInput = {
+  runId: string;
+  url: string;
+  parentPath: string;
+  folderName: string;
+  // A short GitHub installation token, for a private repository.
+  token?: string;
+};
+
+export type CloneProgressEvent = {
+  label: string;
+  percent: number;
+};
+
 export type ProjectCreationEvent = {
   type: "stdout" | "stderr" | "exit";
   data: string;
@@ -497,6 +511,8 @@ export type BlameDesktopApi = {
     }): Promise<string>;
     gitRepositoryFingerprint(input: { root: string }): Promise<string | null>;
     ensureGitRepository(input: { root: string }): Promise<boolean>;
+    cloneRepository(input: CloneRepositoryInput): Promise<{ path: string }>;
+    cancelRepositoryClone(input: { runId: string }): Promise<boolean>;
     prepareNewProject(
       input: PrepareNewProjectInput,
     ): Promise<{ path: string; projectName: string }>;
@@ -604,6 +620,10 @@ export type BlameDesktopApi = {
     onSetupEvent(
       runId: string,
       callback: (event: ProjectSetupEvent) => void,
+    ): () => void;
+    onCloneEvent(
+      runId: string,
+      callback: (event: CloneProgressEvent) => void,
     ): () => void;
     onProjectCreationEvent(
       runId: string,

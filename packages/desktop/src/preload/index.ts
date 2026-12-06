@@ -524,6 +524,10 @@ const api: BlameDesktopApi = {
       ipcRenderer.invoke("workspace:git-repository-fingerprint", input),
     ensureGitRepository: (input) =>
       ipcRenderer.invoke("workspace:ensure-git-repository", input),
+    cloneRepository: (input) =>
+      ipcRenderer.invoke("workspace:clone-repository", input),
+    cancelRepositoryClone: (input) =>
+      ipcRenderer.invoke("workspace:cancel-clone-repository", input),
     prepareNewProject: (input) =>
       ipcRenderer.invoke("workspace:prepare-new-project", input),
     finishNewProject: (input) =>
@@ -605,6 +609,15 @@ const api: BlameDesktopApi = {
     },
     onSetupEvent: (runId, callback) => {
       const channel = `workspace:setup:event:${runId}`;
+      const handler = (
+        _event: unknown,
+        event: Parameters<typeof callback>[0],
+      ) => callback(event);
+      ipcRenderer.on(channel, handler);
+      return () => ipcRenderer.removeListener(channel, handler);
+    },
+    onCloneEvent: (runId, callback) => {
+      const channel = `workspace:clone:event:${runId}`;
       const handler = (
         _event: unknown,
         event: Parameters<typeof callback>[0],
