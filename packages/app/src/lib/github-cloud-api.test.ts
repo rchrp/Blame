@@ -49,12 +49,18 @@ test("calls the project's GitHub routes with their methods and bodies", async ()
 })
 
 test("starts a GitHub connection and lists the installations", async () => {
-  const requests: Array<{ method: string; url: string }> = []
+  const requests: Array<{ body?: unknown; method: string; url: string }> = []
   globalThis.fetch = async (input, init) => {
-    requests.push({ method: init?.method ?? "GET", url: String(input) })
-    return requests.length === 1
-      ? jsonResponse({ url: "https://github.com/apps/blame", expiresAt: "x" })
-      : jsonResponse({ installations: [{ id: "1", accountLogin: "blame" }] })
+    requests.push({
+      ...(typeof init?.body === "string"
+        ? { body: JSON.parse(init.body) }
+        : {}),
+      method: init?.method ?? "GET",
+      url: String(input),
+    })
+    return requests.length === 2
+      ? jsonResponse({ installations: [{ id: "1", accountLogin: "blame" }] })
+      : jsonResponse({ url: "https://github.com/apps/blame", expiresAt: "x" })
   }
   const api = createCloudApi({
     token: "session",
@@ -68,6 +74,7 @@ test("starts a GitHub connection and lists the installations", async () => {
   assert.deepEqual((await api.githubInstallations()).installations, [
     { id: "1", accountLogin: "blame" },
   ])
+  await api.githubConnectIntent({ install: true })
   assert.deepEqual(requests, [
     {
       method: "POST",
@@ -76,6 +83,11 @@ test("starts a GitHub connection and lists the installations", async () => {
     {
       method: "GET",
       url: "https://api.blame.test/integrations/github/installations",
+    },
+    {
+      body: { install: true },
+      method: "POST",
+      url: "https://api.blame.test/integrations/github/connect-intents",
     },
   ])
 })

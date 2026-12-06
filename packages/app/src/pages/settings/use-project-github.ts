@@ -119,11 +119,15 @@ export function useProjectGithub() {
     return () => window.clearInterval(poll)
   }, [api, applyInstallations, connecting])
 
+  // Without installations, the app's authorization finds those made on
+  // GitHub before; with some, GitHub's installation page adds an account.
   const connect = React.useCallback(async () => {
     knownInstallations.current = new Set(installations.map(({ id }) => id))
     setConnecting(true)
     try {
-      const intent = await api.githubConnectIntent()
+      const intent = await api.githubConnectIntent({
+        install: installations.length > 0,
+      })
       connectDeadline.current = Math.min(
         Date.parse(intent.expiresAt),
         Date.now() + connectWaitMs

@@ -94,7 +94,11 @@ function ProjectGithubRows({ state }: { state: ProjectGithubState }) {
           ) : (
             <PlugZapIcon />
           )}
-          {state.connecting ? "Waiting for GitHub…" : "Connect GitHub"}
+          {state.connecting
+            ? "Waiting for GitHub…"
+            : state.installations.length
+              ? "Add account"
+              : "Connect GitHub"}
         </Button>
       </SettingsRow>
       {linked ? (
@@ -191,9 +195,9 @@ function RepositoryLinkForm({
 
 function installationsSummary(state: ProjectGithubState) {
   if (!state.installations.length)
-    return "Install the Blame GitHub App on your GitHub account or organization, then come back here."
+    return "Connect GitHub to use the Blame GitHub App on your account or organization. Installations you already made are found too."
   const accounts = state.installations.map(({ accountLogin }) => accountLogin)
-  return `Connected on ${accounts.join(", ")}. Connect again to add an account or repositories.`
+  return `Connected on ${accounts.join(", ")}. Add an account to use the repositories of another GitHub account or organization.`
 }
 
 function linkedDescription(state: ProjectGithubState, installationId: string) {

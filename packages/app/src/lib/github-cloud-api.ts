@@ -18,10 +18,14 @@ export type GithubRepositoryInput = {
 /** The Blame GitHub App: installations and a project's linked repository. */
 export function createGithubCloudApi(request: CloudRequester) {
   return {
-    githubConnectIntent() {
+    // The app's authorization, which finds existing installations; with
+    // `install`, GitHub's installation page, to add another account.
+    githubConnectIntent(options: { install?: boolean } = {}) {
       return request<{ url: string; expiresAt: string }>(
         "/integrations/github/connect-intents",
-        { method: "POST" }
+        options.install
+          ? { body: JSON.stringify({ install: true }), method: "POST" }
+          : { method: "POST" }
       )
     },
     githubInstallations() {
