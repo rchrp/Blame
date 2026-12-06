@@ -7,6 +7,10 @@ import {
   type GeneratedProjectInitialization,
 } from "@/context/projects"
 import { createCloudApi } from "@/lib/cloud-api"
+import {
+  githubRepositoryCandidates,
+  notifyProjectGithubUpdated,
+} from "@/lib/github-auto-link"
 import { notifyProjectInitializationUpdated } from "@/components/project-initialization/project-initialization-events"
 import { createProject, type Project } from "@/lib/projects"
 import {
@@ -78,8 +82,7 @@ function useProjectState(
   }, [state.recent])
   const knownProjectId = React.useCallback(
     (path: string) =>
-      knownProjects.current.find((project) => samePath(project.path, path))
-        ?.id,
+      knownProjects.current.find((project) => samePath(project.path, path))?.id,
     []
   )
 
@@ -88,6 +91,24 @@ function useProjectState(
   React.useEffect(() => {
     projectWindows?.reportProject(activeProject?.path ?? null)
   }, [activeProject?.path, projectWindows])
+
+  // An account project links its GitHub repository from the folder's
+  // remotes on its own, once per opening, when the Blame GitHub App covers
+  // it; the settings say why when it does not.
+  const autoLinked = React.useRef(new Set<string>())
+  const activeId = activeProject?.id
+  const activePath = activeProject?.path
+  React.useEffect(() => {
+    if (authStatus !== "authenticated" || !activeId || !activePath) return
+    if (autoLinked.current.has(activeId)) return
+    autoLinked.current.add(activeId)
+    void autoLinkGithubRepository(
+      createCloudApi(apiConnection),
+      workspace,
+      activeId,
+      activePath
+    ).catch(() => undefined)
+  }, [activeId, activePath, apiConnection, authStatus, workspace])
 
   // Signing out closes the open project, whose id belongs to the account.
   // The recent projects stay: they are folders of this computer, and the next
@@ -98,7 +119,9 @@ function useProjectState(
     queueMicrotask(() => {
       if (cancelled) return
       setState((current) =>
-        current.active === undefined ? current : { ...current, active: undefined }
+        current.active === undefined
+          ? current
+          : { ...current, active: undefined }
       )
     })
     return () => {
@@ -279,6 +302,18 @@ function useProjectState(
     ]
   )
   return { choice, value }
+}
+
+async function autoLinkGithubRepository(
+  api: ReturnType<typeof createCloudApi>,
+  workspace: ReturnType<typeof usePlatform>["workspace"],
+  projectId: string,
+  root: string
+) {
+  const candidates = await githubRepositoryCandidates(workspace, root)
+  if (candidates.length === 0) return
+  const { autoLink } = await api.autoLinkGithubRepository(projectId, candidates)
+  if (autoLink.status === "linked") notifyProjectGithubUpdated(projectId)
 }
 
 async function completeGeneratedProjectInitialization(

@@ -802,7 +802,12 @@ export type WorkspaceClient = {
   /** Absent from workspaces older than 2026-12, which give the fingerprint only. */
   gitRepositoryIdentity?(input: {
     root: string
-  }): Promise<{ fingerprint: string | null; keys: string[] }>
+  }): Promise<{
+    fingerprint: string | null
+    keys: string[]
+    /** The remotes' GitHub repositories, `origin` first; missing before 2026-12. */
+    github?: { owner: string; name: string }[]
+  }>
   ensureGitRepository(input: { root: string }): Promise<boolean>
   /** Clones a repository into a new folder; progress arrives on onCloneEvent. */
   cloneRepository(input: CloneRepositoryInput): Promise<{ path: string }>

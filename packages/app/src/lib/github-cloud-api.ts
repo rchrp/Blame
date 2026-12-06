@@ -33,6 +33,20 @@ export type GithubRepositoryInput = {
   name: string
 }
 
+export type GithubRepositoryCandidate = { owner: string; name: string }
+
+/** What linking from the project's remotes did; see the API's project_github_service. */
+export type GithubAutoLink =
+  | { status: "linked" | "already"; owner: string; name: string }
+  | { status: "declined" | "unavailable" | "no-candidate" }
+  | { status: "no-installation"; owner: string; name: string }
+  | {
+      status: "not-covered"
+      owner: string
+      name: string
+      accountLogin: string
+    }
+
 /** The Blame GitHub App: installations and a project's linked repository. */
 export function createGithubCloudApi(request: CloudRequester) {
   return {
@@ -70,6 +84,17 @@ export function createGithubCloudApi(request: CloudRequester) {
       return request<{ github: ProjectGithub }>(
         `${projectGithubPath(projectId)}/repository`,
         { body: JSON.stringify(input), method: "PUT" }
+      )
+    },
+    // Links the first of the folder's GitHub repositories an installation
+    // covers; says why when none is.
+    autoLinkGithubRepository(
+      projectId: string,
+      candidates: GithubRepositoryCandidate[]
+    ) {
+      return request<{ github: ProjectGithub; autoLink: GithubAutoLink }>(
+        `${projectGithubPath(projectId)}/repository/auto`,
+        { body: JSON.stringify({ candidates }), method: "POST" }
       )
     },
     unlinkGithubRepository(projectId: string) {

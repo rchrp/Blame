@@ -32,6 +32,9 @@ test("calls the project's GitHub routes with their methods and bodies", async ()
     owner: "blame",
     name: "app",
   })
+  await api.autoLinkGithubRepository("project/1", [
+    { owner: "Blame", name: "App" },
+  ])
   await api.unlinkGithubRepository("project/1")
   await api.setGithubAgentAccess("project/1", true)
 
@@ -42,6 +45,11 @@ test("calls the project's GitHub routes with their methods and bodies", async ()
       body: { installationId: "installation-id", owner: "blame", name: "app" },
       method: "PUT",
       url: `${base}/repository`,
+    },
+    {
+      body: { candidates: [{ owner: "Blame", name: "App" }] },
+      method: "POST",
+      url: `${base}/repository/auto`,
     },
     { body: undefined, method: "DELETE", url: `${base}/repository` },
     { body: { enabled: true }, method: "PUT", url: `${base}/agent-access` },

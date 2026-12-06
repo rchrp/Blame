@@ -5,10 +5,16 @@ import { useCloudAuth } from "@/context/cloud-auth"
 import { usePlatform } from "@/context/platform"
 import { useProjects } from "@/context/projects"
 import { createCloudApi } from "@/lib/cloud-api"
-import { parseGitHubRepository } from "@/lib/github-api"
+import {
+  autoLinkReason,
+  githubRepositoryCandidates,
+  subscribeProjectGithubUpdated,
+} from "@/lib/github-auto-link"
 import {
   parseGithubRepositoryInput,
+  type GithubAutoLink,
   type GithubInstallation,
+  type GithubRepositoryCandidate,
   type ProjectGithub,
 } from "@/lib/github-cloud-api"
 
@@ -17,7 +23,8 @@ const connectWaitMs = 5 * 60_000
 
 /**
  * The open account project's GitHub repository, through the Blame GitHub
- * App: connect installations, link `owner/name`, unlink it.
+ * App: connect installations, link the folder's remote on its own, or
+ * `owner/name` by hand, unlink it.
  */
 export function useProjectGithub() {
   const auth = useCloudAuth()
@@ -38,6 +45,13 @@ export function useProjectGithub() {
   const [loading, setLoading] = React.useState(true)
   const [loadError, setLoadError] = React.useState<string>()
   const [linkError, setLinkError] = React.useState<string>()
+  // Keyed by folder: another project's remotes are never sent for this one.
+  const [remotes, setRemotes] = React.useState<{
+    path: string
+    candidates: GithubRepositoryCandidate[]
+  }>()
+  const [autoLink, setAutoLink] = React.useState<GithubAutoLink>()
+  const declined = React.useRef(false)
   const [connecting, setConnecting] = React.useState(false)
   const [saving, setSaving] = React.useState(false)
   const connectDeadline = React.useRef(0)
@@ -75,24 +89,68 @@ export function useProjectGithub() {
     return () => window.clearTimeout(timer)
   }, [refresh])
 
-  // Suggests the repository of the project's GitHub remote.
+  React.useEffect(
+    () =>
+      projectId ? subscribeProjectGithubUpdated(projectId, refresh) : undefined,
+    [projectId, refresh]
+  )
+
+  // The folder's GitHub remotes: linked on their own, else suggested.
   React.useEffect(() => {
-    if (!projectPath || !platform.workspace) return
+    if (!projectPath) return
     let active = true
-    void platform.workspace
-      .gitStatus({ root: projectPath })
-      .then(({ remote }) => {
-        const parsed = remote ? parseGitHubRepository(remote) : undefined
-        if (active && parsed)
-          setRepository(
-            (current) => current || `${parsed.owner}/${parsed.name}`
-          )
-      })
-      .catch(() => undefined)
+    void githubRepositoryCandidates(platform.workspace, projectPath).then(
+      (next) => {
+        if (!active) return
+        setRemotes({ path: projectPath, candidates: next })
+        const first = next[0]
+        if (first)
+          setRepository((current) => current || `${first.owner}/${first.name}`)
+      }
+    )
     return () => {
       active = false
     }
   }, [platform.workspace, projectPath])
+
+  const candidates =
+    remotes && remotes.path === projectPath ? remotes.candidates : undefined
+  const tryAutoLink = React.useCallback(async () => {
+    if (!projectId || !candidates?.length) return
+    try {
+      const result = await api.autoLinkGithubRepository(projectId, candidates)
+      setGithub(result.github)
+      setAutoLink(result.autoLink)
+      declined.current = result.autoLink.status === "declined"
+      if (result.autoLink.status === "linked") {
+        setLinkError(undefined)
+        toast.success(
+          `${result.autoLink.owner}/${result.autoLink.name} linked from the project's remote.`
+        )
+      }
+    } catch {
+      // The form stays for linking by hand.
+    }
+  }, [api, candidates, projectId])
+
+  // Again when an installation is added, and on coming back from GitHub,
+  // where the person may have added the repository to an installation.
+  const linked = Boolean(github?.repository)
+  const githubAvailable = github?.available ?? false
+  const installationIds = installations.map(({ id }) => id).join(",")
+  React.useEffect(() => {
+    if (!githubAvailable || linked) return
+    const timer = window.setTimeout(() => void tryAutoLink(), 0)
+    const onFocus = () => {
+      if (declined.current) return
+      void tryAutoLink()
+    }
+    window.addEventListener("focus", onFocus)
+    return () => {
+      window.clearTimeout(timer)
+      window.removeEventListener("focus", onFocus)
+    }
+  }, [githubAvailable, installationIds, linked, tryAutoLink])
 
   // Reloads the installations while the person installs the app on GitHub.
   React.useEffect(() => {
@@ -154,6 +212,8 @@ export function useProjectGithub() {
         ...parsed,
       })
       setGithub(result.github)
+      setAutoLink(undefined)
+      declined.current = false
       toast.success(`${parsed.owner}/${parsed.name} linked.`)
     } catch (cause) {
       setLinkError(message(cause, "The repository could not be linked."))
@@ -168,6 +228,8 @@ export function useProjectGithub() {
     try {
       const result = await api.unlinkGithubRepository(projectId)
       setGithub(result.github)
+      setAutoLink({ status: "declined" })
+      declined.current = true
       setLinkError(undefined)
     } catch (cause) {
       toast.error(message(cause, "The repository could not be unlinked."))
@@ -177,6 +239,7 @@ export function useProjectGithub() {
   }, [api, projectId])
 
   return {
+    autoLinkReason: autoLinkReason(autoLink),
     connect,
     connecting,
     github,

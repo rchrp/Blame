@@ -180,8 +180,8 @@ function RepositoryLinkForm({
       <div className="min-w-0">
         <div className="text-sm font-medium">Link a repository</div>
         <p className="mt-1 text-sm text-muted-foreground">
-          Choose the installation that includes the repository, then enter it as
-          owner/name.
+          {state.autoLinkReason ??
+            "Blame links the repository of the project's GitHub remote on its own when the Blame GitHub App includes it. Otherwise, choose the installation that includes the repository, then enter it as owner/name."}
         </p>
       </div>
       <div className="flex flex-col gap-2 sm:flex-row">
