@@ -52,7 +52,7 @@ test("the bar only moves forward and handles lines cut between chunks", () => {
   parse("ects:  20% (1/5)\rResolving deltas:   0% (0/3)\n");
   assert.deepEqual(
     events.map((event) => event.percent),
-    [66, 66, 80],
+    [66, 80],
   );
 });
 
@@ -80,7 +80,7 @@ test("turns Git's failures into what to do next", () => {
     ],
     [
       "fatal: could not read Username for 'https://github.com': terminal prompts disabled",
-      /private/,
+      /not found, or it is private/,
     ],
     [
       "remote: Repository not found.\nfatal: repository 'https://github.com/a/b.git/' not found",

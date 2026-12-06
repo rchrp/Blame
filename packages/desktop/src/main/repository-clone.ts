@@ -205,15 +205,21 @@ export function createProgressParser(
   emit: (event: CloneProgressEvent) => void,
 ) {
   let pending = "";
-  let last = 0;
+  let last: CloneProgressEvent = { label: "", percent: 0 };
   return (chunk: string) => {
     const lines = (pending + chunk).split(/[\r\n]+/);
     pending = lines.pop() ?? "";
     for (const line of lines) {
       const event = progressEvent(line);
       if (!event) continue;
-      last = Math.max(last, event.percent);
-      emit({ label: event.label, percent: last });
+      const next = {
+        label: event.label,
+        percent: Math.max(last.percent, event.percent),
+      };
+      // Git writes dozens of lines a second: say only what changed.
+      if (next.label === last.label && next.percent === last.percent) continue;
+      last = next;
+      emit(next);
     }
   };
 }
@@ -244,7 +250,7 @@ export function cloneFailureMessage(output: string, host: string) {
       text,
     )
   ) {
-    return "This repository is private, or you do not have access to it. Choose it from your GitHub list, or use an SSH address.";
+    return "This repository was not found, or it is private. Check the address. For a private one, choose it from your GitHub list or use an SSH address.";
   }
   if (
     /not found|does not exist|requested URL returned error: 404/i.test(text)
