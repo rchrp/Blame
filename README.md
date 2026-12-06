@@ -194,7 +194,8 @@ The [harness study](https://blame.so/research/light-semantic-harness-study.pdf) 
 - **A model per task.** Pick each task's model, or let smart selection choose one by estimated cost and intelligence.
 - **Code Practices.** Hold every agent to your conventions, or to a stricter engineering standard, project by project.
 - **Ultra mode.** Switch it on for a message and the agent can run four read-only helpers at a time: they read the code, the web, or the current changes, and each hands back a short report with references. It is not available with Claude Code. The lead agent stays responsible for the work.
-- **MCP servers.** Connect your MCP servers to every agent.
+- **Your servers.** Run a task on a Linux server of yours, over SSH: its worktree, agent, and app run there, and keep going while your computer sleeps.
+- **MCP servers and skills.** Import the ones you set up in Claude Code, Codex, Cursor, and other tools, use Claude Code's skills as they are, or install skills from the catalogue.
 - **Project creation.** Start from an empty folder: pick a web stack and Blame generates a project ready for agent work.
 - **Optional account sync.** Sign in to have tasks, conversations, and Code Practices follow you to another computer, with the provider connections and MCP servers you choose to save to your account.
 
@@ -239,7 +240,7 @@ No data is copied. With **Isolated database (Blame)**, each task gets a fresh da
 <details>
 <summary><strong>Where does my code run?</strong></summary>
 
-On your computer. Local execution uses a Lima VM on macOS, a WSL distribution on Windows, and native worktrees with Docker on Linux. Code is sent to the AI provider you choose when an agent needs it. A Cloud Sandbox, part of Blame Cloud, syncs a workspace snapshot to a sandbox in Blame's cloud, where the story's agent works and its app runs.
+On your computer. Local execution uses a Lima VM on macOS, a WSL distribution on Windows, and native worktrees with Docker on Linux. Code is sent to the AI provider you choose when an agent needs it. A Cloud Sandbox, part of Blame Cloud, syncs a workspace snapshot to a sandbox in Blame's cloud, where the task's agent works and its app runs. A task can also run on a Linux server of yours, over SSH: its worktree, its agent, and its app run there, and you review it on your computer.
 
 </details>
 
@@ -253,7 +254,21 @@ No. Blame keeps each task's app apart: its ports, services, and database. It is 
 <details>
 <summary><strong>Which AI providers can I use?</strong></summary>
 
-Seven: Anthropic, OpenAI, Google Gemini, and OpenRouter with an API key; any OpenAI-compatible endpoint, local models included; a **ChatGPT** sign-in; and **Claude Code**, which runs your installed Claude Code on your computer, signed in with your own Claude account. Claude Code works for tasks that run on your computer (Local Container and Direct), not yet for Cloud Preview tasks. You can connect several and use a different model for each task. Your provider bills its own usage.
+Seven: Anthropic, OpenAI, Google Gemini, and OpenRouter with an API key; any OpenAI-compatible endpoint, local models included; a **ChatGPT** sign-in; and **Claude Code**, which runs your installed Claude Code on your computer, signed in with your own Claude account. Blame lists the model servers running on your computer (llama.cpp, Ollama, LM Studio) and reads the context each model is loaded with. Claude Code and the ChatGPT sign-in work for tasks that run on your computer (Local Container and Direct); a task in a Cloud Sandbox or on a server needs an API key. You can connect several and use a different model for each task. Your provider bills its own usage.
+
+</details>
+
+<details>
+<summary><strong>Can I keep my MCP servers and skills?</strong></summary>
+
+Yes. **Import from other tools**, in the first-launch setup and in Settings, finds the MCP servers and skills set up in Claude Code, Claude Desktop, Codex, Cursor, VS Code, Zed, Gemini CLI, OpenCode, Cline, Continue, and Goose, and imports what you tick. Claude Code's skills and commands are read where they are, with their arguments, and `/` calls them in the composer. **Settings → Skills** also has a catalogue of skills under open licenses, and installs skills from GitHub or a `.zip`.
+
+</details>
+
+<details>
+<summary><strong>Why doesn't Blame use Claude Code or Codex as its agent?</strong></summary>
+
+Because the agent has to work where the task's app runs: in Blame's VM on macOS and Windows, in a Cloud Sandbox, or on your server. The Claude Code or Codex installed on your computer cannot work there, so the app would no longer be isolated. Blame's agents run on its own engine, written in Rust, and keep your setup another way: your MCP servers and skills are imported, and your Claude plan goes through your own Claude Code.
 
 </details>
 

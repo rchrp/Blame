@@ -13,11 +13,19 @@ No. The first screen offers to sign in or to continue without an account. Withou
 
 ## Where does my code run?
 
-On your computer. Local execution uses a Lima VM on macOS, a WSL distribution on Windows, and native worktrees with Docker on Linux. Code is sent to the AI provider you choose when an agent needs it. A Cloud Sandbox, part of Blame Cloud, syncs a workspace snapshot to a sandbox in Blame's cloud, where the story's agent works and its app runs. See [Isolation](/docs/concepts/isolation).
+On your computer. Local execution uses a Lima VM on macOS, a WSL distribution on Windows, and native worktrees with Docker on Linux. Code is sent to the AI provider you choose when an agent needs it. A Cloud Sandbox, part of Blame Cloud, syncs a workspace snapshot to a sandbox in Blame's cloud, where the story's agent works and its app runs. A story can also run on a Linux server of yours, over SSH: see [SSH servers](/docs/guides/servers). See [Isolation](/docs/concepts/isolation).
 
 ## Which AI providers can I use?
 
-Any of the 50 supported providers, with your own API key or subscription, plus any OpenAI-compatible endpoint. You can sign in with your Claude or ChatGPT plan, and use a different model for each agent. See [AI providers](/docs/guides/ai-providers).
+Any of the 50 supported providers, with your own API key or subscription, plus any OpenAI-compatible endpoint. You can sign in with your Claude or ChatGPT plan, and use a different model for each agent. A plan is used from your computer only: a story in a Cloud Sandbox or on a server needs an API key. See [AI providers](/docs/guides/ai-providers).
+
+## Can I keep my MCP servers and skills?
+
+Yes. **Import from other tools**, in the first-launch setup and in **Settings → MCP servers** and **Settings → Skills**, finds what you set up in Claude Code, Codex, Cursor, and other agent tools, and imports what you tick. Claude Code's skills and commands are read where they are, and `/` calls them in the composer. See [MCP servers](/docs/guides/mcp-servers) and [Skills](/docs/guides/skills).
+
+## Can Blame use Claude Code or Codex as its agent?
+
+No. Blame's agents run on its own engine. A story's agent works where the story's app runs: in Blame's VM on macOS and Windows, in a Cloud Sandbox, or on your server. The Claude Code or Codex installed on your computer cannot work there, so the app would stop being isolated. Blame keeps your setup another way: it imports your MCP servers and skills, and your Claude plan goes through your own Claude Code.
 
 ## Who pays for the AI models?
 

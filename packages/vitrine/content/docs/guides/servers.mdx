@@ -1,0 +1,30 @@
+---
+title: SSH servers
+description: Run a whole story on a Linux server of yours, over SSH.
+---
+
+A story placed on a server runs there entirely: its worktree, its agent, and its preview. It keeps going while your computer sleeps. The project's other stories stay on your computer.
+
+## What the server needs
+
+A Linux computer that SSH reaches without a password, with a key or an agent. Blame uses your own SSH configuration and keys.
+
+On the server, Blame needs Node.js 24 or later, npm, git, and systemd for your user. Docker and Compose are needed for Local Container previews, and Chrome lets the agent drive the preview.
+
+## Add a server
+
+Open **Settings → Servers** and choose **Add server**, or choose **Add a server (SSH)** in a story's run-mode menu.
+
+1. Enter the server as your SSH configuration names it, such as `my-vps` or `me@my-vps`, then **Check**.
+2. Blame lists what is missing, with the commands to install it. When sudo asks for no password there, **Set up the server** runs them for you. Otherwise, copy the commands and run them on the server.
+3. **Install Blame server** sends the Blame server to the machine and runs it as a systemd service for your user. Then choose **Add server**.
+
+The server now shows in every story's run-mode menu.
+
+## Models on a server
+
+A story on a server needs an API key. A Claude plan through Claude Code and a ChatGPT sign-in are used from your computer only. The dialog lists the keys you sent to the server, and each can be removed.
+
+## How the code gets there
+
+Blame pushes the project to the server and fetches the story's branch back for review, so you review and merge it on your computer as usual.

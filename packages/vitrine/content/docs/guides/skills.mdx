@@ -1,0 +1,36 @@
+---
+title: Skills
+description: Use your Claude skills as they are, import skills from your other agent tools, or install them from the catalogue.
+---
+
+A skill is a folder with a `SKILL.md` file: instructions, and sometimes scripts or references, that an agent loads when the task calls for it. Blame's agents use the same format as Claude Code.
+
+## Claude Code's skills, as they are
+
+Blame reads the skills and commands you already have for Claude Code where they are:
+
+- your own skills in `~/.claude/skills`, and the project's in `.claude/skills`;
+- commands in `.claude/commands`, with their arguments;
+- `disable-model-invocation` and `user-invocable`.
+
+Type `/` in the composer to call a skill or a command by hand.
+
+Blame does not read yet: `allowed-tools`, `context: fork`, `hooks`, and `` !`command` `` lines. Plugins in `~/.claude/plugins` are not read either.
+
+## Where skills come from
+
+Open **Settings → Skills**.
+
+- **Your skills** are yours on every project. Add one from the **Skills catalogue** (skills under an open license, from their authors' repositories), from GitHub, from a `.zip` file, or write your own. A skill installed from GitHub can be brought up to date from the same place.
+- **Project skills** live in the project's `.claude/skills` or `.agents/skills` folder, so everyone who clones the repository gets them. A project skill wins over one of yours with the same name. Claude Code does the opposite.
+- **Built into Blame** lists the skills Blame brings with it.
+
+Each skill can be turned off on this computer.
+
+## Import from your other tools
+
+**Import from other tools** looks for the skills of the other agent tools installed on your computer and offers them in a list. Nothing is imported until you tick it. The first-launch setup offers the same import. Claude's skills that only work in Claude's own apps are left out.
+
+## With an account
+
+When you are signed in, your skills follow you to your other computers. A skill installed from GitHub and left unchanged travels as its address and is installed again from there.
