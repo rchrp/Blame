@@ -12,6 +12,24 @@ export type LinkGithubRepositoryInput = {
   name: string
 }
 
+export type GithubRepositoryCandidate = { owner: string; name: string }
+
+/**
+ * What linking from the folder's remotes did, for the settings to say why
+ * the person has to link by hand:
+ * - `linked`: linked now; `already`: the project had a repository;
+ * - `declined`: the person unlinked it, so it stays unlinked;
+ * - `unavailable`: this server has no GitHub App;
+ * - `no-candidate`: no remote on GitHub;
+ * - `no-installation`: the app is not installed on the owner, or not connected;
+ * - `not-covered`: installed on the owner, without the repository.
+ */
+export type GithubAutoLinkResult =
+  | { status: 'linked' | 'already'; owner: string; name: string }
+  | { status: 'declined' | 'unavailable' | 'no-candidate' }
+  | { status: 'no-installation'; owner: string; name: string }
+  | { status: 'not-covered'; owner: string; name: string; accountLogin: string }
+
 /**
  * A project's GitHub repository and the agent's access to it. In cloud
  * sessions the agent gets a one-hour installation token limited to that
@@ -48,9 +66,71 @@ export default class ProjectGithubService {
       githubInstallationId: installation.id,
       githubRepositoryOwner: input.owner,
       githubRepositoryName: input.name,
+      githubAutoLinkDeclined: false,
     })
     await project.save()
     return project
+  }
+
+  /**
+   * Links the first of the folder's GitHub repositories (its `origin` first)
+   * that one of the person's installations covers. Never refuses: what it
+   * could not do comes back as the result's status.
+   */
+  async autoLinkRepository(
+    userId: string,
+    projectId: string,
+    candidates: readonly GithubRepositoryCandidate[]
+  ): Promise<{ project: Project; result: GithubAutoLinkResult }> {
+    const project = await new ProjectsService().findForUser(userId, projectId)
+    const linked = linkedRepository(project)
+    if (linked)
+      return { project, result: { status: 'already', owner: linked.owner, name: linked.name } }
+    if (project.githubAutoLinkDeclined) return { project, result: { status: 'declined' } }
+    if (!githubAppCredentials()) return { project, result: { status: 'unavailable' } }
+    if (candidates.length === 0) return { project, result: { status: 'no-candidate' } }
+    const { client } = requiredGithubAppClient()
+
+    const installations = await GithubAppInstallation.query().where('userId', userId)
+    let notCovered: GithubAutoLinkResult | undefined
+    for (const candidate of candidates) {
+      const owned = installations.filter(
+        ({ accountLogin }) => accountLogin.toLowerCase() === candidate.owner.toLowerCase()
+      )
+      if (owned.length === 0) continue
+      const covering = await githubRequest(() =>
+        client.repositoryInstallationId(candidate.owner, candidate.name)
+      )
+      const installation = owned.find(({ installationId }) => installationId === covering)
+      if (!installation) {
+        notCovered ??= {
+          status: 'not-covered',
+          owner: owned[0]!.accountLogin,
+          name: candidate.name,
+          accountLogin: owned[0]!.accountLogin,
+        }
+        continue
+      }
+      // The installation's login carries GitHub's own case for the owner.
+      project.merge({
+        githubInstallationId: installation.id,
+        githubRepositoryOwner: installation.accountLogin,
+        githubRepositoryName: candidate.name,
+      })
+      await project.save()
+      return {
+        project,
+        result: { status: 'linked', owner: installation.accountLogin, name: candidate.name },
+      }
+    }
+    return {
+      project,
+      result: notCovered ?? {
+        status: 'no-installation',
+        owner: candidates[0]!.owner,
+        name: candidates[0]!.name,
+      },
+    }
   }
 
   async unlinkRepository(userId: string, projectId: string) {
@@ -59,6 +139,7 @@ export default class ProjectGithubService {
       githubInstallationId: null,
       githubRepositoryOwner: null,
       githubRepositoryName: null,
+      githubAutoLinkDeclined: true,
     })
     await project.save()
     return project

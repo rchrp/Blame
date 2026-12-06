@@ -47,6 +47,10 @@ export default class Project extends BaseModel {
   @column({ consume: (value: unknown) => Boolean(value) })
   declare githubAgentAccess: boolean
 
+  /** The person unlinked the repository: the remote no longer links it on its own. */
+  @column({ consume: (value: unknown) => Boolean(value) })
+  declare githubAutoLinkDeclined: boolean
+
   @column.dateTime({ autoCreate: true })
   declare createdAt: DateTime
 

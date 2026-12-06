@@ -2,6 +2,7 @@ import ProjectGithubService, {
   serializeProjectGithub,
 } from '#services/github/project_github_service'
 import {
+  autoLinkGithubRepositoryValidator,
   issueGithubAgentTokenValidator,
   linkGithubRepositoryValidator,
   updateGithubAgentAccessValidator,
@@ -23,6 +24,16 @@ export default class ProjectGithubController {
       await request.validateUsing(linkGithubRepositoryValidator)
     )
     return { github: serializeProjectGithub(project) }
+  }
+
+  async autoLinkRepository({ auth, params, request }: HttpContext) {
+    const { candidates } = await request.validateUsing(autoLinkGithubRepositoryValidator)
+    const { project, result } = await new ProjectGithubService().autoLinkRepository(
+      auth.getUserOrFail().id,
+      params.projectId,
+      candidates
+    )
+    return { github: serializeProjectGithub(project), autoLink: result }
   }
 
   async unlinkRepository({ auth, params }: HttpContext) {

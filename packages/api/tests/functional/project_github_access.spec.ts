@@ -236,6 +236,124 @@ test.group('Project GitHub access for the agent', (group) => {
     }
   })
 
+  test("links the folder's repository from its remotes when an installation covers it", async ({
+    client,
+    assert,
+  }) => {
+    const user = await createLicensedUser()
+    const project = await Project.create({ userId: user.id, name: 'Web' })
+    await GithubAppInstallation.create({ userId: user.id, installationId: '1', accountLogin: 'me' })
+    const installation = await GithubAppInstallation.create({
+      userId: user.id,
+      installationId: githubInstallationId,
+      accountLogin: 'Acme',
+    })
+    const github = mockGithub(() => Response.json({ id: Number(githubInstallationId) }))
+    try {
+      const autoLink = (candidates: { owner: string; name: string }[]) =>
+        client
+          .post(`/api/v1/projects/${project.id}/github/repository/auto`)
+          .json({ candidates })
+          .loginAs(user)
+
+      // A fork on an account without the app comes first: it is passed over.
+      const linked = await autoLink([
+        { owner: 'stranger', name: 'web' },
+        { owner: 'acme', name: 'Web' },
+      ])
+      linked.assertStatus(200)
+      assert.deepEqual(linked.body().autoLink, { status: 'linked', owner: 'Acme', name: 'Web' })
+      assert.deepEqual(linked.body().github.repository, {
+        installationId: installation.id,
+        owner: 'Acme',
+        name: 'Web',
+      })
+      assert.deepEqual(
+        github.calls.map(({ url }) => url),
+        ['https://api.github.com/repos/acme/Web/installation']
+      )
+
+      const again = await autoLink([{ owner: 'acme', name: 'other' }])
+      assert.deepEqual(again.body().autoLink, { status: 'already', owner: 'Acme', name: 'Web' })
+      assert.lengthOf(github.calls, 1)
+    } finally {
+      github.restore()
+    }
+  })
+
+  test("says why the folder's repository could not be linked", async ({ client, assert }) => {
+    const user = await createLicensedUser()
+    const project = await Project.create({ userId: user.id, name: 'Web' })
+    const autoLink = (candidates: { owner: string; name: string }[]) =>
+      client
+        .post(`/api/v1/projects/${project.id}/github/repository/auto`)
+        .json({ candidates })
+        .loginAs(user)
+    const github = mockGithub(() => Response.json({ message: 'Not Found' }, { status: 404 }))
+    try {
+      assert.deepEqual((await autoLink([])).body().autoLink, { status: 'no-candidate' })
+      assert.deepEqual((await autoLink([{ owner: 'acme', name: 'web' }])).body().autoLink, {
+        status: 'no-installation',
+        owner: 'acme',
+        name: 'web',
+      })
+      assert.lengthOf(github.calls, 0)
+
+      await GithubAppInstallation.create({
+        userId: user.id,
+        installationId: githubInstallationId,
+        accountLogin: 'acme',
+      })
+      assert.deepEqual((await autoLink([{ owner: 'acme', name: 'web' }])).body().autoLink, {
+        status: 'not-covered',
+        owner: 'acme',
+        name: 'web',
+        accountLogin: 'acme',
+      })
+      const settings = await client.get(`/api/v1/projects/${project.id}/github`).loginAs(user)
+      assert.isNull(settings.body().github.repository)
+
+      ;(await autoLink([{ owner: 'acme', name: 'bad name' }])).assertStatus(422)
+    } finally {
+      github.restore()
+    }
+    unconfigureGithubApp()
+    assert.deepEqual((await autoLink([{ owner: 'acme', name: 'web' }])).body().autoLink, {
+      status: 'unavailable',
+    })
+  })
+
+  test('a repository the person unlinked is not linked again on its own', async ({
+    client,
+    assert,
+  }) => {
+    const user = await createLicensedUser()
+    const project = await linkedProject(user.id, { agentAccess: false })
+    const github = mockGithub(() => Response.json({ id: Number(githubInstallationId) }))
+    try {
+      const autoLink = () =>
+        client
+          .post(`/api/v1/projects/${project.id}/github/repository/auto`)
+          .json({ candidates: [{ owner: 'acme', name: 'web' }] })
+          .loginAs(user)
+      ;(
+        await client.delete(`/api/v1/projects/${project.id}/github/repository`).loginAs(user)
+      ).assertStatus(200)
+      assert.deepEqual((await autoLink()).body().autoLink, { status: 'declined' })
+      assert.lengthOf(github.calls, 0)
+
+      // Linking by hand clears the refusal.
+      await client
+        .put(`/api/v1/projects/${project.id}/github/repository`)
+        .json({ installationId: project.githubInstallationId, owner: 'acme', name: 'web' })
+        .loginAs(user)
+      await project.refresh()
+      assert.isFalse(project.githubAutoLinkDeclined)
+    } finally {
+      github.restore()
+    }
+  })
+
   test('turns GitHub access for the agent on and off per project', async ({ client, assert }) => {
     const user = await createLicensedUser()
     const project = await Project.create({ userId: user.id, name: 'Web' })

@@ -13,6 +13,24 @@ export const linkGithubRepositoryValidator = vine.create({
     .regex(/^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/),
 })
 
+// The folder's repositories on GitHub, from its remotes, `origin` first.
+export const autoLinkGithubRepositoryValidator = vine.create({
+  candidates: vine
+    .array(
+      vine.object({
+        owner: vine
+          .string()
+          .trim()
+          .regex(/^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/),
+        name: vine
+          .string()
+          .trim()
+          .regex(/^(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/),
+      })
+    )
+    .maxLength(8),
+})
+
 export const updateGithubAgentAccessValidator = vine.create({
   enabled: vine.boolean(),
 })

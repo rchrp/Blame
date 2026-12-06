@@ -61,6 +61,10 @@ export function hostedRoutes() {
       router.get('/:projectId/github', [ProjectGithubController, 'show'])
       router.put('/:projectId/github/repository', [ProjectGithubController, 'linkRepository'])
       router.delete('/:projectId/github/repository', [ProjectGithubController, 'unlinkRepository'])
+      router.post('/:projectId/github/repository/auto', [
+        ProjectGithubController,
+        'autoLinkRepository',
+      ])
       router.put('/:projectId/github/agent-access', [ProjectGithubController, 'updateAgentAccess'])
       router.post('/:projectId/github/agent-token', [ProjectGithubController, 'agentToken'])
     })
