@@ -61,8 +61,8 @@ export function PracticesPage() {
   useMarkCodePracticeAnalysisViewed(analysis)
 
   return (
-    <div className="project-page-top flex flex-1 flex-col items-center px-4 pb-4 lg:px-6 lg:pb-6">
-      <div className="flex w-full max-w-3xl flex-col gap-4">
+    <div className="project-page-top flex h-svh min-h-0 min-w-0 flex-col items-center overflow-y-auto md:h-[calc(100svh_-_1rem)] px-4 pb-4 lg:px-6 lg:pb-6">
+      <div className="flex w-full max-w-3xl shrink-0 flex-col gap-4">
         <div>
           <h2 className="project-page-title">
             Code practices

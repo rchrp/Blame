@@ -25,7 +25,7 @@ export function KanbanBoard({
     >
       <div
         className={cn(
-          "grid h-full auto-rows-[minmax(0,1fr)] gap-3 px-px pt-px pb-3",
+          "grid h-full auto-rows-[minmax(0,1fr)] gap-3 p-px",
           gridClassName
         )}
       >
