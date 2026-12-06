@@ -180,6 +180,8 @@ export type WindowControls = {
   minimize(): Promise<void>;
   onFocused(callback: (focused: boolean) => void): () => void;
   onMaximized(callback: (maximized: boolean) => void): () => void;
+  // macOS: shows or hides the window's own buttons.
+  setButtonsVisible(visible: boolean): void;
   setPresentation(input: WindowPresentationInput): Promise<boolean>;
   toggleMaximize(): Promise<void>;
 };

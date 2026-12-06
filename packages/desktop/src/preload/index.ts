@@ -313,6 +313,8 @@ const api: BlameDesktopApi = {
       ipcRenderer.on("window:focused", handler);
       return () => ipcRenderer.removeListener("window:focused", handler);
     },
+    setButtonsVisible: (visible) =>
+      ipcRenderer.send("window:set-buttons-visible", visible),
     setPresentation: (input) =>
       ipcRenderer.invoke("window:set-presentation", input),
     toggleMaximize: () => ipcRenderer.invoke("window:toggle-maximize"),

@@ -3,6 +3,7 @@ import * as React from "react"
 import { ProjectRunnerProvider } from "@/components/backlog/board/project-runner-context"
 import { EpicSwitcher } from "@/components/orchestrator/epic-switcher"
 import { SiteHeader } from "@/components/layout/site-header"
+import { FloatingSidebar } from "@/components/layout/floating-sidebar"
 import { WindowShell } from "@/components/layout/window-shell"
 import {
   KeyboardShortcutsDialog,
@@ -48,6 +49,7 @@ export function AppLayout({
   const headerTitle =
     pathname === "/chat" ? (quickChats.activeChat?.title ?? title) : title
   const [windowShellOpen, setWindowShellOpen] = React.useState(false)
+  const [floatingSidebarOpen, setFloatingSidebarOpen] = React.useState(false)
 
   return (
     <ProjectRunnerProvider>
@@ -70,7 +72,11 @@ export function AppLayout({
             opacity: 0.42,
           }}
         />
-        <AppSidebar pathname={pathname} variant="inset" />
+        <AppSidebar
+          pathname={pathname}
+          variant="inset"
+          data-floating={floatingSidebarOpen}
+        />
         <SidebarInset
           data-window-shell-inset
           data-window-shell-open={windowShellOpen}
@@ -96,6 +102,10 @@ export function AppLayout({
           )}
         </SidebarInset>
         <WindowShell open={windowShellOpen} onOpenChange={setWindowShellOpen} />
+        <FloatingSidebar
+          open={floatingSidebarOpen}
+          onOpenChange={setFloatingSidebarOpen}
+        />
         <KeyboardShortcutsDialog
           open={shortcuts.helpOpen}
           onOpenChange={shortcuts.setHelpOpen}

@@ -10,6 +10,10 @@ const macosButtonPositions: Record<MainWindowRole, { x: number; y: number }> = {
   workspace: { x: 18, y: 19 },
 };
 
+export function macosButtonPosition(role: MainWindowRole) {
+  return macosButtonPositions[role];
+}
+
 // macOS keeps its own window buttons, over the page: titleBarOverlay tells
 // the page how much room they take (env(titlebar-area-x), 0 in full screen).
 // Windows and Linux have no frame, and the page draws the buttons.

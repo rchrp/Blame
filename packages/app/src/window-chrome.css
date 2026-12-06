@@ -19,12 +19,53 @@
   transition: padding-left 200ms linear;
 }
 
-/* With the sidebar away, the page header is the row under the buttons. */
-[data-blame-platform="darwin"]
-  [data-slot="sidebar"][data-state="collapsed"]
-  ~ [data-slot="sidebar-inset"]
-  [data-window-header-row] {
-  padding-left: max(1.5rem, calc(env(titlebar-area-x, 0px) - 0.25rem));
+/* macOS, sidebar collapsed: the window's buttons are hidden, and the sidebar
+   floats over the page from the left edge. It is the same sidebar, laid over
+   the page instead of beside it: the page does not move. Its buttons come
+   back with it, on its top row. */
+[data-slot="sidebar-container"][data-floating="true"] {
+  left: 0;
+  transition-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-slot="sidebar-container"][data-floating="true"]
+  [data-slot="sidebar-inner"] {
+  border-radius: 0.75rem;
+  background-color: color-mix(in oklab, var(--background) 72%, transparent);
+  background-image: linear-gradient(var(--sidebar), var(--sidebar));
+  -webkit-backdrop-filter: blur(30px) saturate(1.5);
+  backdrop-filter: blur(30px) saturate(1.5);
+  box-shadow:
+    0 0 0 1px color-mix(in oklab, var(--foreground) 9%, transparent),
+    0 24px 64px -12px rgb(0 0 0 / 0.55);
+}
+
+/* A drag area takes the pointer from the page: while the sidebar floats,
+   none does, so the pointer is seen wherever it goes and the panel can close. */
+body:has([data-slot="sidebar-container"][data-floating="true"])
+  [data-window-drag] {
+  -webkit-app-region: no-drag;
+}
+
+[data-floating-sidebar-trigger] {
+  position: fixed;
+  left: 0;
+  z-index: 60;
+  -webkit-app-region: no-drag;
+}
+
+/* The edge is crossed on the way elsewhere; the corner is where the window
+   buttons were, and a pointer thrown there opens the panel at once. */
+[data-floating-sidebar-trigger="edge"] {
+  top: 1.375rem;
+  bottom: 0;
+  width: 0.5rem;
+}
+
+[data-floating-sidebar-trigger="corner"] {
+  top: 0;
+  width: 3rem;
+  height: 1.375rem;
 }
 
 /* Windows and Linux: the buttons slide in above the page. A drag area takes
