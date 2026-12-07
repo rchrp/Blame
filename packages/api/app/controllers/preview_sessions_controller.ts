@@ -456,7 +456,7 @@ function requiredSha256(value: unknown) {
   return sha256
 }
 
-function runtimeErrorResponse(context: HttpContext, error: unknown) {
+export function runtimeErrorResponse(context: HttpContext, error: unknown) {
   const { response } = context
   if (error instanceof InvalidPreviewRequestError) {
     return response.badRequest({

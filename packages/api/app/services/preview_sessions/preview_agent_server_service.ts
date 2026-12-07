@@ -149,6 +149,7 @@ export default class PreviewAgentServerService {
     sessionId: string,
     githubAccess: AgentGithubAccess = 'off'
   ): Promise<AgentServerGrant> {
+    await this.assertOwner(ownerUserId, sessionId)
     return this.lock.withLock(sessionId, async ({ fencingToken }) => {
       const { handle, storyId } = await this.runningHandle(ownerUserId, sessionId)
       fenceRuntimeHandle(handle, fencingToken)
@@ -189,6 +190,7 @@ export default class PreviewAgentServerService {
     sessionId: string,
     input: LaunchInput
   ): Promise<AgentServerGrant | { needsProject: true }> {
+    await this.assertOwner(ownerUserId, sessionId)
     return this.lock.withLock(sessionId, async ({ fencingToken }) => {
       const { handle, storyId, runnerVersion } = await this.runningHandle(ownerUserId, sessionId)
       fenceRuntimeHandle(handle, fencingToken)
@@ -314,6 +316,7 @@ export default class PreviewAgentServerService {
       gitEmail?: string
     }
   ) {
+    await this.assertOwner(ownerUserId, sessionId)
     return this.lock.withLock(sessionId, async ({ fencingToken }) => {
       const { handle, storyId } = await this.runningHandle(ownerUserId, sessionId)
       fenceRuntimeHandle(handle, fencingToken)
@@ -341,6 +344,7 @@ export default class PreviewAgentServerService {
     sessionId: string,
     input: { projectId: string; targetBranch?: string; branch: string }
   ) {
+    await this.assertOwner(ownerUserId, sessionId)
     return this.lock.withLock(sessionId, async ({ fencingToken }) => {
       const { handle, storyId } = await this.runningHandle(ownerUserId, sessionId)
       fenceRuntimeHandle(handle, fencingToken)
@@ -417,6 +421,7 @@ export default class PreviewAgentServerService {
    * as a download.
    */
   async exportProject(ownerUserId: string, sessionId: string, branch: string) {
+    await this.assertOwner(ownerUserId, sessionId)
     return this.lock.withLock(sessionId, async ({ fencingToken }) => {
       const { handle } = await this.runningHandle(ownerUserId, sessionId)
       fenceRuntimeHandle(handle, fencingToken)
@@ -486,6 +491,7 @@ export default class PreviewAgentServerService {
   }
 
   async stop(ownerUserId: string, sessionId: string) {
+    await this.assertOwner(ownerUserId, sessionId)
     return this.lock.withLock(sessionId, async ({ fencingToken }) => {
       const session = await this.repository.get(sessionId)
       if (!session || session.ownerUserId !== ownerUserId) {
@@ -533,6 +539,14 @@ export default class PreviewAgentServerService {
       })
     }
     return { handle, storyId: session.userStoryId, runnerVersion: session.runnerVersion }
+  }
+
+  /** Before the lock: taking it bumps the session's fencing token. */
+  private async assertOwner(ownerUserId: string, sessionId: string) {
+    const session = await this.repository.get(sessionId)
+    if (!session || session.ownerUserId !== ownerUserId) {
+      throw denied('This cloud sandbox is unavailable.')
+    }
   }
 
   private async ownedSession(ownerUserId: string, sessionId: string) {

@@ -60,6 +60,7 @@ export default class PreviewComponentPreviewService {
   }
 
   async start(ownerUserId: string, sessionId: string, input: ComponentPreviewSandboxStart) {
+    await this.assertOwner(ownerUserId, sessionId)
     return this.lock.withLock(sessionId, async ({ fencingToken }) => {
       const handle = await this.readyHandle(ownerUserId, sessionId)
       fenceRuntimeHandle(handle, fencingToken)
@@ -91,6 +92,7 @@ export default class PreviewComponentPreviewService {
   }
 
   async stop(ownerUserId: string, sessionId: string) {
+    await this.assertOwner(ownerUserId, sessionId)
     return this.lock.withLock(sessionId, async ({ fencingToken }) => {
       const handle = await this.ownedHandle(ownerUserId, sessionId)
       if (!handle) return { stopped: false }
@@ -125,6 +127,14 @@ export default class PreviewComponentPreviewService {
           capabilityExpiresAt: new Date(capability.expiresAt * 1000).toISOString(),
         },
       ],
+    }
+  }
+
+  /** Before the lock: taking it bumps the session's fencing token. */
+  private async assertOwner(ownerUserId: string, sessionId: string) {
+    const session = await this.repository.get(sessionId)
+    if (!session || session.ownerUserId !== ownerUserId) {
+      throw denied('This preview is unavailable.')
     }
   }
 

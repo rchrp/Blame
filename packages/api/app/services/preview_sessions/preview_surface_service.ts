@@ -13,6 +13,9 @@ export default class PreviewSurfaceService {
   ) {
     displayActionCommand(args)
     const repository = new PreviewSessionRepository()
+    // Before the lock: taking it bumps the session's fencing token.
+    const owned = await repository.get(sessionId)
+    if (!owned || owned.ownerUserId !== ownerUserId) throw denied('This preview is unavailable.')
     return new PreviewDistributedLock().withLock(sessionId, async ({ fencingToken }) => {
       const session = await repository.get(sessionId)
       if (!session || session.ownerUserId !== ownerUserId)

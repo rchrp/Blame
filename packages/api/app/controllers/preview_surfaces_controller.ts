@@ -1,8 +1,10 @@
 import type { HttpContext } from '@adonisjs/core/http'
 import PreviewSurfaceService from '#services/preview_sessions/preview_surface_service'
+import { runtimeErrorResponse } from '#controllers/preview_sessions_controller'
 
 export default class PreviewSurfacesController {
-  async action({ auth, request, params, response }: HttpContext) {
+  async action(context: HttpContext) {
+    const { auth, request, params, response } = context
     const body: unknown = request.all()
     if (!body || typeof body !== 'object' || Array.isArray(body))
       return response.badRequest({ message: 'Invalid screen action.' })
@@ -16,11 +18,16 @@ export default class PreviewSurfacesController {
       JSON.stringify(args).length > 70000
     )
       return response.badRequest({ message: 'Invalid screen action.' })
-    return new PreviewSurfaceService().action(
-      auth.getUserOrFail().id,
-      params.id,
-      serviceId,
-      args as Record<string, unknown>
-    )
+    try {
+      return await new PreviewSurfaceService().action(
+        auth.getUserOrFail().id,
+        params.id,
+        serviceId,
+        args as Record<string, unknown>
+      )
+    } catch (error) {
+      // An unavailable or foreign preview answers 403, not a server error.
+      return runtimeErrorResponse(context, error)
+    }
   }
 }
