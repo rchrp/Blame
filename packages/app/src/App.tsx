@@ -33,8 +33,11 @@ import {
 } from "@/components/onboarding/loading-screen"
 import {
   useMinimumDuration,
+  useRuntimeOfferDone,
   useRuntimeOfferPending,
 } from "@/components/onboarding/onboarding-flow"
+import { RuntimeDownloadNote } from "@/components/onboarding/runtime-download-note"
+import { installRuntimeByDefault } from "@/lib/runtime-install-choice"
 import {
   OnboardingStage,
   type OnboardingScreen,
@@ -150,6 +153,7 @@ export function App() {
   )
   const runtime = useBlameRuntime()
   const runtimeOfferOpen = useRuntimeOfferPending(runtime.phase)
+  const runtimeOfferDone = useRuntimeOfferDone()
   // After the provider, before a first project: bring the other tools' setup.
   const importOffer = useAgentImportOffer(
     platform.agentImport,
@@ -216,9 +220,24 @@ export function App() {
     }),
     accountFlow.view
   )
+  // This computer's first run: the Blame Runtime installs from the first
+  // screen on, while the person signs in, connects a model and imports
+  // their tools (see docs/runtime-lifecycle.md).
+  const firstRun =
+    !runtimeOfferDone &&
+    onboardingScreen !== undefined &&
+    firstRunScreens.has(onboardingScreen)
   if (onboardingScreen) {
     return (
-      <OnboardingStage screen={onboardingScreen}>
+      <OnboardingStage
+        screen={onboardingScreen}
+        footer={
+          firstRun && onboardingScreen !== "runtime-setup" ? (
+            <RuntimeDownloadNote />
+          ) : null
+        }
+      >
+        {firstRun ? <InstallRuntimeByDefault /> : null}
         {/* Connecting a provider goes through the engine host. */}
         <EngineConnection />
         {onboardingElement(onboardingScreen, accountFlow, closePremium)}
@@ -265,6 +284,18 @@ export function App() {
       </BacklogStoreProvider>
     </TooltipProvider>
   )
+}
+
+const firstRunScreens = new Set<OnboardingScreen>([
+  "connect",
+  "ai-setup",
+  "import-setup",
+  "runtime-setup",
+])
+
+function InstallRuntimeByDefault() {
+  React.useEffect(() => installRuntimeByDefault(), [])
+  return null
 }
 
 function resolveOnboardingScreen(input: {

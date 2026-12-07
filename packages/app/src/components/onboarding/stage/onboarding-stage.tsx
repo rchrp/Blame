@@ -51,9 +51,12 @@ export function useOnboardingStage() {
 // top, so the scene never reloads between steps.
 export function OnboardingStage({
   children,
+  footer,
   screen,
 }: {
   children: React.ReactNode
+  // Stays in place while the screens cross-fade above it.
+  footer?: React.ReactNode
   screen: OnboardingScreen
 }) {
   const controllerRef = React.useRef<HeroSceneController | null>(null)
@@ -112,6 +115,7 @@ export function OnboardingStage({
               </motion.div>
             </AnimatePresence>
           </LayoutGroup>
+          {footer}
         </main>
       </TooltipProvider>
     </OnboardingStageContext.Provider>

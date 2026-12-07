@@ -34,8 +34,10 @@ export function useMinimumDuration(active: boolean, minimumMs: number) {
   return active || !elapsed
 }
 
-// The Blame Runtime step closes the first-run flow. It is offered once per
-// computer, and only while the runtime is not already working.
+// The Blame Runtime step closes the first-run flow. The install itself
+// starts with the first screen (see App); the step shows how it goes. It
+// is shown once per computer, and only while the runtime is not installed
+// and working.
 const runtimeOfferKey = "blame.runtime-offer-done.v1"
 let runtimeOfferDone = readRuntimeOfferDone()
 
@@ -58,11 +60,28 @@ export function finishRuntimeOffer() {
   emit()
 }
 
-export function useRuntimeOfferPending(phase: string) {
-  const done = React.useSyncExternalStore(
+/** Whether this computer's first run reached its end (the Runtime step). */
+export function useRuntimeOfferDone() {
+  return React.useSyncExternalStore(
     subscribe,
     () => runtimeOfferDone,
     () => true
   )
-  return !done && ["checking", "missing", "needs-repair"].includes(phase)
+}
+
+// Phases the Runtime step has something to say about: not installed yet,
+// installing, failed, broken, or not possible here. Installed (stopped,
+// updating) or working: nothing.
+const runtimeStepPhases = new Set([
+  "checking",
+  "missing",
+  "installing",
+  "repairing",
+  "needs-repair",
+  "unsupported",
+])
+
+export function useRuntimeOfferPending(phase: string) {
+  const done = useRuntimeOfferDone()
+  return !done && runtimeStepPhases.has(phase)
 }
