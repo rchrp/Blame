@@ -13,6 +13,13 @@ export const engineProviderIds = [
   'gemini',
   'openrouter',
   'openai-compatible',
+  'deepseek',
+  'mistral',
+  'xai',
+  'moonshotai',
+  'zai',
+  'minimax',
+  'groq',
 ] as const
 
 export type EngineProviderId = (typeof engineProviderIds)[number]

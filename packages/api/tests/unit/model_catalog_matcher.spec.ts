@@ -23,6 +23,24 @@ test.group('model catalog matcher', () => {
     assert.equal(match?.confidence, 1)
   })
 
+  test("finds a model maker's own model under its OpenRouter author", ({ assert }) => {
+    const matcher = new ModelCatalogMatcher([
+      openRouterModel('x-ai/grok-4.7', 'Grok 4.7'),
+      openRouterModel('z-ai/glm-5.4', 'GLM 5.4'),
+      openRouterModel('mistralai/mistral-large-latest', 'Mistral Large'),
+    ])
+
+    for (const [providerId, modelId, expected] of [
+      ['xai', 'grok-4.7', 'x-ai/grok-4.7'],
+      ['zai', 'glm-5.4', 'z-ai/glm-5.4'],
+      ['mistral', 'mistral-large-latest', 'mistralai/mistral-large-latest'],
+    ]) {
+      const match = matcher.match(providerId, catalogModel(modelId, modelId))
+      assert.equal(match?.model.id, expected, providerId)
+      assert.equal(match?.confidence, 1, providerId)
+    }
+  })
+
   test('uses a unique normalized display name when ids differ', ({ assert }) => {
     const matcher = new ModelCatalogMatcher([
       openRouterModel('google/gemini-3.1-pro', 'Gemini 3.1 Pro Preview'),

@@ -61,11 +61,13 @@ test.group('provider credentials', (group) => {
         .json({ providerId, apiKey: 'sk-test' })
       response.assertStatus(422)
     }
-    const response = await client
-      .post('/api/v1/providers/credentials')
-      .loginAs(user)
-      .json({ providerId: 'chatgpt', apiKey: 'sk-test' })
-    response.assertStatus(200)
+    for (const providerId of ['chatgpt', 'deepseek', 'moonshotai', 'zai', 'groq']) {
+      const response = await client
+        .post('/api/v1/providers/credentials')
+        .loginAs(user)
+        .json({ providerId, apiKey: 'sk-test' })
+      response.assertStatus(200)
+    }
   })
 
   test('resolves credentials for the owner only and deletes them', async ({ client, assert }) => {

@@ -6,12 +6,19 @@ export type OpenRouterMatch = {
 }
 
 // The engine's providers whose model ids carry no author; OpenRouter's do.
+// Groq's carry the author of the open model they host (`openai/gpt-oss-120b`).
 const providerAuthors: Record<string, string[]> = {
   'anthropic': ['anthropic'],
   'claude-code': ['anthropic'],
   'chatgpt': ['openai'],
   'gemini': ['google'],
   'openai': ['openai'],
+  'deepseek': ['deepseek'],
+  'mistral': ['mistralai'],
+  'xai': ['x-ai'],
+  'moonshotai': ['moonshotai'],
+  'zai': ['z-ai'],
+  'minimax': ['minimax'],
 }
 
 export class ModelCatalogMatcher {
