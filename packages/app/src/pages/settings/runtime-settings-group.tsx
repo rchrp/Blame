@@ -42,6 +42,11 @@ function RuntimeSettingsGroup() {
   const runtime = useBlameRuntime()
   const busy = runtimeBusy(runtime.phase)
   const ready = runtime.phase === "ready"
+  // A failed install or repair says why; only the person tries again.
+  const failure =
+    !busy && runtime.failure && runtime.failure.operation !== "check"
+      ? runtime.failure.detail.split("\n").at(-1)
+      : undefined
 
   return (
     <SettingsGroup
@@ -67,12 +72,16 @@ function RuntimeSettingsGroup() {
             {busy ? runtimeProgressText(runtime.progress) : runtimePhaseLabel(runtime.phase)}
           </span>
         }
-        description={runtime.report?.runtime ?? "Blame Runtime"}
+        description={
+          failure
+            ? `Last attempt failed: ${failure}`
+            : (runtime.report?.runtime ?? "Blame Runtime")
+        }
       >
         {busy ? <LoaderCircleIcon className="size-4 animate-spin text-muted-foreground" /> : null}
         {!busy && runtime.phase === "missing" && runtime.canInstall ? (
           <Button type="button" onClick={() => void runtime.install()}>
-            Install
+            {failure ? "Try again" : "Install"}
           </Button>
         ) : null}
         {!busy && runtime.phase === "needs-repair" ? (

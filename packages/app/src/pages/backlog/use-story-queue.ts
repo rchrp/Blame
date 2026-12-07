@@ -142,7 +142,16 @@ export function useStoryQueue(backlog: ReturnType<typeof useBacklogStore>) {
       told.current.add(key)
       const { reason } = wait
       if (reason.kind === "needs-runtime")
-        promptInstall({ storyTitle: wait.title })
+        // Ask, never switch on its own: install the runtime (the story
+        // waits for it) or run just this story Direct.
+        promptInstall({
+          storyTitle: wait.title,
+          onRunDirect: () =>
+            void backlog
+              .update(storyById(backlog, wait.storyId), { runMode: "direct" })
+              .then(() => refreshStoryService(engine, wait.projectId))
+              .catch(() => undefined),
+        })
       else if (reason.kind === "no-model")
         toast.error("User story stayed in Agent Queue", {
           description: "Choose a model before starting queued user stories.",

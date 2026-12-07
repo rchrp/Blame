@@ -130,7 +130,7 @@ function operation(
       phase: runtimeOperationPhase(event.operation),
       progress: event.progress ?? (state.operation ? state.progress : undefined),
     }
-  const { operation: _operation, progress: _progress, ...rest } = state
+  const rest: RuntimeLifecycle = { ...state, operation: undefined, progress: undefined }
   if (event.state !== "failed")
     return event.state === "succeeded"
       ? { ...rest, failure: undefined, phase: "ready" }
