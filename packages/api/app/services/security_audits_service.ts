@@ -29,10 +29,11 @@ export default class SecurityAuditsService {
   async save(userId: string, projectId: string, auditId: string, value: unknown) {
     await new ProjectsService().findForUser(userId, projectId)
     const snapshot = securityAuditSnapshot(value, projectId, auditId)
-    let audit = await SecurityAudit.query()
-      .where('projectId', projectId)
-      .where('id', auditId)
-      .first()
+    let audit = await SecurityAudit.find(auditId)
+    // Audit ids are global: one of another project is neither read nor replaced.
+    if (audit && audit.projectId !== projectId) {
+      throw new Exception('Security audit not found', { status: 404, code: 'E_ROW_NOT_FOUND' })
+    }
     if (audit && audit.sequence >= snapshot.sequence) return audit.payload
     if (!audit) {
       audit = new SecurityAudit()
