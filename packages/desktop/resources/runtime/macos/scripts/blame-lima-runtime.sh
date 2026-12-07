@@ -130,6 +130,19 @@ test_vm_present() {
   [ -n "$(vm_json)" ]
 }
 
+# A create that stopped part way (the app quit during the download) leaves
+# an instance with no disk: it is not installed yet. Starting it downloads
+# the image, which resumes the install.
+test_vm_has_disk() {
+  vm_directory="$lima_state_home/$vm_name"
+  for disk_file in disk diffdisk basedisk; do
+    if [ -e "$vm_directory/$disk_file" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
 test_vm_running() {
   [ "$(vm_status)" = "Running" ]
 }
@@ -198,7 +211,7 @@ runtime_status() {
     return
   fi
   append_check "$(new_check "lima" "available")"
-  if ! test_vm_present; then
+  if ! test_vm_present || ! test_vm_has_disk; then
     append_check "$(new_check "vm" "missing" "$vm_action")"
     write_status "missing" "$vm_action"
     return
@@ -397,6 +410,22 @@ create_vm() {
   fi
 }
 
+# Finishes an interrupted create: `limactl start` downloads the missing
+# image (into Lima's cache, where an earlier partial download is not
+# reused) and boots the VM.
+resume_vm_download() {
+  write_runtime_progress "downloading"
+  with_lima_environment start --tty=false "$vm_name" &
+  start_process_id=$!
+  monitor_lima_download "$start_process_id"
+  if wait "$start_process_id"; then
+    write_runtime_progress "installing"
+    return
+  else
+    return "$?"
+  fi
+}
+
 # macOS shlock claims a PID file atomically and recovers dead owners. This
 # also orders a detached stop from the previous app against the next start.
 lock_lifecycle() {
@@ -438,6 +467,8 @@ ensure_vm() {
   mkdir -p "$lima_state_home"
   if ! test_vm_present; then
     create_vm
+  elif ! test_vm_has_disk; then
+    resume_vm_download
   fi
   if ! test_vm_running; then
     write_runtime_progress "starting"
