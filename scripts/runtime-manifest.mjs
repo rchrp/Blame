@@ -247,6 +247,36 @@ function resolvePrebuiltArtifact(
   configuredSha256,
   published,
 ) {
+  const artifact = resolvePrebuiltLocation(
+    architecture,
+    fileName,
+    baseUrl,
+    explicitUrl,
+    explicitSha256,
+    configuredSha256,
+    published,
+  );
+  if (!artifact) return undefined;
+  // The app tells people how much it downloads: only the published size of
+  // this very file (same checksum) is trusted for that.
+  const size =
+    published?.sha256?.toLowerCase() === artifact.sha256?.toLowerCase() &&
+    Number.isSafeInteger(published?.size) &&
+    published.size > 0
+      ? published.size
+      : undefined;
+  return size ? { ...artifact, size } : artifact;
+}
+
+function resolvePrebuiltLocation(
+  architecture,
+  fileName,
+  baseUrl,
+  explicitUrl,
+  explicitSha256,
+  configuredSha256,
+  published,
+) {
   assertExplicitArtifactChecksum(explicitUrl, explicitSha256, architecture);
   if (explicitUrl) return { url: explicitUrl, sha256: explicitSha256 };
   const configuredUrl = derivedUrl(baseUrl, fileName, configuredSha256);

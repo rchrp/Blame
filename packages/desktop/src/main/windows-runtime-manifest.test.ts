@@ -23,6 +23,7 @@ import {
 const execFileAsync = promisify(execFile);
 
 type RootfsSpec = {
+  size?: number;
   kind?: string;
   sha256?: string;
   url?: string;
@@ -219,7 +220,9 @@ test("uses published immutable artifacts for release packaging", async () => {
   const sha256 = "a".repeat(64);
   const publishedRuntime = {
     artifacts: {
-      macos: { x86_64: { sha256, url: "https://cdn.test/macos.qcow2" } },
+      macos: {
+        x86_64: { sha256, size: 980287488, url: "https://cdn.test/macos.qcow2" },
+      },
       windows: { amd64: { sha256, url: "https://cdn.test/windows.tar.gz" } },
     },
   };
@@ -240,6 +243,9 @@ test("uses published immutable artifacts for release packaging", async () => {
     const macos = await readRuntimeManifest(runtimeRoot, "macos");
     assert.equal(windows.rootfs?.amd64.url, "https://cdn.test/windows.tar.gz");
     assert.equal(macos.images?.x86_64.url, "https://cdn.test/macos.qcow2");
+    // The app says how much it downloads from the published size only.
+    assert.equal(macos.images?.x86_64.size, 980287488);
+    assert.equal(windows.rootfs?.amd64.size, undefined);
   } finally {
     await rm(testRoot, { force: true, recursive: true });
   }
@@ -375,6 +381,9 @@ case "$1" in
     sleep 2
     mv "$cache/data.tmp.1.1" "$cache/data"
     touch "$state/present"
+    # Lima keeps the VM's disk in its instance folder.
+    mkdir -p "$LIMA_HOME/BlameRuntime"
+    touch "$LIMA_HOME/BlameRuntime/disk"
     ;;
   start) touch "$state/running" ;;
   shell)
