@@ -41,8 +41,9 @@ export default class ProjectGithubService {
   }
 
   async linkRepository(userId: string, projectId: string, input: LinkGithubRepositoryInput) {
-    const { client } = requiredGithubAppClient()
+    // Another account's project is refused before saying how this server is set up.
     const project = await new ProjectsService().findForUser(userId, projectId)
+    const { client } = requiredGithubAppClient()
     const installation = await GithubAppInstallation.query()
       .where('id', input.installationId)
       .where('userId', userId)
@@ -153,8 +154,9 @@ export default class ProjectGithubService {
   }
 
   async issueAgentToken(userId: string, projectId: string, level: AgentTokenLevel) {
-    const { client } = requiredGithubAppClient()
+    // Another account's project is refused before saying how this server is set up.
     const project = await new ProjectsService().findForUser(userId, projectId)
+    const { client } = requiredGithubAppClient()
     if (!project.githubAgentAccess) {
       throw new Exception('GitHub access for the agent is turned off for this project.', {
         status: 403,
