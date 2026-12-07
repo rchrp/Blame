@@ -192,6 +192,7 @@ The [harness study](https://blame.so/research/light-semantic-harness-study.pdf) 
 - **Cloud Sandboxes.** With Blame Cloud, a task's agent and app can also run in the cloud, so the task keeps going while your computer sleeps.
 - **Epics.** In **Orchestrator**, describe a goal and the orchestrator plans it as tasks, with dependencies when one needs another, and starts their agents. It merges a finished task into the epic's branch only when the harness verified its checks, and you can make it ask before each launch and merge. You merge the epic into your branch yourself.
 - **A model per task.** Pick each task's model, or let smart selection choose one by estimated cost and intelligence.
+- **Smart compaction.** A long conversation is summarized once that costs less than rereading its history on every request, worked out from the model's price, instead of at a fixed share of the context. Your own messages are kept word for word.
 - **Code Practices.** Hold every agent to your conventions, or to a stricter engineering standard, project by project.
 - **Ultra mode.** Switch it on for a message and the agent can run four read-only helpers at a time: they read the code, the web, or the current changes, and each hands back a short report with references. It is not available with Claude Code. The lead agent stays responsible for the work.
 - **Your servers.** Run a task on a Linux server of yours, over SSH: its worktree, agent, and app run there, and keep going while your computer sleeps.

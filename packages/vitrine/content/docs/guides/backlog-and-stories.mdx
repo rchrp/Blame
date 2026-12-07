@@ -42,6 +42,15 @@ To stop an agent, open **Stop Agent** on the story: **Pause**, **Pause & Give Fe
 
 When the agent hands the work back, the story moves to **In Review**. See [Review and merge](/docs/guides/review-and-merge).
 
+## Long conversations: compaction
+
+As the context fills, Blame summarizes older steps so the agent keeps working without losing the thread. Your own messages are kept word for word after the summary. The story's context gauge opens **Compaction**:
+
+- **Smart**, the default, compacts once a summary costs less than rereading the whole history on every request, at a pause between steps. It works this out from the model's price and how fast the conversation grows, and usually compacts long before the context is full.
+- **Threshold** compacts when the context reaches the size you pick.
+
+A local or free model costs nothing per token, so it compacts near its context. A change applies from the next message.
+
 ## Specialist agents
 
 One lead agent stays responsible for each story. When you ask for it, in the story or in a comment, the lead agent can consult a specialist, who advises without editing:

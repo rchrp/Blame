@@ -63,6 +63,12 @@ Provider keys are encrypted. Without an account, the key that encrypts them is h
 
 Choose **OpenAI Compatible**, then enter the endpoint's **Base URL** (for example `https://provider.example/v1`) and at least one **Model ID**.
 
+## Use a model on this computer
+
+Under **OpenAI Compatible**, Blame lists the model servers running on your computer, under **On this computer**: llama.cpp, Ollama, and LM Studio. Pick one to fill in its address and its models. A key is optional.
+
+Blame reads the context each model is loaded with, which is often smaller than the most the model supports, and warns you below 64K tokens, which is short for an agent. When a conversation outgrows that context, its summary is written in parts. Each reply shows its speed in tokens per second.
+
 ## Choose the models
 
 **Settings → Models & Providers → Default models** sets two models:
