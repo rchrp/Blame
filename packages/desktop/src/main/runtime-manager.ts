@@ -39,6 +39,8 @@ export type RuntimeDependencyIssue = {
   update?: boolean;
   // Installed VM is stopped; starting it is not a repair.
   start?: boolean;
+  // The runtime's own check that failed (`wsl`, `vm`, `agent`...).
+  check?: string;
 };
 
 type ManagedRuntimeCheckName =
@@ -562,13 +564,16 @@ function managedRuntimeCheckIssue(
   runtimeStatus: RuntimeState,
   fallbackAction?: string,
 ) {
-  return runtimeIssue(
-    runtimeDependencyName(check.name),
-    runtimeDependencyStatus(check.status),
-    undefined,
-    runtimeStatusForCheck(check, runtimeStatus),
-    check.action ?? fallbackAction,
-  );
+  return {
+    ...runtimeIssue(
+      runtimeDependencyName(check.name),
+      runtimeDependencyStatus(check.status),
+      undefined,
+      runtimeStatusForCheck(check, runtimeStatus),
+      check.action ?? fallbackAction,
+    ),
+    check: check.name,
+  };
 }
 
 function runtimeDependencyName(

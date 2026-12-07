@@ -181,7 +181,8 @@ export type {
 // The Blame Runtime (Lima on macOS, WSL on Windows, containerd on Linux)
 // that runs local container previews.
 export type RuntimeStatusReport = {
-  issues: { action?: string; name: string; status: string }[]
+  // `check` names the runtime's own check that failed (`wsl`, `vm`...).
+  issues: { action?: string; check?: string; name: string; status: string }[]
   platform: string
   runtime: string
   status: "ready" | "missing" | "repairable" | "unsupported" | "broken"

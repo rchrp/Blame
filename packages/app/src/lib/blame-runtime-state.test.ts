@@ -2,7 +2,6 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import {
-  automaticRuntimeOperation,
   runtimeBlocksNewRuns,
   runtimePhaseFromReport,
   runtimeProgressText,
@@ -26,48 +25,10 @@ test("reads the runtime report as one phase", () => {
 })
 
 test("leaves a stopped VM stopped until a story needs it", () => {
-  assert.equal(automaticRuntimeOperation({ autoRepairTried: false, canInstall: true, localRunsActive: 0, phase: "stopped" }), undefined)
   assert.equal(runtimeOperationTitle("start"), "Starting Blame Runtime")
   assert.equal(runtimeBlocksNewRuns("stopped"), true)
   assert.equal(runtimeBlocksNewRuns("starting"), true)
   assert.equal(runtimeBusy("starting"), true)
-})
-
-test("updates only once no local story is running", () => {
-  const base = { autoRepairTried: false, canInstall: true }
-  assert.equal(
-    automaticRuntimeOperation({ ...base, localRunsActive: 2, phase: "update-pending" }),
-    undefined
-  )
-  assert.equal(
-    automaticRuntimeOperation({ ...base, localRunsActive: 0, phase: "update-pending" }),
-    "update"
-  )
-})
-
-test("repairs on its own once, and never installs without asking", () => {
-  const base = { canInstall: true, localRunsActive: 0 }
-  assert.equal(
-    automaticRuntimeOperation({ ...base, autoRepairTried: false, phase: "needs-repair" }),
-    "repair"
-  )
-  assert.equal(
-    automaticRuntimeOperation({ ...base, autoRepairTried: true, phase: "needs-repair" }),
-    undefined
-  )
-  assert.equal(
-    automaticRuntimeOperation({ ...base, autoRepairTried: false, phase: "missing" }),
-    undefined
-  )
-  assert.equal(
-    automaticRuntimeOperation({
-      autoRepairTried: false,
-      canInstall: false,
-      localRunsActive: 0,
-      phase: "update-pending",
-    }),
-    undefined
-  )
 })
 
 test("holds new local stories while the runtime is busy", () => {

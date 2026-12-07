@@ -16,7 +16,7 @@ export type RuntimePhase =
   | "installing"
   | "updating"
   | "repairing"
-  // Something is wrong and the automatic repair did not fix it.
+  // Something is wrong: repaired when the person asks (never on its own).
   | "needs-repair"
   // This machine cannot run it (old Windows without WSL 2, for example).
   | "unsupported"
@@ -30,22 +30,6 @@ export function runtimePhaseFromReport(report: RuntimeStatusReport): RuntimePhas
   if (report.updateRequired) return "update-pending"
   if (report.status === "missing") return "missing"
   return "needs-repair"
-}
-
-// Work the app starts on its own, without asking. A stopped runtime stays
-// stopped until a local story needs it (see `start` in blame-runtime.tsx).
-export function automaticRuntimeOperation(input: {
-  autoRepairTried: boolean
-  canInstall: boolean
-  localRunsActive: number
-  phase: RuntimePhase
-}): RuntimeOperation | undefined {
-  if (!input.canInstall) return undefined
-  // Updating restarts the runtime: wait until no local story is using it.
-  if (input.phase === "update-pending")
-    return input.localRunsActive === 0 ? "update" : undefined
-  if (input.phase === "needs-repair" && !input.autoRepairTried) return "repair"
-  return undefined
 }
 
 // Phases during which a new local container story must wait.
