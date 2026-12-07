@@ -176,7 +176,7 @@ export const settingsSearchEntries: SettingsSearchEntry[] = [
     "models",
     "providers",
     "Provider connections",
-    "api key openai anthropic claude chatgpt openrouter gemini connect subscription"
+    "api key openai anthropic claude chatgpt openrouter gemini deepseek mistral xai grok moonshot kimi zai glm minimax groq connect subscription"
   ),
   entry("models", "manage-models", "Manage models", "hide show list visible"),
   entry(

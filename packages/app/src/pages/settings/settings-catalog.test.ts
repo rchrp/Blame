@@ -23,6 +23,8 @@ test("the search finds a setting by its name, its section or another word for it
   assert.equal(searchSettings("dark mode")[0]?.item, "theme")
   assert.equal(searchSettings("SKILL")[0]?.section, "skills")
   assert.equal(searchSettings("openai")[0]?.item, "providers")
+  assert.equal(searchSettings("deepseek")[0]?.item, "providers")
+  assert.equal(searchSettings("kimi")[0]?.item, "providers")
   assert.equal(searchSettings("beta")[0]?.item, "beta-channel")
   assert.equal(searchSettings("micro")[0]?.item, "microphone")
   // Every word must match somewhere.
