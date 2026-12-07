@@ -46,6 +46,11 @@ pub struct Meta {
     /// models.dev's `ETag` for it, for a conditional request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub etag: Option<String>,
+    /// The models.dev providers the copy was cut to ([`MODELS_DEV_KEYS`]
+    /// when it was fetched). A kept copy cut to other providers is not
+    /// used: it would leave a provider added since without its models.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub providers: Vec<String>,
 }
 
 /// One copy of the data, read. Cheap to share: [`LiveCatalog`] swaps a new

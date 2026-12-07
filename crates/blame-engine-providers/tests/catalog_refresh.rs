@@ -237,6 +237,40 @@ async fn a_kept_copy_older_than_the_snapshot_is_ignored() {
 }
 
 #[tokio::test]
+async fn a_kept_copy_cut_to_other_providers_is_ignored() {
+    // An older engine kept its copy cut to the providers it served then:
+    // used, it would leave a provider added since without models, and its
+    // `ETag` would keep it while models.dev does not change.
+    let dir = temp_dir("other-providers");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("models-dev.json"), with_new_model()).unwrap();
+    let meta = |providers: Value| {
+        json!({"fetched_at_ms": u64::MAX / 2, "etag": "\"kept\"", "providers": providers})
+            .to_string()
+    };
+    let old = json!(["anthropic", "openai", "google", "openrouter"]);
+    std::fs::write(dir.join("models-dev.meta.json"), meta(old)).unwrap();
+    let live = LiveCatalog::open(Some(dir.clone()), RefreshOptions::default());
+    assert_eq!(live.current().source(), CatalogSource::Snapshot);
+    assert!(listed(&live, "deepseek", "deepseek-v4-pro"));
+    // Without the list (an engine from before it was written), the same.
+    std::fs::write(
+        dir.join("models-dev.meta.json"),
+        json!({"fetched_at_ms": u64::MAX / 2, "etag": "\"kept\""}).to_string(),
+    )
+    .unwrap();
+    let live = LiveCatalog::open(Some(dir.clone()), RefreshOptions::default());
+    assert_eq!(live.current().source(), CatalogSource::Snapshot);
+    // Cut to the providers served now, it is used.
+    let served = json!(blame_engine_providers::catalog::MODELS_DEV_KEYS);
+    std::fs::write(dir.join("models-dev.meta.json"), meta(served)).unwrap();
+    let live = LiveCatalog::open(Some(dir.clone()), RefreshOptions::default());
+    assert_eq!(live.current().source(), CatalogSource::ModelsDev);
+    assert!(listed(&live, "anthropic", "claude-brand-new-1"));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test]
 async fn refreshes_close_together_send_one_request() {
     let mock = Mock::start(vec![models_dev(RECORDED, "\"v1\""), not_modified()]).await;
     let live = Arc::new(LiveCatalog::open(

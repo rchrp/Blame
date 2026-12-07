@@ -1,4 +1,17 @@
 {
   "fetched_at_ms": 1796603936926,
-  "etag": "W/\"2153a0df4ae27801735d999e8246e68d\""
+  "etag": "W/\"2153a0df4ae27801735d999e8246e68d\"",
+  "providers": [
+    "anthropic",
+    "openai",
+    "google",
+    "openrouter",
+    "deepseek",
+    "mistral",
+    "xai",
+    "moonshotai",
+    "zai",
+    "minimax",
+    "groq"
+  ]
 }

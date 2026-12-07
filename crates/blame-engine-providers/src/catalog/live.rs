@@ -2,7 +2,8 @@
 //! turn wait for the network.
 //!
 //! - **Start**: the copy in the cache directory if it is newer than the
-//!   snapshot compiled in, else the snapshot. Nothing is fetched to start.
+//!   snapshot compiled in and cut to the providers this build serves, else
+//!   the snapshot. Nothing is fetched to start.
 //! - **Refresh**: a conditional `GET` (`If-None-Match` with the copy's
 //!   `ETag`; models.dev answers `304` when nothing changed, and gzips the
 //!   body when it did). The new copy is cut to the served providers, read,
@@ -181,6 +182,7 @@ impl LiveCatalog {
         let meta = Meta {
             fetched_at_ms: now_ms(),
             etag,
+            providers: MODELS_DEV_KEYS.map(str::to_owned).to_vec(),
         };
         let catalog = Catalog::read(&data, meta, CatalogSource::ModelsDev)?;
         if catalog
@@ -265,10 +267,16 @@ fn served_sections(body: &[u8]) -> Result<String, String> {
     Ok(out)
 }
 
+/// The kept copy, unless it was cut to other providers than this build
+/// serves (one an older engine kept): the snapshot and the next refresh
+/// then stand in, and that refresh is not conditional on its `ETag`.
 fn read_cache(dir: &Path) -> Option<Catalog> {
-    let data = std::fs::read_to_string(dir.join(DATA_FILE)).ok()?;
     let meta: Meta =
         serde_json::from_str(&std::fs::read_to_string(dir.join(META_FILE)).ok()?).ok()?;
+    if meta.providers != MODELS_DEV_KEYS {
+        return None;
+    }
+    let data = std::fs::read_to_string(dir.join(DATA_FILE)).ok()?;
     Catalog::read(&data, meta, CatalogSource::ModelsDev).ok()
 }
 
