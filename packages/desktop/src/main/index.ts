@@ -56,6 +56,7 @@ import { setupPath } from "./host-tool-path";
 import { blameServerRemote, closeBlameServerLink } from "./blame-server-link";
 import { workspaceOnServer } from "./workspace-client";
 import { stopRuntimeInBackground } from "./runtime-manager";
+import { interruptRuntimeOperation } from "./runtime-power-setup.ts";
 import { stopAllDevices } from "./preview-devices/device-registry";
 import { runtimeHostPath, runtimeVmInternalPath } from "./workspace-runtime";
 import { registerAppActivityIpc } from "./app-activity-ipc";
@@ -736,8 +737,12 @@ async function cleanupApplication() {
   ]).then(() => undefined);
   await settleWithin(runtimeShutdown, runtimeShutdownTimeoutMs);
   await settleWithin(shutdownLocalApi(), runtimeShutdownTimeoutMs);
-  if (!workspaceOnServer())
+  if (!workspaceOnServer()) {
+    // An install under way stops with the app (its journal stays, so the
+    // next launch resumes it) instead of running on, orphaned.
+    interruptRuntimeOperation();
     stopRuntimeInBackground({ ...process.env, PATH: setupPath() });
+  }
   await settleWithin(flushLiveLogs(), logFlushTimeoutMs);
 }
 

@@ -226,3 +226,23 @@ test("a read the app marks as background leaves a stopped runtime stopped", asyn
   await runtimeBackgroundWhen({}, () => runtime.power.ensureRunning());
   assert.equal(runtime.power.current(), "running");
 });
+
+test("a request during an install waits for it instead of starting the runtime under it", async () => {
+  const runtime = fakeRuntime("unavailable");
+  let finish = () => undefined as void;
+  const operation = runtime.power.operation(
+    () =>
+      new Promise<{ status: string }>((resolve) => {
+        finish = () => resolve({ status: "ready" });
+      }),
+  );
+  let served = false;
+  const request = runtime.power.ensureRunning().then(() => (served = true));
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(served, false);
+  assert.ok(!runtime.calls.includes("start"));
+  finish();
+  await operation;
+  await request;
+  assert.ok(!runtime.calls.includes("start"));
+});

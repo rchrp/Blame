@@ -40,13 +40,14 @@ const deliveredAuthCallbackIds = new Set<number>();
 function invokeRuntimeOperation(
   channel: string,
   onProgress?: (progress: RuntimeProgress) => void,
+  kind?: string,
 ) {
   const operationId = globalThis.crypto.randomUUID();
   const progressChannel = `workspace:runtime-progress:${operationId}`;
   const handler = (_event: unknown, progress: RuntimeProgress) =>
     onProgress?.(progress);
   if (onProgress) ipcRenderer.on(progressChannel, handler);
-  return ipcRenderer.invoke(channel, { operationId }).finally(() => {
+  return ipcRenderer.invoke(channel, { kind, operationId }).finally(() => {
     if (onProgress) ipcRenderer.removeListener(progressChannel, handler);
   });
 }
@@ -558,8 +559,25 @@ const api: BlameDesktopApi = {
     ensureProjectPreviewUrl: (input) =>
       ipcRenderer.invoke("workspace:ensure-project-preview-url", input),
     runtimeStatus: () => ipcRenderer.invoke("workspace:get-runtime-status"),
-    ensureRuntimeReady: (onProgress) =>
-      invokeRuntimeOperation("workspace:ensure-runtime-ready", onProgress),
+    ensureRuntimeReady: (onProgress, kind) =>
+      invokeRuntimeOperation(
+        "workspace:ensure-runtime-ready",
+        onProgress,
+        kind,
+      ),
+    runtimeOperationState: () =>
+      ipcRenderer.invoke("workspace:get-runtime-operation"),
+    onRuntimeOperation: (callback) => {
+      const handler = (
+        _event: unknown,
+        event: Parameters<typeof callback>[0],
+      ) => callback(event);
+      ipcRenderer.on("workspace:runtime-operation", handler);
+      return () =>
+        ipcRenderer.removeListener("workspace:runtime-operation", handler);
+    },
+    cancelRuntimeInstall: () =>
+      ipcRenderer.invoke("workspace:cancel-runtime-install"),
     onRuntimePowerChange: (callback) => {
       const handler = (
         _event: unknown,

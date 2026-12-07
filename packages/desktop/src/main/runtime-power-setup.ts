@@ -25,6 +25,12 @@ import {
 } from "./runtime-power.ts";
 import { schedulePreviewCleanup } from "./project-setup.ts";
 import { resetRuntimeGitIdentityConfigured } from "./workspace-runtime.ts";
+import { runtimeDownloadBytes } from "./runtime-download-size.ts";
+import {
+  RuntimeOperations,
+  type RuntimeOperationEvent,
+  type RuntimeOperationKind,
+} from "./runtime-operations.ts";
 
 export function startRuntimePower(notify: (event: RuntimePowerEvent) => void) {
   if (process.platform !== "darwin" && process.platform !== "win32") return;
@@ -48,34 +54,94 @@ export function startRuntimePower(notify: (event: RuntimePowerEvent) => void) {
   onRuntimeRunning(schedulePreviewCleanup);
 }
 
-const operations = {
+const commands = {
   ensure: ensureRuntimeReady,
   repair: repairRuntime,
   reset: resetRuntime,
 };
 
-export type RuntimeOperationName = keyof typeof operations;
+export type RuntimeOperationName = keyof typeof commands;
 
-export function runtimeStatus() {
-  return getRuntimeStatus({ env: runtimeToolEnvironment() });
-}
+// Each kind of operation and the command that does it: an install, an
+// update and a start all bring the runtime up with `ensure`.
+const operationCommands: Record<RuntimeOperationKind, RuntimeOperationName> = {
+  install: "ensure",
+  start: "ensure",
+  update: "ensure",
+  repair: "repair",
+  reset: "reset",
+};
 
-export function runRuntimeOperation(
-  name: RuntimeOperationName,
-  onProgress?: (progress: RuntimeProgress) => void,
-) {
-  return runtimeLifecycleOperation(async () => {
-    resetRuntimeGitIdentityConfigured();
-    const report = await operations[name]({
-      env: runtimeToolEnvironment(),
-      onProgress,
-    });
-    if (report.status === "ready") schedulePreviewCleanup();
-    return report;
+let operations = createOperations({ notify: () => undefined });
+
+function createOperations(input: {
+  journalPath?: string;
+  notify(event: RuntimeOperationEvent): void;
+}) {
+  return new RuntimeOperations<RuntimeStatusReport>({
+    ...input,
+    run: (operation, onProgress, signal) =>
+      runtimeLifecycleOperation(async () => {
+        resetRuntimeGitIdentityConfigured();
+        const report = await commands[operationCommands[operation]]({
+          env: runtimeToolEnvironment(),
+          onProgress,
+          signal,
+        });
+        if (report.status === "ready") schedulePreviewCleanup();
+        return report;
+      }),
+    succeeded: (report) => report.status === "ready",
+    failure: runtimeOperationFailure,
   });
 }
 
+/**
+ * Where the journal of the running operation lives and who hears about
+ * operations: set once by the app's main process (a Blame server keeps the
+ * defaults: no journal, its clients asked themselves).
+ */
+export function configureRuntimeOperations(input: {
+  journalPath?: string;
+  notify(event: RuntimeOperationEvent): void;
+}) {
+  operations = createOperations(input);
+}
+
+export function runtimeStatus() {
+  return getRuntimeStatus({ env: runtimeToolEnvironment() }).then((report) => {
+    if (report.status === "ready") operations.settled();
+    const downloadBytes = runtimeDownloadBytes();
+    return downloadBytes ? { ...report, downloadBytes } : report;
+  });
+}
+
+/** Runs an operation, or joins the one under way. */
+export function runRuntimeOperation(
+  name: RuntimeOperationName | RuntimeOperationKind,
+  onProgress?: (progress: RuntimeProgress) => void,
+) {
+  return operations.run(name === "ensure" ? "install" : name, onProgress);
+}
+
+export function runtimeOperationState() {
+  return operations.state();
+}
+
+export function cancelRuntimeInstall() {
+  return operations.cancel();
+}
+
+/** The app quits: stop what runs; the next launch resumes it. */
+export function interruptRuntimeOperation() {
+  operations.interrupt();
+}
+
 export function uninstallRuntimeNow() {
+  if (operations.state().running)
+    return Promise.reject(
+      new Error("Blame Runtime is busy. Try again once it is done."),
+    );
   return runtimeLifecycleOperation(() => {
     resetRuntimeGitIdentityConfigured();
     return uninstallRuntime({ env: runtimeToolEnvironment() });
@@ -91,6 +157,14 @@ export function runtimeAvailability(
   if (report.status === "missing" || report.status === "unsupported")
     return "unavailable";
   return "stopped";
+}
+
+function runtimeOperationFailure(report: RuntimeStatusReport) {
+  const issue = report.issues[0];
+  return (
+    issue?.action ??
+    `Blame Runtime is not ready after the operation (${report.status}).`
+  );
 }
 
 function runtimeStartFailure(report: RuntimeStatusReport) {

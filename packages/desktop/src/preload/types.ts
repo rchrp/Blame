@@ -33,6 +33,9 @@ import type {
 } from "@blame/app";
 import type {
   IssueReport,
+  RuntimeOperationEvent,
+  RuntimeOperationKind,
+  RuntimeOperationState,
   RuntimePowerEvent,
   RuntimeProgress,
 } from "@blame/app";
@@ -584,10 +587,16 @@ export type BlameDesktopApi = {
     runtimeStatus(): Promise<RuntimeStatusReport>;
     ensureRuntimeReady(
       onProgress?: (progress: RuntimeProgress) => void,
+      kind?: RuntimeOperationKind,
     ): Promise<HostDependencyReport>;
     onRuntimePowerChange(
       callback: (event: RuntimePowerEvent) => void,
     ): () => void;
+    runtimeOperationState(): Promise<RuntimeOperationState>;
+    onRuntimeOperation(
+      callback: (event: RuntimeOperationEvent) => void,
+    ): () => void;
+    cancelRuntimeInstall(): Promise<boolean>;
     repairRuntime(
       onProgress?: (progress: RuntimeProgress) => void,
     ): Promise<HostDependencyReport>;

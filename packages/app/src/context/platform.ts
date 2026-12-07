@@ -1,5 +1,8 @@
 import type { CloudAuthRequestClient } from "./platform-cloud-auth"
 import type {
+  RuntimeOperationEvent,
+  RuntimeOperationKind,
+  RuntimeOperationState,
   RuntimePowerEvent,
   RuntimeProgress,
 } from "./platform-runtime-power"
@@ -167,7 +170,13 @@ export type IssueReport = {
   title: string
 }
 
-export type { RuntimePowerEvent, RuntimeProgress }
+export type {
+  RuntimeOperationEvent,
+  RuntimeOperationKind,
+  RuntimeOperationState,
+  RuntimePowerEvent,
+  RuntimeProgress,
+}
 
 // The Blame Runtime (Lima on macOS, WSL on Windows, containerd on Linux)
 // that runs local container previews.
@@ -180,6 +189,8 @@ export type RuntimeStatusReport = {
   updateRequired?: boolean
   // Installed VM is stopped and only needs to be started.
   startRequired?: boolean
+  // What installing downloads, in bytes, when the release says so.
+  downloadBytes?: number
 }
 
 export type {
@@ -905,10 +916,19 @@ export type WorkspaceClient = {
     input: ApplyPreviewInitializationInput
   ): Promise<void>
   runtimeStatus?(): Promise<RuntimeStatusReport>
+  // `kind` names the operation for every window (install, update, start);
+  // the work is the same: bring the runtime up, installing what is missing.
   ensureRuntimeReady?(
-    onProgress?: (progress: RuntimeProgress) => void
+    onProgress?: (progress: RuntimeProgress) => void,
+    kind?: RuntimeOperationKind
   ): Promise<unknown>
   onRuntimePowerChange?(callback: (event: RuntimePowerEvent) => void): () => void
+  // The operation the desktop runs now (whichever window asked), and how the
+  // last one ended when it did not succeed.
+  runtimeOperationState?(): Promise<RuntimeOperationState>
+  onRuntimeOperation?(callback: (event: RuntimeOperationEvent) => void): () => void
+  // Stops a first install under way; false when nothing could be cancelled.
+  cancelRuntimeInstall?(): Promise<boolean>
   repairRuntime?(
     onProgress?: (progress: RuntimeProgress) => void
   ): Promise<unknown>

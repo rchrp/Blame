@@ -83,12 +83,17 @@ export type RuntimeStatusReport = {
   // True when every problem is an outdated version of an installed runtime.
   updateRequired: boolean;
   startRequired?: boolean;
+  // What installing downloads, in bytes (runtime-download-size.ts).
+  downloadBytes?: number;
 };
 
 export type RuntimeManagerInput = {
   env?: NodeJS.ProcessEnv;
   onProgress?: RuntimeProgressHandler;
   platform?: NodeJS.Platform;
+  // Stops the lifecycle command and everything it started (a cancelled
+  // install, or the app quitting under one).
+  signal?: AbortSignal;
 };
 
 export type { RuntimeProgress } from "@blame/app";
@@ -101,6 +106,7 @@ export type RuntimeCommandRunner = (
   env?: NodeJS.ProcessEnv,
   timeoutMs?: number,
   onOutput?: (output: string) => void,
+  signal?: AbortSignal,
 ) => Promise<string>;
 
 type RuntimeManagerContext = {
@@ -108,6 +114,7 @@ type RuntimeManagerContext = {
   onProgress?: RuntimeProgressHandler;
   platform: NodeJS.Platform;
   run: RuntimeCommandRunner;
+  signal?: AbortSignal;
 };
 
 export class RuntimeManager {
@@ -122,6 +129,7 @@ export class RuntimeManager {
       onProgress: input.onProgress,
       platform: input.platform ?? process.platform,
       run,
+      signal: input.signal,
     };
   }
 
@@ -377,6 +385,7 @@ function runRuntimeLifecycleCommand(
     context.env,
     lifecycleCommandTimeoutMs,
     onOutput,
+    context.signal,
   );
 }
 
@@ -644,10 +653,11 @@ async function runCommand(
   env?: NodeJS.ProcessEnv,
   timeoutMs = commandTimeoutMs,
   onOutput?: (output: string) => void,
+  signal?: AbortSignal,
 ) {
   const environment = env ?? process.env;
   const commandSpec = executableRuntimeCommand(command, args, environment);
-  return executeCommand(commandSpec, environment, timeoutMs, onOutput);
+  return executeCommand(commandSpec, environment, timeoutMs, onOutput, signal);
 }
 
 function executeCommand(
@@ -659,7 +669,16 @@ function executeCommand(
   environment: NodeJS.ProcessEnv,
   timeoutMs: number,
   onOutput?: (output: string) => void,
+  signal?: AbortSignal,
 ) {
+  if (signal)
+    return executeStoppableCommand(
+      commandSpec,
+      environment,
+      timeoutMs,
+      signal,
+      onOutput,
+    );
   return new Promise<string>((resolve, reject) => {
     const child = execFile(
       commandSpec.command,
@@ -679,6 +698,95 @@ function executeCommand(
       );
     }
   });
+}
+
+// A lifecycle command the person can cancel, or the app stops when it
+// quits. It leads its own process group, so the stop also reaches what it
+// started in the background (Lima's download).
+function executeStoppableCommand(
+  commandSpec: {
+    args: string[];
+    command: string;
+    windowsVerbatimArguments?: boolean;
+  },
+  environment: NodeJS.ProcessEnv,
+  timeoutMs: number,
+  signal: AbortSignal,
+  onOutput?: (output: string) => void,
+) {
+  return new Promise<string>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Error("The Blame Runtime command was stopped."));
+      return;
+    }
+    const ownGroup = process.platform !== "win32";
+    const child = spawn(commandSpec.command, commandSpec.args, {
+      detached: ownGroup,
+      env: environment,
+      shell: false,
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+      windowsVerbatimArguments: commandSpec.windowsVerbatimArguments,
+    });
+    let stdout = "";
+    let stderr = "";
+    let stopped: string | undefined;
+    const stop = (reason: string) => {
+      stopped ??= reason;
+      stopProcessTree(child.pid, ownGroup);
+    };
+    const onAbort = () => stop("The Blame Runtime command was stopped.");
+    const timer = setTimeout(
+      () => stop(`The Blame Runtime command timed out after ${timeoutMs} ms.`),
+      timeoutMs,
+    );
+    signal.addEventListener("abort", onAbort, { once: true });
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
+    child.stdout.on("data", (output: string) => {
+      stdout += output;
+      if (onOutput) emitCommandOutput(onOutput, output);
+    });
+    child.stderr.on("data", (output: string) => {
+      stderr += output;
+    });
+    const finish = (error?: Error) => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      if (error) reject(error);
+      else resolve(stdout);
+    };
+    child.once("error", (error) => finish(error));
+    child.once("close", (code, closeSignal) => {
+      if (stopped) return finish(new Error(stopped));
+      if (code === 0) return finish();
+      const command = [commandSpec.command, ...commandSpec.args].join(" ");
+      finish(
+        Object.assign(
+          new Error(
+            `Command failed: ${command}\n${stderr.trim() || `exit ${code ?? closeSignal}`}`,
+          ),
+          { code, stderr, stdout },
+        ),
+      );
+    });
+  });
+}
+
+function stopProcessTree(pid: number | undefined, ownGroup: boolean) {
+  if (!pid) return;
+  try {
+    if (process.platform === "win32") {
+      spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
+        stdio: "ignore",
+        windowsHide: true,
+      }).on("error", () => undefined);
+      return;
+    }
+    process.kill(ownGroup ? -pid : pid, "SIGTERM");
+  } catch {
+    // Already gone.
+  }
 }
 
 function completeCommand(

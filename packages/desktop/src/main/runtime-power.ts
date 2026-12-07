@@ -79,6 +79,9 @@ export class RuntimePower {
   private probing?: Promise<void>;
   private holds = 0;
   private operations = 0;
+  // The install, repair or reset under way: a start waits for it instead
+  // of booting a runtime it is still changing.
+  private operationRunning?: Promise<unknown>;
   private lastUse: number;
   private readonly controls: RuntimePowerControls;
   private readonly busyChecks: ReadonlySet<() => boolean>;
@@ -100,6 +103,9 @@ export class RuntimePower {
   }
 
   async ensureRunning(): Promise<void> {
+    if (this.running()) return;
+    if (this.operationRunning)
+      await this.operationRunning.catch(() => undefined);
     if (this.running()) return;
     if (this.stopping) await this.stopping;
     if (this.running()) return;
@@ -133,6 +139,9 @@ export class RuntimePower {
   /** Install, update, repair, reset and explicit starts: never stopped under. */
   async operation<T extends { status: string }>(work: () => Promise<T>) {
     this.operations += 1;
+    let done = () => {};
+    const running = new Promise<void>((resolve) => (done = resolve));
+    this.operationRunning = running;
     try {
       if (this.stopping) await this.stopping;
       if (this.starting) await this.starting.catch(() => undefined);
@@ -145,6 +154,8 @@ export class RuntimePower {
       throw error;
     } finally {
       this.operations -= 1;
+      done();
+      if (this.operationRunning === running) this.operationRunning = undefined;
     }
   }
 

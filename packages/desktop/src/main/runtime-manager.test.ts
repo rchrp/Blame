@@ -615,3 +615,53 @@ test("a ready runtime needs no update", async () => {
   assert.equal(status.status, "ready");
   assert.equal(status.updateRequired, false);
 });
+
+test(
+  "a cancelled install stops the runtime command and what it started in the background",
+  { skip: process.platform === "win32" },
+  async () => {
+    const { mkdtemp, writeFile, chmod, readFile, rm } = await import(
+      "node:fs/promises"
+    );
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const root = await mkdtemp(join(tmpdir(), "blame-runtime-cancel-"));
+    try {
+      await writeFile(
+        join(root, "blame-lima-runtime"),
+        `#!/bin/sh
+case "$1" in
+  --version) echo "blame-lima-runtime 1" ;;
+  status) echo '{"status":"missing","checks":[{"name":"vm","status":"missing"}]}' ;;
+  ensure)
+    sleep 30 &
+    echo "$!" >"${root}/download.pid"
+    echo 'BLAME_RUNTIME_PROGRESS {"phase":"downloading"}'
+    wait
+    ;;
+esac
+`,
+      );
+      await chmod(join(root, "blame-lima-runtime"), 0o755);
+      const controller = new AbortController();
+      const phases: string[] = [];
+      const install = createRuntimeManager({
+        env: { ...process.env, PATH: `${root}:${process.env.PATH}` },
+        onProgress: (progress) => {
+          phases.push(progress.phase);
+          if (progress.phase === "downloading") controller.abort();
+        },
+        platform: "darwin",
+        signal: controller.signal,
+      }).ensureRuntimeReady();
+      const startedAt = Date.now();
+      await assert.rejects(install, /stopped/);
+      assert.ok(Date.now() - startedAt < 10_000);
+      const pid = Number(await readFile(join(root, "download.pid"), "utf8"));
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      assert.throws(() => process.kill(pid, 0));
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  },
+);
