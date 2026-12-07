@@ -73,7 +73,7 @@ const tables: Record<WorkspaceTable, TableSpec> = {
     references: { epic_id: 'epics', starts_after: 'user_stories' },
     exclusive: ['engine_session_id'],
   },
-  quick_chats: { owner: 'project_id' },
+  quick_chats: { owner: 'project_id', exclusive: ['engine_session_id'] },
 }
 
 export type WorkspaceImportResult = Partial<Record<WorkspaceTable, number>>
@@ -157,6 +157,7 @@ class WorkspaceImporter {
       }
       if (target?.exists || (spec.keyed && (await this.matching(table, spec, row)))) continue
       if (target) row.id = target.id
+      if (table === 'security_audits') alignAuditPayload(row)
       await this.rewriteReferences(spec, row)
       await this.releaseExclusive(table, spec, row)
       if (table === 'user_stories') await this.numberStory(row)
@@ -543,4 +544,16 @@ function identifiedProject(row: WorkspaceRow) {
     repositoryKeys: parseRepositoryKeys(row.repository_keys),
     updatedAt: { toMillis: () => (Number.isNaN(updated) ? 0 : updated) },
   }
+}
+
+/**
+ * An audit's payload names its own row and project, which the API answers
+ * with: an audit given a new id or another project says so in it too.
+ */
+function alignAuditPayload(row: WorkspaceRow) {
+  const text = typeof row.payload === 'string' ? row.payload : JSON.stringify(row.payload)
+  const payload = JSON.parse(text) as Record<string, unknown>
+  payload.id = row.id
+  payload.projectId = row.project_id
+  row.payload = JSON.stringify(payload)
 }
