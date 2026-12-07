@@ -12,6 +12,7 @@
 mod support;
 
 use blame_engine_core::ports::ModelEvent;
+use blame_engine_protocol::ErrorKind;
 use blame_engine_protocol::rpc::Credential;
 use blame_engine_providers::{Options, connect};
 use support::*;
@@ -125,4 +126,35 @@ async fn minimax() {
 #[ignore = "needs GROQ_API_KEY and the network"]
 async fn groq() {
     live("groq", key("GROQ_API_KEY"), "openai/gpt-oss-120b").await;
+}
+
+/// Each model maker's real address and path, without a key: a wrong one is
+/// refused as an authentication error (a wrong path would be a 404).
+#[tokio::test]
+#[ignore = "needs the network"]
+async fn model_makers_refuse_a_wrong_key_as_an_authentication_error() {
+    let wrong = Credential::ApiKey {
+        key: "sk-blame-wrong-key".into(),
+        base_url: None,
+    };
+    for (provider, model_id) in [
+        ("deepseek", "deepseek-v4-pro"),
+        ("mistral", "mistral-large-latest"),
+        ("xai", "grok-4.7"),
+        ("moonshotai", "kimi-k3"),
+        ("zai", "glm-5.4"),
+        ("minimax", "MiniMax-M4"),
+        ("groq", "openai/gpt-oss-120b"),
+    ] {
+        let connected = connect(provider, &wrong, &Options::default()).expect("provider");
+        let request = request(model(provider, model_id), vec![user("hi")]);
+        let (_, error) = run(&connected, request).await;
+        let error = error.unwrap_or_else(|| panic!("{provider} took a wrong key"));
+        println!("{provider}: {:?} {}", error.kind, error.message);
+        assert_eq!(
+            error.kind,
+            ErrorKind::Authentication,
+            "{provider}: {error:?}"
+        );
+    }
 }

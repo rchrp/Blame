@@ -230,8 +230,17 @@ pub(crate) fn classify(report: &ErrorReport) -> ErrorKind {
         Some(500..=599) => ErrorKind::Overloaded,
         Some(_) if overflow => ErrorKind::ContextOverflow,
         Some(_) if billing => ErrorKind::Billing,
-        // Gemini answers a bad key with 400 INVALID_ARGUMENT.
-        Some(_) if says(&["api_key_invalid", "api key not valid"]) => ErrorKind::Authentication,
+        // Gemini answers a bad key with 400 INVALID_ARGUMENT, xAI with a
+        // 400 "Incorrect API key provided".
+        Some(_)
+            if says(&[
+                "api_key_invalid",
+                "api key not valid",
+                "incorrect api key provided",
+            ]) =>
+        {
+            ErrorKind::Authentication
+        }
         Some(_) => ErrorKind::InvalidRequest,
         // An error sent inside a stream that had already opened with a 200:
         // only its code and wording say what it is.

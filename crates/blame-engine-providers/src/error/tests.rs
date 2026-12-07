@@ -35,6 +35,14 @@ fn http_replies_are_classified_by_status_code_and_wording() {
             .to_string()
     };
     let table: &[(u16, String, ErrorKind)] = &[
+        // xAI answers a wrong key with a 400.
+        (
+            400,
+            serde_json::json!({"code": "Client specified an invalid argument",
+                "error": "Incorrect API key provided. You can obtain an API key from https://console.x.ai."})
+            .to_string(),
+            ErrorKind::Authentication,
+        ),
         (
             429,
             anthropic(
