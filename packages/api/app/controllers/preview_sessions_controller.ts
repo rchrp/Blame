@@ -272,6 +272,8 @@ async function streamEvents(
   logsOnly: boolean
 ) {
   try {
+    // Before the 200 goes out, so another account's session answers 404.
+    await sessions.assertOwned(context.auth.getUserOrFail().id, context.params.id)
     const raw = context.response.response
     raw.setHeader('Content-Type', 'text/event-stream')
     raw.setHeader('Cache-Control', 'no-cache, no-transform')

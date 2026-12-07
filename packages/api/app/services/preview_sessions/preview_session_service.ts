@@ -257,6 +257,11 @@ export default class PreviewSessionService {
     return this.withUsage(session)
   }
 
+  /** Refuses a session of another account, without asking its provider anything. */
+  async assertOwned(ownerUserId: string, sessionId: string) {
+    await this.owned(ownerUserId, sessionId)
+  }
+
   private async owned(ownerUserId: string, sessionId: string) {
     const session = await this.orchestrator.get(sessionId)
     assertOwner(session.ownerUserId, ownerUserId)
