@@ -175,6 +175,13 @@ fn only_providers_that_honour_a_forced_choice_are_asked_to_force_one() {
         "chatgpt",
         "openrouter",
         "openai-compatible",
+        "deepseek",
+        "mistral",
+        "xai",
+        "moonshotai",
+        "zai",
+        "minimax",
+        "groq",
     ] {
         assert!(!forces(provider), "{provider}");
     }
@@ -437,6 +444,84 @@ async fn openrouter_speaks_chat_completions() {
     assert_eq!(*stop, StopReason::EndTurn);
     assert_eq!(usage.input_tokens, Some(40));
     assert_eq!(usage.cache_read_tokens, Some(60));
+}
+
+/// Each model maker's API through the dialect Rig keeps for it: the API it
+/// is spoken on, the path under its address, and the key as a bearer token.
+#[tokio::test]
+async fn model_makers_speak_their_own_api() {
+    let cases = [
+        ("deepseek", "deepseek-v4-pro", "", "/chat/completions"),
+        (
+            "mistral",
+            "mistral-large-latest",
+            "",
+            "/v1/chat/completions",
+        ),
+        ("xai", "grok-4.7", "", "/v1/responses"),
+        ("moonshotai", "kimi-k3", "/v1", "/v1/chat/completions"),
+        (
+            "zai",
+            "glm-5.4",
+            "/api/paas/v4",
+            "/api/paas/v4/chat/completions",
+        ),
+        ("minimax", "MiniMax-M4", "/v1", "/v1/chat/completions"),
+        (
+            "groq",
+            "openai/gpt-oss-120b",
+            "/openai/v1",
+            "/openai/v1/chat/completions",
+        ),
+    ];
+    for (provider, id, base, path) in cases {
+        let body = if path.ends_with("/responses") {
+            reply(id)
+        } else {
+            chat_reply(id)
+        };
+        let mock = Mock::start(vec![Reply::sse(&body)]).await;
+        let credential = api_key("sk-maker", &format!("{}{base}", mock.base));
+        let connected = connect(provider, &credential, &Options::default()).expect(provider);
+        let (events, error) = run(
+            &connected,
+            request(model(provider, id), vec![user("Weather in Paris?")]),
+        )
+        .await;
+        assert!(error.is_none(), "{provider}: {error:?}");
+        let sent = mock.only_request();
+        assert_eq!(sent.target, path, "{provider}");
+        assert_eq!(
+            sent.header("authorization"),
+            Some("Bearer sk-maker"),
+            "{provider}"
+        );
+        assert_eq!(sent.body["model"], id, "{provider}");
+        assert!(
+            matches!(events.last(), Some(ModelEvent::Finished { .. })),
+            "{provider}: {events:#?}"
+        );
+    }
+}
+
+#[test]
+fn a_model_maker_s_key_needs_no_address() {
+    let credential = Credential::ApiKey {
+        key: "sk-maker".into(),
+        base_url: None,
+    };
+    for provider in [
+        "deepseek",
+        "mistral",
+        "xai",
+        "moonshotai",
+        "zai",
+        "minimax",
+        "groq",
+    ] {
+        let connected = connect(provider, &credential, &Options::default()).expect(provider);
+        assert_eq!(connected.kind().id(), provider);
+    }
 }
 
 #[tokio::test]

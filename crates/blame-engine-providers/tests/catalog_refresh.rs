@@ -55,6 +55,16 @@ fn with_new_model() -> String {
     data.to_string()
 }
 
+/// The recorded file with a provider the engine does not serve.
+fn with_unserved_provider() -> String {
+    let mut data: Value = serde_json::from_str(RECORDED).expect("fixture");
+    data["some-unserved-provider"] = json!({"models": {"unserved-model-1": {
+        "id": "unserved-model-1", "name": "Unserved 1", "tool_call": true,
+        "modalities": {"input": ["text"], "output": ["text"]}
+    }}});
+    data.to_string()
+}
+
 fn temp_dir(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("blame-catalog-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -80,7 +90,7 @@ fn listed(catalog: &LiveCatalog, provider: &str, model: &str) -> bool {
 #[tokio::test]
 async fn a_refresh_is_a_conditional_request_whose_copy_is_kept_on_disk() {
     let mock = Mock::start(vec![
-        models_dev(RECORDED, "\"v1\""),
+        models_dev(&with_unserved_provider(), "\"v1\""),
         not_modified(),
         models_dev(&with_new_model(), "\"v2\""),
     ])
@@ -96,7 +106,8 @@ async fn a_refresh_is_a_conditional_request_whose_copy_is_kept_on_disk() {
     assert!(!live.is_stale());
     // Only the served providers are kept.
     let kept = std::fs::read_to_string(dir.join("models-dev.json")).expect("kept");
-    assert!(kept.contains("claude-sonnet-4-6") && !kept.contains("deepseek"));
+    assert!(kept.contains("claude-sonnet-4-6") && kept.contains("deepseek"));
+    assert!(!kept.contains("some-unserved-provider"));
 
     // The first request revalidated the snapshot's own copy; the second
     // the fetched one. Nothing else is sent: no cookie, no key, nothing

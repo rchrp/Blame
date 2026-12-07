@@ -84,3 +84,45 @@ async fn openrouter() {
     )
     .await;
 }
+
+#[tokio::test]
+#[ignore = "needs DEEPSEEK_API_KEY and the network"]
+async fn deepseek() {
+    live("deepseek", key("DEEPSEEK_API_KEY"), "deepseek-v4-pro").await;
+}
+
+#[tokio::test]
+#[ignore = "needs MISTRAL_API_KEY and the network"]
+async fn mistral() {
+    live("mistral", key("MISTRAL_API_KEY"), "mistral-large-latest").await;
+}
+
+#[tokio::test]
+#[ignore = "needs XAI_API_KEY and the network"]
+async fn xai() {
+    live("xai", key("XAI_API_KEY"), "grok-4.7").await;
+}
+
+#[tokio::test]
+#[ignore = "needs MOONSHOT_API_KEY and the network"]
+async fn moonshot() {
+    live("moonshotai", key("MOONSHOT_API_KEY"), "kimi-k3").await;
+}
+
+#[tokio::test]
+#[ignore = "needs ZAI_API_KEY and the network"]
+async fn zai() {
+    live("zai", key("ZAI_API_KEY"), "glm-5.4").await;
+}
+
+#[tokio::test]
+#[ignore = "needs MINIMAX_API_KEY and the network"]
+async fn minimax() {
+    live("minimax", key("MINIMAX_API_KEY"), "MiniMax-M4").await;
+}
+
+#[tokio::test]
+#[ignore = "needs GROQ_API_KEY and the network"]
+async fn groq() {
+    live("groq", key("GROQ_API_KEY"), "openai/gpt-oss-120b").await;
+}

@@ -9,6 +9,13 @@
 //! | `gemini` | `google` | yes |
 //! | `openrouter` | `openrouter` | yes |
 //! | `openai-compatible` | none: the server's own `/models` | no |
+//! | `deepseek` | `deepseek` | yes |
+//! | `mistral` | `mistral` | yes |
+//! | `xai` | `xai` | yes |
+//! | `moonshotai` | `moonshotai` | yes |
+//! | `zai` | `zai` | yes |
+//! | `minimax` | `minimax` | yes |
+//! | `groq` | `groq` | yes |
 //!
 //! models.dev does not say which models a plan includes, so a subscription
 //! offers every model of its vendor and the provider refuses the ones the
@@ -19,7 +26,19 @@ use crate::registry::ProviderKind;
 
 /// The models.dev provider keys the engine keeps from `api.json`; every
 /// other provider is dropped before the data is stored.
-pub const MODELS_DEV_KEYS: [&str; 4] = ["anthropic", "openai", "google", "openrouter"];
+pub const MODELS_DEV_KEYS: [&str; 11] = [
+    "anthropic",
+    "openai",
+    "google",
+    "openrouter",
+    "deepseek",
+    "mistral",
+    "xai",
+    "moonshotai",
+    "zai",
+    "minimax",
+    "groq",
+];
 
 pub(crate) struct Source {
     pub name: &'static str,
@@ -33,10 +52,11 @@ pub(crate) struct Source {
 
 impl Source {
     /// Rig's vendor names for [`Self::keys`] (models.dev's `google` is
-    /// Rig's `gcp.gemini`).
+    /// Rig's `gcp.gemini`, its `moonshotai` Rig's `moonshot`).
     pub fn data_vendors(&self) -> impl Iterator<Item = &'static str> + '_ {
         self.keys.iter().map(|key| match *key {
             "google" => "gcp.gemini",
+            "moonshotai" => "moonshot",
             other => other,
         })
     }
@@ -62,6 +82,19 @@ pub(crate) fn source(kind: ProviderKind) -> Source {
             ProviderKind::OpenAiCompatible => {
                 ("OpenAI-compatible", AuthKind::Optional, true, &[], false)
             }
+            ProviderKind::DeepSeek => ("DeepSeek", AuthKind::ApiKey, false, &["deepseek"], true),
+            ProviderKind::Mistral => ("Mistral", AuthKind::ApiKey, false, &["mistral"], true),
+            ProviderKind::Xai => ("xAI (Grok)", AuthKind::ApiKey, false, &["xai"], true),
+            ProviderKind::Moonshot => (
+                "Moonshot AI (Kimi)",
+                AuthKind::ApiKey,
+                false,
+                &["moonshotai"],
+                true,
+            ),
+            ProviderKind::Zai => ("Z.ai (GLM)", AuthKind::ApiKey, false, &["zai"], true),
+            ProviderKind::MiniMax => ("MiniMax", AuthKind::ApiKey, false, &["minimax"], true),
+            ProviderKind::Groq => ("Groq", AuthKind::ApiKey, false, &["groq"], true),
         };
     Source {
         name,

@@ -5,7 +5,11 @@ fn the_compiled_snapshot_reads_whole() {
     let snapshot = Catalog::snapshot();
     assert!(snapshot.loose.is_empty(), "{:?}", snapshot.loose);
     for key in MODELS_DEV_KEYS {
-        let vendor = if key == "google" { "gcp.gemini" } else { key };
+        let vendor = match key {
+            "google" => "gcp.gemini",
+            "moonshotai" => "moonshot",
+            other => other,
+        };
         assert!(
             snapshot.data_specs(vendor).count() > 0,
             "{key} in the snapshot"

@@ -14,9 +14,10 @@ use rig_core::providers::anthropic::wire::{ANTHROPIC, AnthropicConfig, Auth as A
 use rig_core::providers::gemini::GeminiConfig;
 use rig_core::providers::openai::OpenAIConfig;
 use rig_core::providers::openai::wire::{
-    Auth as OpenAiAuth, Dialect as OpenAiDialect, OPENAI, OPENROUTER,
+    Auth as OpenAiAuth, DEEPSEEK, Dialect as OpenAiDialect, GROQ, MINIMAX, MISTRAL, MOONSHOT,
+    OPENAI, OPENROUTER, ZAI,
 };
-use rig_core::providers::{chatgpt, gemini};
+use rig_core::providers::{chatgpt, gemini, xai};
 use rig_reqwest::ReqwestClient;
 use std::sync::Arc;
 use std::time::Duration;
@@ -43,10 +44,24 @@ pub enum ProviderKind {
     /// Any server speaking OpenAI Chat Completions (local models and the
     /// rest). Needs a base URL; the key may be empty.
     OpenAiCompatible,
+    /// A model maker's own API with an API key, through the dialect Rig
+    /// keeps for it ([`Vendor`]): its address, quirks and replayed
+    /// reasoning are Rig's.
+    DeepSeek,
+    Mistral,
+    /// xAI's Grok, on its Responses API.
+    Xai,
+    /// Moonshot AI's Kimi.
+    Moonshot,
+    /// Z.ai's GLM.
+    Zai,
+    MiniMax,
+    /// Groq's hosted open models.
+    Groq,
 }
 
 impl ProviderKind {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 14] = [
         Self::Anthropic,
         Self::ClaudeCode,
         Self::OpenAi,
@@ -54,6 +69,13 @@ impl ProviderKind {
         Self::Gemini,
         Self::OpenRouter,
         Self::OpenAiCompatible,
+        Self::DeepSeek,
+        Self::Mistral,
+        Self::Xai,
+        Self::Moonshot,
+        Self::Zai,
+        Self::MiniMax,
+        Self::Groq,
     ];
 
     pub fn id(self) -> &'static str {
@@ -65,6 +87,13 @@ impl ProviderKind {
             Self::Gemini => "gemini",
             Self::OpenRouter => "openrouter",
             Self::OpenAiCompatible => "openai-compatible",
+            Self::DeepSeek => "deepseek",
+            Self::Mistral => "mistral",
+            Self::Xai => "xai",
+            Self::Moonshot => "moonshotai",
+            Self::Zai => "zai",
+            Self::MiniMax => "minimax",
+            Self::Groq => "groq",
         }
     }
 
@@ -78,8 +107,51 @@ impl ProviderKind {
             Self::OpenAi | Self::ChatGpt => Wire::OpenAiResponses,
             Self::Gemini => Wire::GeminiGenerateContent,
             Self::OpenRouter | Self::OpenAiCompatible => Wire::OpenAiChat,
+            Self::DeepSeek
+            | Self::Mistral
+            | Self::Xai
+            | Self::Moonshot
+            | Self::Zai
+            | Self::MiniMax
+            | Self::Groq => match self.vendor() {
+                Some(Vendor::Responses(_)) => Wire::OpenAiResponses,
+                _ => Wire::OpenAiChat,
+            },
         }
     }
+
+    /// The dialect and API of a model maker's own provider; `None` for the
+    /// providers configured one by one in [`connect`].
+    ///
+    /// Each takes the API Rig makes primary for it. MiniMax's is Anthropic's
+    /// Messages, but Rig caps a Messages gateway's replies at 4,096 tokens
+    /// when the request names no limit, too few for an agent writing a file,
+    /// so it goes through its Chat Completions instead.
+    fn vendor(self) -> Option<Vendor> {
+        Some(match self {
+            Self::DeepSeek => Vendor::Chat(&DEEPSEEK),
+            Self::Mistral => Vendor::Chat(&MISTRAL),
+            Self::Xai => Vendor::Responses(&xai::DIALECT),
+            Self::Moonshot => Vendor::Chat(&MOONSHOT),
+            Self::Zai => Vendor::Chat(&ZAI),
+            Self::MiniMax => Vendor::Chat(&MINIMAX),
+            Self::Groq => Vendor::Chat(&GROQ),
+            Self::Anthropic
+            | Self::ClaudeCode
+            | Self::OpenAi
+            | Self::ChatGpt
+            | Self::Gemini
+            | Self::OpenRouter
+            | Self::OpenAiCompatible => return None,
+        })
+    }
+}
+
+/// Which of OpenAI's APIs a model maker's dialect is spoken on.
+#[derive(Clone, Copy)]
+enum Vendor {
+    Chat(&'static OpenAiDialect),
+    Responses(&'static OpenAiDialect),
 }
 
 /// What the binary may tune; the defaults suit production.
@@ -253,6 +325,29 @@ pub fn connect(
         ProviderKind::OpenAiCompatible => Client::Chat(
             OpenAIConfig::with_key(&OPENAI_COMPATIBLE, secret).with_base_url(needs_base_url()?),
         ),
+        ProviderKind::DeepSeek
+        | ProviderKind::Mistral
+        | ProviderKind::Xai
+        | ProviderKind::Moonshot
+        | ProviderKind::Zai
+        | ProviderKind::MiniMax
+        | ProviderKind::Groq => {
+            let (dialect, client): (_, fn(OpenAIConfig) -> Client) = match kind.vendor() {
+                Some(Vendor::Chat(dialect)) => (dialect, Client::Chat),
+                Some(Vendor::Responses(dialect)) => (dialect, Client::Responses),
+                None => {
+                    return Err(ProviderError::new(
+                        ErrorKind::Internal,
+                        format!("`{id}` has no dialect"),
+                    ));
+                }
+            };
+            let mut config = OpenAIConfig::with_key(dialect, secret);
+            if let Some(base_url) = base_url {
+                config = config.with_base_url(base_url);
+            }
+            client(config)
+        }
     };
     let http = rig_reqwest::reqwest::Client::builder()
         .connect_timeout(options.connect_timeout)
