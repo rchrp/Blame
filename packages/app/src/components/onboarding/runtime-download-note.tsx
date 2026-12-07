@@ -35,7 +35,7 @@ export function RuntimeDownloadNote() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 8 }}
           transition={{ delay: 0.6, duration: 0.5, ease: easeOutExpo }}
-          className="pointer-events-auto absolute inset-x-0 bottom-5 z-10 mx-auto flex w-fit max-w-[calc(100%-2rem)] items-center gap-2.5 rounded-full bg-white/70 py-1.5 pr-4 pl-2 text-xs text-foreground/70 shadow-sm ring-1 ring-black/5 backdrop-blur dark:bg-white/[0.06] dark:ring-white/10"
+          className="pointer-events-auto absolute inset-x-0 bottom-5 z-10 mx-auto flex w-fit max-w-[min(48rem,calc(100%-20rem))] items-center gap-2.5 rounded-full bg-white/70 py-1.5 pr-4 pl-2 text-xs text-foreground/70 shadow-sm ring-1 ring-black/5 backdrop-blur dark:bg-white/[0.06] dark:ring-white/10"
         >
           <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/12 text-primary dark:bg-primary/30 dark:text-blue-300">
             {ready ? <CheckIcon className="size-3.5" /> : <BoxIcon className="size-3.5" />}
