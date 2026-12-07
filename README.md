@@ -29,33 +29,6 @@ _Worktrees isolate code. Blame isolates the whole app._
 
 </div>
 
-## The problem
-
-Coding agents can work on several tasks at once, each on its own branch. Your computer still runs one copy of your app: one `localhost:3000`, one database, one `.env`.
-
-To try an agent's change, you stop your server, switch branches, reinstall, and run the migrations again. One task's migration breaks another task's pages, and agents stop each other's dev servers. So you either merge after a quick read of the diff, or go back to one agent at a time.
-
-## What Blame does
-
-Most agent apps give each task a worktree: a separate folder with its own copy of the code. Some open a browser on it. The services and the database are left to you. **Blame gives each task its own running copy of the app:**
-
-- its own branch and worktree;
-- its own containers for the app and its services (web server, workers, cache), on their own ports;
-- if your app uses a database and you choose **Isolated database**, a fresh one for each task, migrated and seeded by your project's own steps. Nothing is copied from your database, and it is never touched;
-- a live preview, next to the agent's diff, files, logs, and terminal.
-
-When something visible changed, the agent's reply can include screenshots of the page or the component it changed. Open the running app when you want to click through it yourself. Then **Approve & Merge** (a local merge, with no push), **Request Changes**, or **Reject**. The arrow next to Approve & Merge also offers **Approve, Merge & Push** and **Open PR**. Nothing a task does in its own worktree reaches your branch until you merge it.
-
-Blame runs the agents for you, on the AI provider you connect: your Claude plan through Claude Code, your ChatGPT plan, an API key, or a local model. [Which providers](#faq). On macOS and Windows, the containers run in Blame's own VM, so you do not need Docker Desktop.
-
-## How it works
-
-**One task. One branch. One running app.**
-
-1. **Blame reads your project once.** A setup agent reads the code and writes a preview manifest in `.blame/initialization/`: the app, its services (PostgreSQL, Redis, workers, and so on), their images, and the install, migrate, and seed steps. A validator checks it with fixed rules before it is used, and you can read and change it on the **Preview Environment** page. Every task reuses it.
-2. **Each task gets its own copy.** When an agent starts a task, Blame creates its worktree, then its own containers, ports, and database from that manifest. On macOS and Windows, a plain install that matches another task's is not run again.
-3. **Open the app first. Read the diff second.** Press **Start** in the task's **Preview** tab, try the change, then read the diff and decide.
-
 ## Install
 
 Download the latest release for your platform:
@@ -76,8 +49,6 @@ brew install --cask rchrp/tap/blame
 **Coming soon:** winget on Windows, once its package is merged, and the AUR package (`blame-bin`) on Arch, once AUR account registration reopens.
 
 Then follow the [Quick start](#quick-start).
-
-Blame checks for updates at launch and offers to install them. [blame.so/download](https://blame.so/download) has the latest release; older versions and betas are on the [releases page](https://github.com/rchrp/Blame/releases). The [Code signing policy](CODE_SIGNING_POLICY.md) explains how releases are built and signed.
 
 <details>
 <summary><strong>Platform notes</strong></summary>
@@ -112,6 +83,33 @@ shasum -a 256 -c SHA256SUMS --ignore-missing
 **Beta channel.** Turn on **Settings → Updates & privacy → Beta channel** to get prereleases as soon as they ship.
 
 </details>
+
+## The problem
+
+Coding agents can work on several tasks at once, each on its own branch. Your computer still runs one copy of your app: one `localhost:3000`, one database, one `.env`.
+
+To try an agent's change, you stop your server, switch branches, reinstall, and run the migrations again. One task's migration breaks another task's pages, and agents stop each other's dev servers. So you either merge after a quick read of the diff, or go back to one agent at a time.
+
+## What Blame does
+
+Most agent apps give each task a worktree: a separate folder with its own copy of the code. Some open a browser on it. The services and the database are left to you. **Blame gives each task its own running copy of the app:**
+
+- its own branch and worktree;
+- its own containers for the app and its services (web server, workers, cache), on their own ports;
+- if your app uses a database and you choose **Isolated database**, a fresh one for each task, migrated and seeded by your project's own steps. Nothing is copied from your database, and it is never touched;
+- a live preview, next to the agent's diff, files, logs, and terminal.
+
+When something visible changed, the agent's reply can include screenshots of the page or the component it changed. Open the running app when you want to click through it yourself. Then **Approve & Merge** (a local merge, with no push), **Request Changes**, or **Reject**. The arrow next to Approve & Merge also offers **Approve, Merge & Push** and **Open PR**. Nothing a task does in its own worktree reaches your branch until you merge it.
+
+Blame runs the agents for you, on the AI provider you connect: your Claude plan through Claude Code, your ChatGPT plan, an API key, or a local model. [Which providers](#faq). On macOS and Windows, the containers run in Blame's own VM, so you do not need Docker Desktop.
+
+## How it works
+
+**One task. One branch. One running app.**
+
+1. **Blame reads your project once.** A setup agent reads the code and writes a preview manifest in `.blame/initialization/`: the app, its services (PostgreSQL, Redis, workers, and so on), their images, and the install, migrate, and seed steps. A validator checks it with fixed rules before it is used, and you can read and change it on the **Preview Environment** page. Every task reuses it.
+2. **Each task gets its own copy.** When an agent starts a task, Blame creates its worktree, then its own containers, ports, and database from that manifest. On macOS and Windows, a plain install that matches another task's is not run again.
+3. **Open the app first. Read the diff second.** Press **Start** in the task's **Preview** tab, try the change, then read the diff and decide.
 
 ## Quick start
 
