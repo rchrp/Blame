@@ -50,6 +50,7 @@ jobs:
       - run: pnpm --filter @blame/api exec node ace.js test --files='tests/functional/workspace_transfer.spec.ts'
       - run: pnpm --filter @blame/api exec node ace.js test --files='tests/functional/engine_sessions.spec.ts'
       - run: pnpm --filter @blame/api exec node ace.js test --files='tests/functional/server_tokens.spec.ts'
+      - run: pnpm --filter @blame/api exec node ace.js test --files='tests/functional/cross_account_isolation.spec.ts'
 
   api-local:
     name: API on SQLite, as the desktop runs it
