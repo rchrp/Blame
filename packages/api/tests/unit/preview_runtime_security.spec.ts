@@ -31,9 +31,19 @@ test.group('preview runtime security', () => {
     assert,
   }) => {
     const { egressAllowlist, agentEgressAllowlist } = previewRuntimeConfig().sandbox
-    assert.notInclude(egressAllowlist, 'api.anthropic.com')
-    assert.notInclude(egressAllowlist, 'api.openai.com')
-    assert.includeMembers(agentEgressAllowlist, ['api.anthropic.com', 'api.openai.com'])
+    const agentProviders = [
+      'api.anthropic.com',
+      'api.openai.com',
+      'api.mistral.ai',
+      'api.x.ai',
+      'api.deepseek.com',
+      'api.groq.com',
+      'api.moonshot.ai',
+      'api.z.ai',
+      'api.minimax.io',
+    ]
+    assert.includeMembers(agentEgressAllowlist, agentProviders)
+    for (const host of agentProviders) assert.notInclude(egressAllowlist, host)
     // Every host is one the policy accepts.
     assert.doesNotThrow(() => vercelNetworkPolicy([...egressAllowlist, ...agentEgressAllowlist]))
   })

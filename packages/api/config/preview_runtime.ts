@@ -101,6 +101,9 @@ export function previewRuntimeConfig() {
           'api.x.ai',
           'api.deepseek.com',
           'api.groq.com',
+          'api.moonshot.ai',
+          'api.z.ai',
+          'api.minimax.io',
           ...apiHost(env.get('APP_URL')),
           ...csv(env.get('BLAME_SANDBOX_AGENT_EGRESS_ALLOWLIST')),
         ])
