@@ -2,7 +2,10 @@ import * as React from "react"
 import { File as PierreFile } from "@pierre/diffs/react"
 import { ChevronRightIcon, FileIcon } from "lucide-react"
 
-import { DevelopmentDiffView } from "@/components/backlog/development/development-diff-view"
+import {
+  DevelopmentDiffView,
+  patchLineCount,
+} from "@/components/backlog/development/development-diff-view"
 import { DevelopmentScrollArea } from "@/components/backlog/development/development-scroll-area"
 import type { FileContent, VcsFileDiff } from "@/components/backlog/development/development-workspace"
 import {
@@ -114,6 +117,11 @@ export function DevelopmentFileView({
   )
 }
 
+// Past this size a file shows as plain text: Pierre highlights and renders
+// every line at once, which holds the window on a bundled or generated file.
+const largeFileLineLimit = 10_000
+const largeFileLength = 1_000_000
+
 function FileSource({ path, source }: { path: string; source: string }) {
   const syntaxHighlightingReady = usePierreSyntaxHighlighting(path)
   const { theme } = useTheme()
@@ -138,8 +146,14 @@ function FileSource({ path, source }: { path: string; source: string }) {
     }),
     [themeType]
   )
+  const large = React.useMemo(
+    () =>
+      source.length > largeFileLength ||
+      patchLineCount(source) > largeFileLineLimit,
+    [source]
+  )
 
-  if (!syntaxHighlightingReady) return <FileSkeleton />
+  if (!large && !syntaxHighlightingReady) return <FileSkeleton />
 
   return (
     <div className="flex h-full min-h-0 min-w-0 max-w-full flex-col overflow-hidden">
@@ -147,11 +161,17 @@ function FileSource({ path, source }: { path: string; source: string }) {
       <DevelopmentScrollArea className="min-h-0 w-full max-w-full flex-1">
         {/* The story drawer turns text selection off; code stays selectable. */}
         <div ref={sourceRef} className="select-text">
-          <PierreFile
-            className="blame-pierre-file"
-            file={{ contents: source, name: path }}
-            options={options}
-          />
+          {large ? (
+            <pre className="w-max min-w-full p-4 font-mono text-xs leading-5">
+              {source}
+            </pre>
+          ) : (
+            <PierreFile
+              className="blame-pierre-file"
+              file={{ contents: source, name: path }}
+              options={options}
+            />
+          )}
         </div>
       </DevelopmentScrollArea>
       <SelectionExcerptActions

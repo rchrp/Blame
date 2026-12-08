@@ -36,6 +36,10 @@ import { cn } from "@/lib/utils"
 const diffLineHeight = 20
 const diffVirtualizationThreshold = 400
 const diffOverscan = 24
+// Past this many lines a diff is not highlighted: Pierre renders every line
+// at once, and a vendored or generated file would hold the window for
+// seconds. It shows as plain lines, virtualized when it scrolls.
+export const largeDiffLineLimit = 2_000
 const diffScrollClassName = "min-h-0 w-full max-w-full flex-1 overflow-auto"
 const diffWorker: WorkerSource = {
   create: () =>
@@ -125,8 +129,12 @@ function PierreDiff({
     }),
     [scroll, themeType]
   )
+  const large = React.useMemo(
+    () => patchLineCount(patch) > largeDiffLineLimit,
+    [patch]
+  )
 
-  if (!patch.includes("@@")) {
+  if (large || !patch.includes("@@")) {
     return <DiffCode patch={patch} scroll={scroll} />
   }
 
@@ -145,6 +153,17 @@ function PierreDiff({
       />
     </div>
   )
+}
+
+export function patchLineCount(patch: string) {
+  let count = 1
+  for (
+    let index = patch.indexOf("\n");
+    index !== -1;
+    index = patch.indexOf("\n", index + 1)
+  )
+    count += 1
+  return count
 }
 
 export function DiffFileHeader({ diff }: { diff: VcsFileDiff }) {

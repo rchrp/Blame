@@ -1,7 +1,11 @@
 import * as React from "react"
 import { ChevronDownIcon } from "lucide-react"
 
-import { DevelopmentDiffView } from "@/components/backlog/development/development-diff-view"
+import {
+  DevelopmentDiffView,
+  largeDiffLineLimit,
+  patchLineCount,
+} from "@/components/backlog/development/development-diff-view"
 import { DiffStats } from "@/components/backlog/development/development-diff-stats"
 import { DevelopmentFileIcon } from "@/components/backlog/development/development-file-icon"
 import type { VcsFileDiff } from "@/components/backlog/development/development-workspace"
@@ -27,6 +31,15 @@ export function DevelopmentDiffSection({
   const patchId = React.useId()
   const [expanded, setExpanded] = React.useState(defaultOpen)
   const [truncated, setTruncated] = React.useState(false)
+  const lineCount = React.useMemo(
+    () => (diff.patch ? patchLineCount(diff.patch) : 0),
+    [diff.patch]
+  )
+  // A review can list hundreds of files (an untracked dependency folder,
+  // generated code): each diff renders once its section nears the view, and
+  // a very large one only in the file's own view.
+  const large = lineCount > largeDiffLineLimit
+  const nearView = useNearView(sectionRef, defaultOpen)
 
   React.useEffect(() => {
     if (defaultOpen) sectionRef.current?.scrollIntoView({ block: "start" })
@@ -45,7 +58,7 @@ export function DevelopmentDiffSection({
     return () => observer.disconnect()
   }, [expanded])
 
-  const showToggle = Boolean(diff.patch && (expanded || truncated))
+  const showToggle = Boolean(diff.patch && !large && (expanded || truncated))
   return (
     <section
       ref={sectionRef}
@@ -93,7 +106,16 @@ export function DevelopmentDiffSection({
         aria-label={expanded ? `Diff for ${diff.file}` : undefined}
       >
         <div ref={contentRef} className="min-w-0">
-          <DevelopmentDiffView diff={diff} scroll={false} />
+          {large ? (
+            <LargeDiffNotice
+              lineCount={lineCount}
+              onOpen={onOpenFile && (() => onOpenFile(diff.file))}
+            />
+          ) : nearView ? (
+            <DevelopmentDiffView diff={diff} scroll={false} />
+          ) : (
+            <div className="h-28" />
+          )}
         </div>
       </div>
       {showToggle && (
@@ -127,4 +149,48 @@ export function DevelopmentDiffSection({
       )}
     </section>
   )
+}
+
+function LargeDiffNotice({
+  lineCount,
+  onOpen,
+}: {
+  lineCount: number
+  onOpen?: () => void
+}) {
+  return (
+    <div className="flex items-center justify-between gap-3 px-4 py-3 text-sm text-muted-foreground">
+      <span>
+        Large diff, {lineCount.toLocaleString()} lines. Not shown here.
+      </span>
+      {onOpen && (
+        <Button type="button" variant="outline" size="sm" onClick={onOpen}>
+          Open file
+        </Button>
+      )}
+    </div>
+  )
+}
+
+// True once the element comes within a screen of the view, and from then on.
+function useNearView(
+  ref: React.RefObject<HTMLElement | null>,
+  initial: boolean
+) {
+  const [near, setNear] = React.useState(initial)
+
+  React.useEffect(() => {
+    const element = ref.current
+    if (near || !element) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) setNear(true)
+      },
+      { rootMargin: "100% 0px" }
+    )
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [near, ref])
+
+  return near
 }
