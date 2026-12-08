@@ -1,5 +1,6 @@
 export {
   defaultSpeechTranscriptionModel,
+  isBase64Audio,
   isSpeechTranscriptionFormat,
   openRouterApiBase,
   speechTranscriptionFormats,

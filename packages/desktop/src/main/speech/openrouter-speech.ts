@@ -1,4 +1,5 @@
 import {
+  isBase64Audio,
   isSpeechTranscriptionFormat,
   openRouterApiBase,
   openRouterErrorMessage,
@@ -159,13 +160,7 @@ function checkAudio(data: string) {
   if (!data || data.length > speechTranscriptionMaxEncodedChars) {
     return speechFailure(data ? "too-large" : "invalid-audio");
   }
-  if (
-    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
-      data,
-    )
-  ) {
-    return speechFailure("invalid-audio");
-  }
+  if (!isBase64Audio(data)) return speechFailure("invalid-audio");
   const bytes = Math.floor((data.length * 3) / 4);
   return bytes > speechTranscriptionMaxAudioBytes
     ? speechFailure("too-large")

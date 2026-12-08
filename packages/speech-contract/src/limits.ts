@@ -23,6 +23,12 @@ export const defaultSpeechTranscriptionModel = "openai/gpt-transcribe";
 
 export const openRouterApiBase = "https://openrouter.ai/api/v1";
 
+// Linear on purpose: a pattern that repeats a group, such as (?:.{4})*, runs
+// out of stack on a recording longer than about two minutes.
+export function isBase64Audio(data: string) {
+  return data.length % 4 === 0 && /^[A-Za-z0-9+/]*={0,2}$/.test(data);
+}
+
 export function isSpeechTranscriptionFormat(
   value: unknown,
 ): value is SpeechTranscriptionFormat {

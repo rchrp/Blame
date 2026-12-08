@@ -3,6 +3,7 @@ import SpeechTranscriptionService, {
   SpeechTranscriptionError,
 } from '#services/speech_transcription_service'
 import type { SpeechTranscriptionConfig } from '#config/speech_transcription'
+import { transcribeSpeechValidator } from '#validators/speech_transcription'
 import { test } from '@japa/runner'
 
 test.group('speech transcription', () => {
@@ -69,6 +70,16 @@ test.group('speech transcription', () => {
         },
       },
     })
+  })
+
+  test('accepts a five minute recording', async ({ assert }) => {
+    const fetcher: typeof fetch = async () => jsonResponse({ text: 'A long note.' })
+    const service = new SpeechTranscriptionService(testConfig(), fetcher)
+    const data = Buffer.alloc(5 * 60 * 32_000).toString('base64')
+
+    const input = await transcribeSpeechValidator.validate({ data, format: 'wav' })
+
+    assert.deepEqual(await service.transcribe(input), { text: 'A long note.' })
   })
 
   test('rejects malformed audio before calling OpenRouter', async ({ assert }) => {

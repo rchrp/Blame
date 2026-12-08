@@ -10,6 +10,6 @@ export const transcribeSpeechValidator = vine.create({
     .trim()
     .minLength(4)
     .maxLength(speechTranscriptionMaxEncodedChars)
-    .regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/),
+    .regex(/^[A-Za-z0-9+/]*={0,2}$/),
   format: vine.enum(speechTranscriptionFormats),
 })

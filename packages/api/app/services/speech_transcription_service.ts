@@ -4,7 +4,11 @@ import {
   type SpeechTranscriptionFormat,
   type SpeechTranscriptionConfig,
 } from '#config/speech_transcription'
-import { openRouterTranscriptionBody, requestSpeechTranscription } from '@blame/speech-contract'
+import {
+  isBase64Audio,
+  openRouterTranscriptionBody,
+  requestSpeechTranscription,
+} from '@blame/speech-contract'
 
 type SpeechTranscriptionInput = {
   data: string
@@ -160,7 +164,7 @@ function truncate(value: string) {
 }
 
 function decodeAudio(data: string) {
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(data)) {
+  if (!isBase64Audio(data)) {
     throw new SpeechTranscriptionError('Audio recording is invalid.', 422)
   }
   const audio = Buffer.from(data, 'base64')
