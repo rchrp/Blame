@@ -18,11 +18,22 @@ import {
   type MarkdownTableCell,
 } from "@/components/backlog/drawer/markdown-parser"
 
-import { runWorkerTask, workerTaskAborted } from "@/lib/worker-task"
+import {
+  runWorkerTask,
+  workerTaskAborted,
+  type WorkerSource,
+} from "@/lib/worker-task"
 
 import { cn } from "@/lib/utils"
 
 const markdownStreamRevealDurationMs = 500
+const markdownWorker: WorkerSource = {
+  create: () =>
+    new Worker(new URL("./markdown-preview.worker.ts", import.meta.url), {
+      type: "module",
+    }),
+  name: "markdown-preview",
+}
 
 type MarkdownStreamReveal = {
   end: number
@@ -155,7 +166,7 @@ function useMarkdownPreviewBlocks(markdown: string, animateAppend: boolean) {
     let active = true
     const controller = new AbortController()
     runWorkerTask<{ markdown: string }, MarkdownPreviewBlock[]>(
-      new URL("./markdown-preview.worker.ts", import.meta.url),
+      markdownWorker,
       { markdown },
       controller.signal,
       parseKey

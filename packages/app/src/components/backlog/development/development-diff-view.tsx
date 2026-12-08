@@ -26,13 +26,24 @@ import {
 } from "@/components/backlog/shared/selection-excerpt-actions"
 import { Badge } from "@/components/ui/badge"
 import { useTheme } from "@/components/providers/theme-provider"
-import { runWorkerTask, workerTaskAborted } from "@/lib/worker-task"
+import {
+  runWorkerTask,
+  workerTaskAborted,
+  type WorkerSource,
+} from "@/lib/worker-task"
 import { cn } from "@/lib/utils"
 
 const diffLineHeight = 20
 const diffVirtualizationThreshold = 400
 const diffOverscan = 24
 const diffScrollClassName = "min-h-0 w-full max-w-full flex-1 overflow-auto"
+const diffWorker: WorkerSource = {
+  create: () =>
+    new Worker(new URL("./development-diff.worker.ts", import.meta.url), {
+      type: "module",
+    }),
+  name: "development-diff",
+}
 
 export function DevelopmentDiffView({
   diff,
@@ -305,7 +316,7 @@ function useDiffLines(patch: string) {
     let active = true
     const controller = new AbortController()
     runWorkerTask<{ patch: string }, DiffCodeLine[]>(
-      new URL("./development-diff.worker.ts", import.meta.url),
+      diffWorker,
       { patch },
       controller.signal
     )

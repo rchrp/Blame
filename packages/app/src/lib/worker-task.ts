@@ -20,29 +20,37 @@ type PendingWorkerTask = {
   signal?: AbortSignal
 }
 
+// A worker and how to start it. `create` must call
+// `new Worker(new URL("./x.worker.ts", import.meta.url), { type: "module" })`
+// itself: Vite bundles a worker only in that exact form. A URL built
+// elsewhere ships the raw TypeScript, which never loads in the app.
+export type WorkerSource = {
+  create: () => Worker
+  name: string
+}
+
 const workerClients = new Map<string, WorkerClient>()
 
 // Requests sharing a key keep only the latest: one runs in the worker at a
 // time, and a new one replaces the one waiting, which is never run.
 export function runWorkerTask<Input, Output>(
-  url: URL,
+  source: WorkerSource,
   input: Input,
   signal?: AbortSignal,
   key?: string
 ) {
-  return workerClient(url).request<Input, Output>(input, signal, key)
+  return workerClient(source).request<Input, Output>(input, signal, key)
 }
 
 export function workerTaskAborted(error: unknown) {
   return error instanceof DOMException && error.name === "AbortError"
 }
 
-function workerClient(url: URL) {
-  const key = url.href
-  const current = workerClients.get(key)
+function workerClient(source: WorkerSource) {
+  const current = workerClients.get(source.name)
   if (current) return current
-  const next = new WorkerClient(key, url)
-  workerClients.set(key, next)
+  const next = new WorkerClient(source.name, source.create())
+  workerClients.set(source.name, next)
   return next
 }
 
@@ -55,9 +63,9 @@ class WorkerClient {
   private readonly running = new Set<string>()
   private readonly worker: Worker
 
-  constructor(key: string, url: URL) {
+  constructor(key: string, worker: Worker) {
     this.key = key
-    this.worker = new Worker(url, { type: "module" })
+    this.worker = worker
     this.worker.onmessage = ({ data }: MessageEvent<WorkerResponse<unknown>>) =>
       this.resolve(data)
     this.worker.onerror = (event) => this.fail(new Error(event.message))
