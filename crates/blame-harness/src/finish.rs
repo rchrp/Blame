@@ -6,7 +6,7 @@
 //! validation report and a project memory candidate go in the notification.
 
 use crate::checks::{
-    check_invocation_key, current_validation_report, failed_literal_compiler_invocations,
+    admits, check_invocation_key, current_validation_report, failed_literal_compiler_invocations,
     latest_failed_invocations,
 };
 use crate::failure::{Failure, Outcome, Signal};
@@ -16,7 +16,7 @@ use crate::journal::SessionJournal;
 use crate::json::Json;
 use crate::obj;
 use crate::run::catalog::{self, Task, read_task_catalog};
-use crate::run::output::validation_scope_paths;
+use crate::run::output::{Spans, validation_scope_paths};
 use crate::run::runner::{RunContext, TaskRunner};
 use crate::text::js_trim;
 use crate::workspace::lock;
@@ -50,6 +50,9 @@ fn strings(value: &Json, key: &str) -> Vec<String> {
 #[derive(Clone, Debug)]
 struct Selection {
     input: Json,
+    /// The literal command last run for a native task: run again as it was,
+    /// with the flags the project needed.
+    replay: Option<String>,
     paths: Vec<String>,
     cwd: String,
 }
@@ -127,8 +130,7 @@ fn has_passing_validation(validations: &[Json], changed: &[String], task_ids: &[
     let covered: Vec<String> = validations
         .iter()
         .filter(|validation| {
-            text(validation, "status") == Some("passed")
-                && text(validation, "terminal") == Some("passed")
+            admits(validation)
                 && task_ids
                     .iter()
                     .any(|id| Some(id.as_str()) == text(validation, "taskId").or(Some("")))
@@ -276,7 +278,9 @@ impl FinishService {
                     })
                 })
         };
-        let verified = scope_verified && obligations.iter().all(|(_, passed)| *passed);
+        let verified = scope_verified
+            && obligations.iter().all(|(_, passed)| *passed)
+            && failed_suites(&validations).is_empty();
         let unavailable = (!changed.is_empty() || !required.is_empty()) && !verified;
         let revision = text(&current, "sourceRevisionId").unwrap_or("").to_string();
         let observed_passing_test = validations.iter().any(|item| {
@@ -299,7 +303,8 @@ impl FinishService {
                 .filter(|(_, (_, passed))| !passed)
                 .map(|(requirement, _)| requirement.id.as_str())
                 .collect();
-            unverified_reason(&validations, &missing, unsettled)
+            let counting = (!changed.is_empty()).then(|| self.checks_for(&changed));
+            unverified_reason(&validations, &missing, counting.as_deref(), unsettled)
         });
         let validation_task = task_ids.unwrap_or_default().into_iter().find(|task| {
             has_passing_validation(&validations, &changed, std::slice::from_ref(task))
@@ -422,6 +427,7 @@ impl FinishService {
                 )
             }) {
                 inputs.push(Selection {
+                    replay: None,
                     input: selection.input.clone(),
                     paths: changed.clone(),
                     cwd: selection.cwd.clone(),
@@ -496,7 +502,11 @@ impl FinishService {
             if skip {
                 continue;
             }
-            match self.run_settled(&item.input, tool_call, signal)? {
+            let replayed = item.replay.as_ref().map(|command| {
+                obj! { "kind" => "command", "command" => command.as_str() }
+                    .with_opt("cwd", Some(item.cwd.as_str()).filter(|cwd| *cwd != "."))
+            });
+            match self.run_settled(replayed.as_ref().unwrap_or(&item.input), tool_call, signal)? {
                 None => unsettled = true,
                 Some(result) => {
                     if blocked_code(&result) {
@@ -512,6 +522,29 @@ impl FinishService {
             required,
             unsettled,
         ))
+    }
+
+    /// The project checks that would verify some of these changes, named so
+    /// that whoever acts on an unverified finish can run one.
+    fn checks_for(&self, changed: &[String]) -> Vec<String> {
+        let Ok(snapshot) = self.files.snapshot(&Signal::default()) else {
+            return Vec::new();
+        };
+        read_task_catalog(&self.files.root, Some(&snapshot.files), false)
+            .iter()
+            .filter(|task| matches!(catalog::kind(task), "build" | "test" | "lint"))
+            .filter(|task| {
+                !validation_scope_paths(
+                    changed,
+                    &snapshot.files,
+                    catalog::cwd(task),
+                    &Spans::of([*task]),
+                )
+                .is_empty()
+            })
+            .take(6)
+            .map(|task| catalog::task_id(task).to_string())
+            .collect()
     }
 
     /// The checks already requested for each changed package.
@@ -543,14 +576,15 @@ impl FinishService {
             .collect();
         let mut selections = Vec::new();
         for cwd in scopes {
-            let paths = validation_scope_paths(changed, &snapshot.files, &cwd);
-            if paths.is_empty() {
-                continue;
-            }
             let scoped: Vec<&Task> = tasks
                 .iter()
                 .filter(|task| catalog::cwd(task) == cwd)
                 .collect();
+            let spans = Spans::of(scoped.iter().copied());
+            let paths = validation_scope_paths(changed, &snapshot.files, &cwd, &spans);
+            if paths.is_empty() {
+                continue;
+            }
             let chosen = select_validation_task(&scoped, &paths);
             let mut required: Vec<&Task> = scoped
                 .iter()
@@ -574,10 +608,27 @@ impl FinishService {
                 Some(slot) => slot.1 = selection,
                 None => package.push((key, selection)),
             };
+            let replay = |task_id: &str| {
+                let task = scoped.iter().find(|task| {
+                    catalog::task_id(task) == task_id && task.get("heads").is_some()
+                })?;
+                observations
+                    .iter()
+                    .rev()
+                    .find(|observation| {
+                        text(observation, "taskId") == Some(task_id)
+                            && text(observation, "cwd").unwrap_or(".") == cwd
+                            && array(observation, "args").is_empty()
+                    })
+                    .and_then(|observation| text(observation, "command"))
+                    .filter(|command| Some(*command) != catalog::text(task, "command"))
+                    .map(str::to_string)
+            };
             for task in required.iter().filter(|task| catalog::kind(task) != "test") {
                 put(
                     catalog::task_id(task).to_string(),
                     Selection {
+                        replay: replay(catalog::task_id(task)),
                         input: obj! { "kind" => "project", "task" => catalog::task_id(task) },
                         paths: paths.clone(),
                         cwd: cwd.clone(),
@@ -597,6 +648,7 @@ impl FinishService {
                 put(
                     Json::Arr(vec![Json::from(task_id), Json::Arr(args.clone())]).stringify(),
                     Selection {
+                        replay: args.is_empty().then(|| replay(task_id)).flatten(),
                         input: obj! { "kind" => "project", "task" => task_id, "args" => Json::Arr(args) },
                         paths: paths.clone(),
                         cwd: cwd.clone(),
@@ -763,11 +815,39 @@ fn select_validation_task<'a>(tasks: &[&'a Task], paths: &[String]) -> Option<&'
     scored.first().map(|(task, _)| *task)
 }
 
+/// The ecosystem's own test suites whose latest run on this source failed,
+/// whatever the failure was taken for. Exit 126 and 127 mean no run at all.
+fn failed_suites(validations: &[Json]) -> Vec<String> {
+    latest_failed_invocations(validations)
+        .iter()
+        .filter(|validation| {
+            let check = validation.get("check");
+            let status = check
+                .and_then(|check| check.get("exitCode"))
+                .and_then(Json::as_f64);
+            check.and_then(|check| check.get("direct")) == Some(&Json::Bool(true))
+                && !matches!(status, Some(code) if code == 126.0 || code == 127.0)
+        })
+        .filter_map(|validation| text(validation, "taskId").map(str::to_string))
+        .collect()
+}
+
 /// Why an accepted finish is not verified, for whoever acts on the work
 /// (the person, an orchestrator): no check passed on the final source,
 /// which required checks have no passing run, which checks could not run.
-fn unverified_reason(validations: &[Json], missing: &[&str], unsettled: bool) -> String {
-    let mut parts = vec![if unsettled {
+fn unverified_reason(
+    validations: &[Json],
+    missing: &[&str],
+    counting: Option<&[String]>,
+    unsettled: bool,
+) -> String {
+    let failed = failed_suites(validations);
+    let mut parts = vec![if !failed.is_empty() {
+        format!(
+            "The test suite did not pass on the final source: {}.",
+            failed.join(", ")
+        )
+    } else if unsettled {
         "Project files changed while the final checks ran, twice in a row, so no check covers the final source."
             .to_string()
     } else {
@@ -786,6 +866,7 @@ fn unverified_reason(validations: &[Json], missing: &[&str], unsettled: bool) ->
             && CHECK_KINDS.contains(&text(validation, "taskKind").unwrap_or(""))
             && let Some(task) = text(validation, "taskId").or(text(validation, "command"))
             && !blocked.contains(&task)
+            && !failed.iter().any(|suite| suite == task)
         {
             blocked.push(task);
         }
@@ -795,6 +876,16 @@ fn unverified_reason(validations: &[Json], missing: &[&str], unsettled: bool) ->
             "Could not run (the environment, not the code): {}.",
             blocked.join(", ")
         ));
+    }
+    match counting {
+        Some([]) => parts.push(
+            "The project declares no build, lint or test that covers these changes.".to_string(),
+        ),
+        Some(checks) => parts.push(format!(
+            "Checks that would count, each run whole with run_task kind project: {}.",
+            checks.join(", ")
+        )),
+        None => {}
     }
     parts.join(" ")
 }
@@ -1068,13 +1159,21 @@ mod unverified_tests {
             blocked("dev", "dev"),
         ];
         assert_eq!(
-            unverified_reason(&validations, &["test"], false),
+            unverified_reason(&validations, &["test"], None, false),
             "No project check passed on the final source. Required checks without a passing run: test. Could not run (the environment, not the code): typecheck, test."
         );
         assert_eq!(
-            unverified_reason(&[], &[], false),
+            unverified_reason(&[], &[], None, false),
             "No project check passed on the final source."
         );
-        assert!(unverified_reason(&[], &[], true).starts_with("Project files changed while"));
+        assert_eq!(
+            unverified_reason(&[], &[], Some(&[]), false),
+            "No project check passed on the final source. The project declares no build, lint or test that covers these changes."
+        );
+        assert_eq!(
+            unverified_reason(&[], &[], Some(&["cargo:test".to_string()]), false),
+            "No project check passed on the final source. Checks that would count, each run whole with run_task kind project: cargo:test."
+        );
+        assert!(unverified_reason(&[], &[], None, true).starts_with("Project files changed while"));
     }
 }

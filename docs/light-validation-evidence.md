@@ -16,3 +16,17 @@ Reproduction controls and adverse prototype findings are in `docs/experiments/li
 Failed project checks may include `validationRepair` advice in command/edit receipts and `read_code @checks`. Invocations are identified by working directory, catalog task and literal arguments. A passing filter of the same task does not clear a different failing filter. Earlier-source failures are explicitly repair leads, never current-source validation. Advice runs no commands and preserves environment/test-expectation distinctions.
 
 Repair the failing selection first, then execute every required invocation after the final source/test edit. Automatic finish refreshes known failures first and stops on a refreshed code failure. It does not waive remaining requirements, delivered-test compilation, source-scope admission or user acceptance. Raw commands are not automatically proposed for replay. Missing/malformed catalog data may suppress advice; it cannot invalidate an already applied edit receipt.
+
+# What verifies a change
+
+A finish is verified when checks that passed on the final source cover every changed file:
+
+- a build or a lint that passed;
+- the project's whole test suite: no extra arguments, no filter, and either passing cases reported by the runner or the ecosystem's own tool run directly (`cargo test`, `go test ./...`). A package, composer or Makefile script that reports no case does not count, since it can hide a failure or run nothing.
+
+A typecheck still covers its own invocation only.
+
+Checks come from package scripts and from each ecosystem's manifests (`crates/blame-harness/src/run/native.rs`): Cargo, Go, pytest, Ruff, Django, Maven, Gradle, .NET, Swift, Mix, Ruby, Composer, Deno, Zig and Makefile targets. A literal command counts when it runs the whole check; flags that narrow nothing, reporting variables, `2>&1` and `| tail` are allowed. A workspace check (Cargo workspace, Maven modules, Gradle build, .NET solution, a root script that runs every package) covers the member packages it declares, and no other directory that has a manifest of its own. A build that leaves test files uncompiled is not catalogued. A native test suite that ran and failed keeps the work unverified, even if a build passes.
+
+Commands also find the toolchains installed for the user (`~/.cargo/bin`, `~/go/bin`, `~/.local/bin` and others), after everything already on PATH.
+

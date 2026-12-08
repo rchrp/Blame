@@ -621,7 +621,9 @@ fn a_finish_no_check_passed_on_is_accepted_unverified_typed() {
             .get("unverified")
             .and_then(|unverified| unverified.get("reason"))
             .and_then(Json::as_str),
-        Some("No project check passed on the final source."),
+        Some(
+            "No project check passed on the final source. Checks that would count, each run whole with run_task kind project: build."
+        ),
         "{}",
         unchecked.stringify()
     );

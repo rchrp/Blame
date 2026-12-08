@@ -1097,7 +1097,13 @@ describe("the orchestrator's loop", { skip }, () => {
         ]),
       ),
       [
-        [["completed", false, "No project check passed on the final source."]],
+        [
+          [
+            "completed",
+            false,
+            "No project check passed on the final source. Checks that would count, each run whole with run_task kind project: build.",
+          ],
+        ],
         [["completed", true, null]],
       ],
     );

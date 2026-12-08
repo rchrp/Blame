@@ -34,6 +34,18 @@ pattern!(
 pattern!(NODE_TEST, r"\bnode\b[^;&|]*--test\b");
 pattern!(SGR, "\x1b\\[[0-9;]*m");
 pattern!(PYTEST, r"\bpytest\b|\bpy\.test\b");
+// A Makefile or composer script names no runner: its report may.
+pattern!(WRAPPER, r"^(?:make|composer)\s");
+pattern!(DJANGO, r"\bmanage\.py\s+test\b");
+pattern!(RUBY_RUNNER, r"\b(?:rspec|rake\s+test|rails\s+test)\b");
+pattern!(PHP_RUNNER, r"\bphpunit\b");
+pattern!(UNITTEST_SUMMARY, r"(?m)^Ran (\d+) tests? in [\d.]+s\s*$");
+pattern!(RSPEC_SUMMARY, r"(?m)^(\d+) examples?, (\d+) failures?");
+pattern!(
+    MINITEST_SUMMARY,
+    r"(?m)^(\d+) runs, \d+ assertions, (\d+) failures, (\d+) errors"
+);
+pattern!(PHPUNIT_PASSED, r"(?m)^OK \((\d+) tests?, \d+ assertions?\)");
 pattern!(PYTEST_SUMMARY, r"(?m)^=+ ([^\n]+) in [\d.]+s[^\n]*=+\s*$");
 pattern!(PYTEST_ERRORS, r"\berrors?\b");
 pattern!(
@@ -289,8 +301,43 @@ fn mocha_reported_counts(output: &str) -> Option<Json> {
     )
 }
 
+/// The one summary of a unittest, RSpec, Minitest or PHPUnit run.
+fn summary_counts(command: &str, output: &str) -> Option<Counts> {
+    let wrapped = WRAPPER.is_match(command);
+    let formats: [(&Regex, bool); 4] = [
+        (&UNITTEST_SUMMARY, DJANGO.is_match(command)),
+        (&RSPEC_SUMMARY, RUBY_RUNNER.is_match(command)),
+        (&MINITEST_SUMMARY, RUBY_RUNNER.is_match(command)),
+        (&PHPUNIT_PASSED, PHP_RUNNER.is_match(command)),
+    ];
+    for (format, named) in formats {
+        if !named && !wrapped {
+            continue;
+        }
+        let found: Vec<_> = format.captures_iter(output).collect();
+        if found.len() != 1 {
+            continue;
+        }
+        let number = |index: usize| {
+            found[0]
+                .get(index)
+                .and_then(|value| value.as_str().parse::<u64>().ok())
+                .unwrap_or(0)
+        };
+        let (executed, failed) = (number(1), number(2) + number(3));
+        return Some(Counts {
+            executed,
+            passed: executed.saturating_sub(failed),
+            failed,
+            skipped: 0,
+        });
+    }
+    None
+}
+
 fn runner_counts(command: &str, output: &str) -> Option<Counts> {
-    if NODE_TEST.is_match(command) {
+    let wrapped = WRAPPER.is_match(command);
+    if NODE_TEST.is_match(command) || wrapped {
         let field = |name: &str| {
             let expression =
                 Regex::new(&format!(r"(?m)^(?:#|ℹ) {name} (\d+)\s*$")).expect("pattern");
@@ -317,7 +364,7 @@ fn runner_counts(command: &str, output: &str) -> Option<Counts> {
             });
         }
     }
-    if PYTEST.is_match(command) {
+    if PYTEST.is_match(command) || (wrapped && PYTEST_SUMMARY.is_match(output)) {
         let summaries: Vec<String> = PYTEST_SUMMARY
             .captures_iter(output)
             .map(|captures| captures[1].to_string())
@@ -338,7 +385,7 @@ fn runner_counts(command: &str, output: &str) -> Option<Counts> {
             skipped: count("skipped") + count("xfailed") + count("xpassed"),
         });
     }
-    if VITEST_OR_JEST.is_match(command) {
+    if VITEST_OR_JEST.is_match(command) || (wrapped && TESTS_SUMMARY.is_match(output)) {
         let summaries: Vec<String> = TESTS_SUMMARY
             .captures_iter(output)
             .map(|captures| captures[1].to_string())
@@ -366,7 +413,7 @@ fn runner_counts(command: &str, output: &str) -> Option<Counts> {
             });
         }
     }
-    None
+    summary_counts(command, output)
 }
 
 fn labelled_count(summary: &str, label: &str) -> u64 {

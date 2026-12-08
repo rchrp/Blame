@@ -1,6 +1,7 @@
 //! The project task catalog (`task-catalog.ts`, `native-task-catalog.ts`):
 //! package scripts and native test commands, as ordered JSON items.
 
+use super::native::{names_directory, native_task_catalog};
 use crate::failure::{Failure, Outcome};
 use crate::json::Json;
 use crate::obj;
@@ -164,6 +165,7 @@ pub fn read_task_catalog(
             ));
         }
     }
+    span_workspace(root, &manifests, &mut candidates);
     let mut tasks: Vec<Task> = Vec::new();
     if dependency_task {
         tasks.push(dependency_task_item(&manager, version.as_deref()));
@@ -187,6 +189,72 @@ pub fn read_task_catalog(
     tasks.extend(native);
     tasks.sort_by(|left, right| locale_compare(task_id(left), task_id(right)));
     tasks
+}
+
+/// A root script that runs every package's own covers the workspace members
+/// that declare a script of that name.
+fn span_workspace(
+    root: &str,
+    manifests: &[(String, Json)],
+    candidates: &mut [(Task, String, String)],
+) {
+    let globs = workspace_globs(root, manifests);
+    if globs.is_empty() {
+        return;
+    }
+    for (task, _, _) in candidates {
+        let command = text(task, "command").unwrap_or("");
+        let filtered = command
+            .split_whitespace()
+            .any(|word| word.starts_with("--filter") || word == "-F");
+        if cwd(task) != "." || filtered || !EVERY_PACKAGE.is_match(command) {
+            continue;
+        }
+        let script = text(task, "script").unwrap_or("");
+        let members: Vec<Json> = manifests
+            .iter()
+            .filter(|(file, manifest)| {
+                let directory = dirname(file);
+                directory != "."
+                    && manifest
+                        .get("scripts")
+                        .and_then(|scripts| scripts.get(script))
+                        .is_some()
+                    && globs.iter().any(|glob| names_directory(glob, &directory))
+                    && !globs.iter().any(|glob| {
+                        glob.strip_prefix('!')
+                            .is_some_and(|glob| names_directory(glob, &directory))
+                    })
+            })
+            .map(|(file, _)| Json::from(dirname(file)))
+            .collect();
+        task.set("spans", Json::Arr(members));
+    }
+}
+
+/// `workspaces` of the root package.json, else pnpm-workspace.yaml's list.
+fn workspace_globs(root: &str, manifests: &[(String, Json)]) -> Vec<String> {
+    let declared = manifests
+        .iter()
+        .find(|(file, _)| file == "package.json")
+        .and_then(|(_, manifest)| manifest.get("workspaces"))
+        .and_then(|value| value.as_array().or(value.get("packages")?.as_array()));
+    if let Some(globs) = declared {
+        return globs
+            .iter()
+            .filter_map(|glob| glob.as_str().map(str::to_string))
+            .collect();
+    }
+    let pnpm = std::fs::read(Path::new(root).join("pnpm-workspace.yaml"))
+        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+        .unwrap_or_default();
+    pnpm.lines()
+        .skip_while(|line| line.trim_end() != "packages:")
+        .skip(1)
+        .take_while(|line| line.starts_with([' ', '-']) || line.is_empty())
+        .filter_map(|line| line.trim().strip_prefix("- "))
+        .map(|glob| glob.trim_matches(['\'', '"']).to_string())
+        .collect()
 }
 
 fn dirname(path: &str) -> String {
@@ -244,10 +312,17 @@ static WATCH_FLAG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?-u:\b)--watch(?-u:\b)").expect("pattern"));
 static TYPECHECK_NAME: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)typecheck|check:type").expect("pattern"));
+/// A root script that runs each package's own.
+static EVERY_PACKAGE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?:^|[ \t&;])(?:turbo[ \t]|nx[ \t]+run-many|pnpm[ \t]+(?:-r|--recursive)[ \t]|yarn[ \t]+workspaces[ \t]|npm[ \t][^&;|]*--workspaces)",
+    )
+    .expect("pattern")
+});
 static TSC_NO_EMIT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^tsc[ \t]+--noEmit$").expect("pattern"));
 
-fn task_kind(name: &str, command: &str) -> &'static str {
+pub(super) fn task_kind(name: &str, command: &str) -> &'static str {
     let lower = name.to_lowercase();
     if SERVICE_NAME.is_match(name) || WATCH_FLAG.is_match(command) {
         return "service";
@@ -400,91 +475,6 @@ pub fn task_invocation(task: &Task, args: &[String]) -> Outcome<Invocation> {
         cwd: cwd(task).into(),
         package_manager_version: version,
     })
-}
-
-static PYTEST_SETUP: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^\s*\[tool:pytest\]\s*$").expect("pattern"));
-static PYTEST_PYPROJECT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^\s*\[tool\.pytest(?:\.ini_options)?\]\s*$").expect("pattern")
-});
-
-fn native_task_catalog(root: &str, files: &[String]) -> Vec<Task> {
-    let native = [
-        "Cargo.toml",
-        "go.mod",
-        "pyproject.toml",
-        "pytest.ini",
-        "setup.cfg",
-        "pom.xml",
-    ];
-    let mut tasks: Vec<Task> = Vec::new();
-    for path in files
-        .iter()
-        .filter(|path| native.contains(&crate::pathx::basename(path)) || path.ends_with(".csproj"))
-        .take(200)
-    {
-        let directory = dirname(path);
-        let name = crate::pathx::basename(path);
-        let task = match name {
-            "Cargo.toml" => Some(native_test("cargo", &["test"], &directory, None)),
-            "go.mod" => Some(native_test("go", &["test", "./..."], &directory, None)),
-            "pom.xml" => Some(native_test(
-                "mvn",
-                &["-f", "pom.xml", "test"],
-                &directory,
-                Some("maven:test".into()),
-            )),
-            _ if path.ends_with(".csproj") => Some(native_test(
-                "dotnet",
-                &["test", name],
-                &directory,
-                Some(format!("{name}:test")),
-            )),
-            _ => {
-                let content = std::fs::read(Path::new(root).join(path))
-                    .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-                    .unwrap_or_default();
-                let pytest = name == "pytest.ini"
-                    || if name == "setup.cfg" {
-                        PYTEST_SETUP.is_match(&content)
-                    } else {
-                        PYTEST_PYPROJECT.is_match(&content)
-                    };
-                pytest.then(|| native_test("python3", &["-m", "pytest"], &directory, None))
-            }
-        };
-        if let Some(task) = task {
-            match tasks
-                .iter_mut()
-                .find(|known| task_id(known) == task_id(&task))
-            {
-                Some(slot) => *slot = task,
-                None => tasks.push(task),
-            }
-        }
-    }
-    tasks
-}
-
-fn native_test(executable: &str, args: &[&str], directory: &str, label: Option<String>) -> Task {
-    let label = label.unwrap_or_else(|| format!("{executable}:test"));
-    let task_id = if directory == "." {
-        label
-    } else {
-        format!("{directory}:{label}")
-    };
-    let mut command = vec![executable];
-    command.extend(args);
-    obj! {
-        "task_id" => task_id,
-        "kind" => "test",
-        "command" => command.join(" "),
-        "cwd" => directory,
-        "invocation" => obj! { "executable" => executable, "args" => Json::Arr(args.iter().map(|arg| Json::from(*arg)).collect()), "cwd" => directory },
-        "dependencyPolicy" => "optional",
-        "requiresNetwork" => false,
-        "supportsFileSelection" => false,
-    }
 }
 
 #[cfg(test)]

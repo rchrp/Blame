@@ -11,6 +11,7 @@ pub mod failure;
 pub mod formatter;
 pub mod inspection;
 pub mod managed;
+pub mod native;
 pub mod output;
 pub mod policy;
 pub mod process;

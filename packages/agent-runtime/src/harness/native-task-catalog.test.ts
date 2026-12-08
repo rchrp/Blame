@@ -33,12 +33,22 @@ test("native validation detects declared runners without inventing Python tests"
     },
     async (root) => {
       const tasks = await readTaskCatalog(root);
-      assert.equal(tasks.length, 5);
+      assert.deepEqual(tasks.map((task) => task.task_id).sort(), [
+        "backend:App.csproj:build",
+        "backend:App.csproj:test",
+        "cargo:build",
+        "cargo:clippy",
+        "cargo:test",
+        "java:maven:build",
+        "java:maven:test",
+        "service:go:test",
+        "service:go:vet",
+        "worker:python3:test",
+      ]);
       assert.deepEqual(
-        tasks.map((task) => taskInvocation(task).executable).sort(),
+        [...new Set(tasks.map((task) => taskInvocation(task).executable))].sort(),
         ["cargo", "dotnet", "go", "mvn", "python3"],
       );
-      assert.ok(tasks.every((task) => task.kind === "test"));
       assert.ok(tasks.every((task) => task.cwd !== "api"));
     },
   );
@@ -86,7 +96,10 @@ test("native caches and dependency directories do not invalidate source snapshot
       const files = new WorkspaceFiles(root);
       const snapshot = await files.snapshot();
       assert.deepEqual(snapshot.files, ["service/go.mod"]);
-      assert.equal((await readTaskCatalog(root, snapshot.files)).length, 1);
+      assert.deepEqual(
+        (await readTaskCatalog(root, snapshot.files)).map((task) => task.cwd),
+        ["service", "service"],
+      );
     },
   );
 });

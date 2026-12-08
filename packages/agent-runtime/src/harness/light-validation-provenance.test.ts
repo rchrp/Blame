@@ -34,7 +34,8 @@ test("post-validation edits expose earlier exact invocations, then a rerun clear
     const notifications: LightCompletionNotification[] = [];
     await new LightFinishService({ workspaceRoot: root, conversationId: "guidance", onComplete: n => { notifications.push(n); } }).finish("One current test; no claim about an optional compiler.", {} as never);
     assert.equal(notifications[0]?.validationReport?.previousChecks[0]?.task, "typecheck");
-    assert.equal(notifications[0]?.completion.verification, "unverified");
+    // The whole suite passed on this source; the compiler stays previous.
+    assert.equal(notifications[0]?.completion.verification, "verified");
   });
 });
 

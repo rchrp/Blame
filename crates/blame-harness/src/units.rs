@@ -88,7 +88,7 @@ pub fn call(name: &str, args: &[Json]) -> Outcome<Json> {
             Json::Arr(catalog::read_task_catalog(text(&arg(0)), files.as_deref(), dependency))
         }
         "taskInvocation" => catalog::task_invocation(&arg(0), &strings(&arg(1)))?.to_json(),
-        "validationScopePaths" => Json::Arr(output::validation_scope_paths(&strings(&arg(0)), &strings(&arg(1)), text(&arg(2))).into_iter().map(Json::from).collect()),
+        "validationScopePaths" => Json::Arr(output::validation_scope_paths(&strings(&arg(0)), &strings(&arg(1)), text(&arg(2)), &output::Spans::default()).into_iter().map(Json::from).collect()),
         "projectTestCommand" => {
             if text(&arg(3)) == "win32" {
                 return Ok(Json::Null);

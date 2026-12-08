@@ -30,8 +30,9 @@ use super::managed::{
     InvocationReport, ManagedReport, ReportSources, environment_manifest_evidence,
     invocation_test_report, managed_test_report,
 };
+use super::native::{bare_command, runs_task};
 use super::output::{
-    COMMAND_OUTPUT_OMITTED, bounded_diagnostic, command_output, validation_output,
+    COMMAND_OUTPUT_OMITTED, Spans, bounded_diagnostic, command_output, validation_output,
     validation_scope_paths, without_binary, without_repeats,
 };
 use super::policy::{CommandEnvironment, blocked_command_reason_for};
@@ -138,6 +139,9 @@ struct Metadata {
     invocation_snapshot: Option<Arc<WorkspaceSnapshot>>,
     invocation_environment: Option<Json>,
     typecheck_selections: Option<Vec<TypecheckSelection>>,
+    spans: Spans,
+    /// The ecosystem's own tool: its exit status is the suite's.
+    direct: bool,
 }
 
 pub struct TaskRunner {
@@ -428,6 +432,8 @@ impl TaskRunner {
             typecheck_selections: selections,
             args: (!args.is_empty()).then(|| args.to_vec()),
             report,
+            spans: Spans::of([task]),
+            direct: task.get("direct") == Some(&Json::Bool(true)),
             ..Metadata::default()
         };
         Ok(self.execute(
@@ -850,12 +856,15 @@ impl TaskRunner {
 
     fn command_validation(&self, command: &str, cwd: &str, files: &[String]) -> Metadata {
         let tasks = read_task_catalog(&self.root, Some(files), true);
+        let bare = bare_command(command);
         let matches_command = |task: &Task| {
             let manager = catalog::text(task, "package_manager").unwrap_or("undefined");
             let script = catalog::text(task, "script").unwrap_or("undefined");
-            Some(command) == catalog::text(task, "command")
-                || command == format!("{manager} run {script}")
-                || command == format!("{manager} {script}")
+            [command, bare].iter().any(|command| {
+                Some(*command) == catalog::text(task, "command")
+                    || *command == format!("{manager} run {script}")
+                    || *command == format!("{manager} {script}")
+            }) || runs_task(task, command)
         };
         let task = tasks.iter().find(|task| {
             catalog::cwd(task) == cwd
@@ -869,6 +878,8 @@ impl TaskRunner {
                 metadata.task_kind = Some(catalog::kind(task).to_string());
                 metadata.validation_scope =
                     catalog::text(task, "validationScope").map(str::to_string);
+                metadata.spans = Spans::of([task]);
+                metadata.direct = task.get("direct") == Some(&Json::Bool(true));
             }
             None => match project_test_command(command, cwd, &tasks) {
                 Some((task_id, args)) => {
@@ -1086,6 +1097,9 @@ impl TaskRunner {
             } else {
                 None
             };
+            if metadata.direct {
+                check.set("direct", true);
+            }
             let recorded = Metadata {
                 task_kind: Some("test".into()),
                 check: Some(check.clone()),
@@ -1297,6 +1311,7 @@ impl TaskRunner {
                 &journal.current_changed_paths(files),
                 &after.files,
                 metadata.cwd.as_deref().unwrap_or("."),
+                &metadata.spans,
             )
         };
         let input = obj! {}

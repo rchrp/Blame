@@ -191,6 +191,35 @@ fn bounded_previous_checks(checks: &[Json], limit: usize, maximum_bytes: usize) 
 }
 
 /// `@checks`: current-source checks and bounded earlier ones.
+/// Whether a recorded check verifies the changes its package owns: a build
+/// or a lint that passed, or the project's whole test suite. A suite counts
+/// when passing cases were reported, or when the ecosystem's own tool ran it
+/// directly: a script can hide a failure or run no test at all. A filtered
+/// run (extra arguments), a failed case or a source changed meanwhile never
+/// counts.
+pub fn admits(validation: &Json) -> bool {
+    if text(validation, "status") == Some("passed")
+        && text(validation, "terminal") == Some("passed")
+    {
+        return true;
+    }
+    let Some(check) = validation.get("check") else {
+        return false;
+    };
+    let field = |key: &str| check.get(key).and_then(Json::as_str);
+    let counted = field("outcome") == Some("passed")
+        || (check.get("direct") == Some(&Json::Bool(true))
+            && field("outcome") == Some("unknown")
+            && field("execution") == Some("not_observed"));
+    text(validation, "taskKind") == Some("test")
+        && array(validation, "args").is_empty()
+        && text(validation, "category").is_none()
+        && field("process") == Some("exited")
+        && check.get("exitCode").and_then(Json::as_f64) == Some(0.0)
+        && field("freshness") != Some("stale")
+        && counted
+}
+
 pub fn current_validation_report(state: &Json, history: &[Json]) -> Json {
     let validations = array(state, "validations");
     let checks: Vec<Json> = validations
@@ -198,9 +227,7 @@ pub fn current_validation_report(state: &Json, history: &[Json]) -> Json {
         .skip(validations.len().saturating_sub(16))
         .map(|validation| {
             let paths = array(validation, "paths");
-            let admitted = is_check_kind(validation)
-                && text(validation, "status") == Some("passed")
-                && text(validation, "terminal") == Some("passed");
+            let admitted = is_check_kind(validation) && admits(validation);
             let check = validation
                 .get("check")
                 .filter(|check| !matches!(check, Json::Null));

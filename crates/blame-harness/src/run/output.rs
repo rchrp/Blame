@@ -237,7 +237,7 @@ pub fn uuid() -> String {
     )
 }
 
-const VALIDATION_MANIFESTS: [&str; 8] = [
+const VALIDATION_MANIFESTS: [&str; 18] = [
     "package.json",
     "Cargo.toml",
     "go.mod",
@@ -246,6 +246,16 @@ const VALIDATION_MANIFESTS: [&str; 8] = [
     "setup.py",
     "setup.cfg",
     "pytest.ini",
+    "settings.gradle",
+    "settings.gradle.kts",
+    "build.gradle",
+    "build.gradle.kts",
+    "Package.swift",
+    "mix.exs",
+    "Gemfile",
+    "composer.json",
+    "deno.json",
+    "deno.jsonc",
 ];
 
 fn dirname(path: &str) -> &str {
@@ -253,15 +263,48 @@ fn dirname(path: &str) -> &str {
         .map_or(".", |index| if index == 0 { "/" } else { &path[..index] })
 }
 
-/// The changed paths a validation in `cwd` covers: those its package owns.
-pub fn validation_scope_paths(paths: &[String], files: &[String], cwd: &str) -> Vec<String> {
+/// The member packages a check covers beyond its own: a workspace's check
+/// runs its members.
+#[derive(Clone, Debug, Default)]
+pub struct Spans {
+    directories: Vec<String>,
+}
+
+impl Spans {
+    /// What the catalog says of one or several tasks of a directory.
+    pub fn of<'a>(tasks: impl IntoIterator<Item = &'a Json>) -> Spans {
+        Spans {
+            directories: tasks
+                .into_iter()
+                .filter_map(|task| task.get("spans").and_then(Json::as_array))
+                .flatten()
+                .filter_map(|item| item.as_str().map(str::to_string))
+                .collect(),
+        }
+    }
+}
+
+/// The changed paths a validation in `cwd` covers: those its package owns,
+/// and those of the member packages it spans.
+pub fn validation_scope_paths(
+    paths: &[String],
+    files: &[String],
+    cwd: &str,
+    spans: &Spans,
+) -> Vec<String> {
     let mut packages: Vec<&str> = files
         .iter()
         .filter(|path| {
-            VALIDATION_MANIFESTS.contains(&crate::pathx::basename(path))
-                || path.ends_with(".csproj")
+            let name = crate::pathx::basename(path);
+            VALIDATION_MANIFESTS.contains(&name)
+                || [".csproj", ".sln", ".slnx"]
+                    .iter()
+                    .any(|suffix| name.ends_with(suffix))
         })
         .map(|path| dirname(path))
+        .filter(|directory| !spans.directories.iter().any(|spanned| spanned == directory))
+        // A check's own directory is a package, whatever declares it.
+        .chain(std::iter::once(cwd))
         .collect();
     packages.sort_by_key(|directory| std::cmp::Reverse(utf16_len(directory)));
     paths
@@ -352,7 +395,13 @@ mod tests {
     fn scopes_paths_to_their_package() {
         let files = vec!["package.json".to_string(), "web/package.json".to_string()];
         let paths = vec!["src/a.ts".to_string(), "web/b.ts".to_string()];
-        assert_eq!(validation_scope_paths(&paths, &files, "web"), ["web/b.ts"]);
-        assert_eq!(validation_scope_paths(&paths, &files, "."), ["src/a.ts"]);
+        assert_eq!(
+            validation_scope_paths(&paths, &files, "web", &Spans::default()),
+            ["web/b.ts"]
+        );
+        assert_eq!(
+            validation_scope_paths(&paths, &files, ".", &Spans::default()),
+            ["src/a.ts"]
+        );
     }
 }
