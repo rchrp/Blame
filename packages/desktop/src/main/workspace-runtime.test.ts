@@ -15,6 +15,7 @@ import {
   writeFileAtomic,
   ensureRuntimeGitUserIdentity,
   resetRuntimeGitIdentityConfiguredForTesting,
+  writeRuntimeGlobalGitConfig,
   findProjectFilesByName,
   withStdoutReason,
 } from "./workspace-runtime.ts";
@@ -579,6 +580,74 @@ test("ensureRuntimeGitUserIdentity: reads host identity and configures global co
   await ensureRuntimeGitUserIdentity(mockFns);
   assert.equal(execCalls.length, 0);
   assert.equal(runCalls.length, 0);
+});
+
+test("ensureRuntimeGitUserIdentity: callers at the same time share one write", async () => {
+  resetRuntimeGitIdentityConfiguredForTesting();
+  const runCalls: string[][] = [];
+  const mockFns = {
+    execFileAsync: async (_cmd: string, args: string[]) => ({
+      stdout:
+        args.at(-1) === "user.name" ? "Host User\n" : "host@example.com\n",
+      stderr: "",
+    }),
+    platform: "darwin" as const,
+    run: async (_cmd: string, args: string[]) => {
+      runCalls.push(args);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      return { stdout: "", stderr: "" };
+    },
+  };
+
+  await Promise.all([
+    ensureRuntimeGitUserIdentity(mockFns),
+    ensureRuntimeGitUserIdentity(mockFns),
+    ensureRuntimeGitUserIdentity(mockFns),
+  ]);
+
+  assert.deepEqual(runCalls, [
+    ["config", "--global", "user.name", "Host User"],
+    ["config", "--global", "user.email", "host@example.com"],
+  ]);
+});
+
+test("writeRuntimeGlobalGitConfig: writes one at a time and waits out a held lock", async () => {
+  let running = 0;
+  let overlapped = false;
+  let lockedOnce = false;
+  const writes: string[][] = [];
+  const runCommand = async (_cmd: string, args: string[]) => {
+    running++;
+    overlapped ||= running > 1;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    running--;
+    if (args.includes("/a") && !lockedOnce) {
+      lockedOnce = true;
+      throw Object.assign(new Error("Runtime command failed"), {
+        stderr:
+          "error: could not lock config file /home/blame/.gitconfig: File exists",
+      });
+    }
+    writes.push(args);
+    return { stdout: "", stderr: "" };
+  };
+
+  await Promise.all([
+    writeRuntimeGlobalGitConfig(["--add", "safe.directory", "/a"], runCommand),
+    writeRuntimeGlobalGitConfig(["user.name", "Host User"], runCommand),
+  ]);
+
+  assert.equal(overlapped, false);
+  assert.deepEqual(writes, [
+    ["config", "--global", "--add", "safe.directory", "/a"],
+    ["config", "--global", "user.name", "Host User"],
+  ]);
+  await assert.rejects(
+    writeRuntimeGlobalGitConfig(["user.email", "x"], async () => {
+      throw new Error("Runtime command failed: something else");
+    }),
+    /something else/,
+  );
 });
 
 test("ensureRuntimeGitUserIdentity: falls back to defaults if host reads fail", async () => {

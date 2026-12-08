@@ -3,6 +3,7 @@ import {
   run as runRuntime,
   runtimeAccessiblePath,
   runtimeManagedPath,
+  writeRuntimeGlobalGitConfig,
 } from "./workspace-runtime.ts";
 import {
   workspaceExecution,
@@ -106,14 +107,22 @@ export async function runRuntimeGit(
   }
 }
 
+// Commands that fail together on the same folder share one write, so the
+// folder is listed once.
+const safeDirectoryAdds = new Map<string, Promise<unknown>>();
+
 async function addRuntimeGitSafeDirectory(cwd: string) {
-  await runRuntime("git", [
-    "config",
-    "--global",
-    "--add",
-    "safe.directory",
-    runtimeGitSafeDirectory(cwd),
-  ]);
+  const safeDirectory = runtimeGitSafeDirectory(cwd);
+  let add = safeDirectoryAdds.get(safeDirectory);
+  if (!add) {
+    add = writeRuntimeGlobalGitConfig([
+      "--add",
+      "safe.directory",
+      safeDirectory,
+    ]).finally(() => safeDirectoryAdds.delete(safeDirectory));
+    safeDirectoryAdds.set(safeDirectory, add);
+  }
+  await add;
 }
 
 function runtimeGitSafeDirectory(cwd: string) {

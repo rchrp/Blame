@@ -691,6 +691,7 @@ function shellQuote(value: string) {
 }
 
 let runtimeGitIdentityConfigured = false;
+let runtimeGitIdentityPending: Promise<void> | undefined;
 let resolvedGitName = "";
 let resolvedGitEmail = "";
 
@@ -700,12 +701,51 @@ export function getRuntimeGitIdentity() {
 
 export function resetRuntimeGitIdentityConfigured() {
   runtimeGitIdentityConfigured = false;
+  runtimeGitIdentityPending = undefined;
   resolvedGitName = "";
   resolvedGitEmail = "";
 }
 
 export const resetRuntimeGitIdentityConfiguredForTesting =
   resetRuntimeGitIdentityConfigured;
+
+// Git changes ~/.gitconfig through a lock file and gives up at once when
+// another writer holds it, so this app's writes in the runtime go one at a
+// time. A Git run in the runtime by an agent may still hold it: wait a little
+// and try again.
+let runtimeGlobalGitConfigWrites: Promise<unknown> = Promise.resolve();
+const gitConfigLockAttempts = 5;
+const gitConfigLockWaitMs = 100;
+
+export function writeRuntimeGlobalGitConfig(
+  args: string[],
+  runCommand: typeof run = run,
+) {
+  const write = runtimeGlobalGitConfigWrites.then(async () => {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await runCommand("git", ["config", "--global", ...args]);
+      } catch (error) {
+        if (attempt >= gitConfigLockAttempts || !gitConfigLocked(error))
+          throw error;
+        await new Promise((resolve) =>
+          setTimeout(resolve, gitConfigLockWaitMs),
+        );
+      }
+    }
+  });
+  runtimeGlobalGitConfigWrites = write.catch(() => undefined);
+  return write;
+}
+
+function gitConfigLocked(error: unknown) {
+  if (!error || typeof error !== "object") return false;
+  const record = error as Record<string, unknown>;
+  return [record.message, record.stderr, record.stdout].some(
+    (text) =>
+      typeof text === "string" && text.includes("could not lock config file"),
+  );
+}
 
 // Reads the identity from this machine's Git, then sets it inside the runtime.
 async function hostGitExecFile(command: string, args: string[]) {
@@ -721,10 +761,21 @@ type RuntimeGitIdentityDeps = {
 // Only macOS and Windows run Git inside the runtime VM. Elsewhere the same
 // command would write to the user's own ~/.gitconfig, so leave it alone: the
 // Git identity dialog asks for a missing name or email instead.
-export async function ensureRuntimeGitUserIdentity(
+// Callers that arrive while it is being set wait for that same attempt.
+export function ensureRuntimeGitUserIdentity(
   fns: RuntimeGitIdentityDeps = { execFileAsync: hostGitExecFile, run },
 ) {
-  if (runtimeGitIdentityConfigured) return;
+  if (runtimeGitIdentityConfigured) return Promise.resolve();
+  if (runtimeGitIdentityPending) return runtimeGitIdentityPending;
+  const pending = configureRuntimeGitUserIdentity(fns).finally(() => {
+    if (runtimeGitIdentityPending === pending)
+      runtimeGitIdentityPending = undefined;
+  });
+  runtimeGitIdentityPending = pending;
+  return pending;
+}
+
+async function configureRuntimeGitUserIdentity(fns: RuntimeGitIdentityDeps) {
   const platform = fns.platform ?? process.platform;
   if (platform !== "darwin" && platform !== "win32") return;
   try {
@@ -803,8 +854,8 @@ export async function ensureRuntimeGitUserIdentity(
     log.info(
       `ensureRuntimeGitUserIdentity: configuring VM git identity: ${name} <${email}>`,
     );
-    await fns.run("git", ["config", "--global", "user.name", name]);
-    await fns.run("git", ["config", "--global", "user.email", email]);
+    await writeRuntimeGlobalGitConfig(["user.name", name], fns.run);
+    await writeRuntimeGlobalGitConfig(["user.email", email], fns.run);
 
     resolvedGitName = name;
     resolvedGitEmail = email;
