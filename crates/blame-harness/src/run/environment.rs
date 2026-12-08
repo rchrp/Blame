@@ -346,10 +346,65 @@ pub fn command_environment(
         set(&mut environment, name, value.clone());
     }
     let environment = with_command_credentials(environment, credentials);
-    with_provisioned_package_managers(
+    with_user_toolchains(with_provisioned_package_managers(
         with_bundled_tools(workspace_command_environment(environment, Some(executable))),
         cwd,
-    )
+    ))
+}
+
+/// Where toolchain installers put their programs, under the home directory.
+const HOME_TOOLCHAINS: [&str; 12] = [
+    ".local/bin",
+    ".cargo/bin",
+    "go/bin",
+    ".deno/bin",
+    ".bun/bin",
+    ".dotnet",
+    ".dotnet/tools",
+    ".local/share/mise/shims",
+    ".asdf/shims",
+    ".pyenv/shims",
+    ".rbenv/shims",
+    ".composer/vendor/bin",
+];
+
+/// After everything on PATH, the toolchains installed for this user: an agent
+/// or the person installs Rust, Go or Python tools there, and a runtime
+/// started without a login shell does not list them. Nothing is replaced.
+fn with_user_toolchains(mut environment: Environment) -> Environment {
+    if cfg!(windows) {
+        return environment;
+    }
+    let Some(home) = environment
+        .iter()
+        .find(|(name, _)| name == "HOME")
+        .map(|(_, value)| value.clone())
+        .filter(|home| !home.is_empty())
+    else {
+        return environment;
+    };
+    let mut entries = path_entries(&environment);
+    let installed: Vec<String> = HOME_TOOLCHAINS
+        .iter()
+        .map(|directory| Path::new(&home).join(directory))
+        .chain(std::iter::once(
+            Path::new("/usr/local/go/bin").to_path_buf(),
+        ))
+        .filter(|directory| directory.is_dir())
+        .map(|directory| directory.to_string_lossy().into_owned())
+        .filter(|directory| !entries.contains(directory))
+        .collect();
+    if installed.is_empty() {
+        return environment;
+    }
+    entries.extend(installed);
+    let key = path_key(&environment);
+    set(
+        &mut environment,
+        &key,
+        entries.join(&crate::platform::PATH_DELIMITER.to_string()),
+    );
+    environment
 }
 
 /// The shell a literal command runs in: bash with pipefail, its profile
