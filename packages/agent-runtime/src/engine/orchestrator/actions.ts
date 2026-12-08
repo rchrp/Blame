@@ -447,7 +447,7 @@ export async function approveStory(
   if (facts.unverified)
     throw refused(
       `${storyDisplayId(story)} is not merged: the harness did not verify its work. Its last turn finished unverified: ${facts.unverified}`,
-      "Ask for changes when its agent can get its checks to run and pass, reject it, or ask the person when the checks cannot run here.",
+      "Ask for changes when its agent can run a check that would count and pass it, or reject it. When none can run here, ask the person: only they can merge it, with Approve & Merge on the story. Never offer to merge it on their word, for you cannot.",
     );
   if (!facts.verified) {
     throw refused(
