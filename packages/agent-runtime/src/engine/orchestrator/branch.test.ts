@@ -77,6 +77,14 @@ describe("the epic's checkout for reading", () => {
     );
   });
 
+  it("makes the checkout again when its folder was deleted by hand", async () => {
+    const { root } = await project();
+    const path = await syncEpicReading(git, root, "epic/pay");
+    await rm(path, { recursive: true, force: true });
+    assert.equal(await syncEpicReading(git, root, "epic/pay"), path);
+    assert.equal(await readFile(join(path, "README.md"), "utf8"), "starter\n");
+  });
+
   it("makes the checkout again over a stray folder, never acting on the repository around it", async () => {
     const { root } = await project();
     const path = epicReadingPath(root, "epic/pay");

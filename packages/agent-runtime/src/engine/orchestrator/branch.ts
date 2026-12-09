@@ -160,11 +160,15 @@ export async function syncEpicReading(
     current = undefined;
   }
   if (current === undefined) {
-    // A folder left by a removed worktree is pruned first, then made again.
-    await git(root, ["worktree", "prune"]);
+    // A folder left by a removed worktree goes, its registration with it:
+    // only this one (a host `worktree prune` would drop the VM's).
+    await git(root, ["worktree", "remove", "--force", path]).catch(
+      () => undefined,
+    );
     await rm(path, { recursive: true, force: true });
     await mkdir(dirname(path), { recursive: true });
-    await git(root, ["worktree", "add", "--detach", path, head]);
+    // Forced: a registration whose folder someone deleted is taken over.
+    await git(root, ["worktree", "add", "--force", "--detach", path, head]);
   } else if (current !== head)
     await git(path, ["checkout", "--detach", "--force", head]);
   return path;
