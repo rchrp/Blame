@@ -474,6 +474,7 @@ test("normalizes isolated database passwords before manifest validation", () => 
     DB_PASSWORD: "blame",
     COREPACK_HOME: "/tmp/corepack-cache",
     npm_config_store_dir: "/pnpm/store",
+    pnpm_config_store_dir: "/pnpm/store",
   });
   assert.equal(
     result.previewManifest?.services.at(-1)?.environment?.MYSQL_PASSWORD,

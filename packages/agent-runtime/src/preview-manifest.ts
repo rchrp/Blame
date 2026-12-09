@@ -584,7 +584,9 @@ function normalizedCaches(manifest: PreviewManifest) {
       target: "/tmp/corepack-cache",
     });
   }
-  if (/\b(?:corepack\s+)?pnpm\s+(?:install|ci|exec|run)\b/.test(commands)) {
+  // Any pnpm that may install (`pnpm i`, `pnpm --filter web dev`): without
+  // a store of its own, pnpm makes one at the root of the worktree's mount.
+  if (/\bpnpm\b/.test(commands)) {
     cacheByName.set("blame_pnpm_store", {
       name: "blame_pnpm_store",
       target: "/pnpm/store",
@@ -641,8 +643,12 @@ function cacheEnvironment(caches: PreviewManifestCache[]) {
     ...(byTarget.has("/tmp/corepack-cache")
       ? { COREPACK_HOME: "/tmp/corepack-cache" }
       : {}),
+    // pnpm 11 reads its own prefix; older ones the npm one.
     ...(byTarget.has("/pnpm/store")
-      ? { npm_config_store_dir: "/pnpm/store" }
+      ? {
+          npm_config_store_dir: "/pnpm/store",
+          pnpm_config_store_dir: "/pnpm/store",
+        }
       : {}),
     ...(byTarget.has("/npm/cache") ? { NPM_CONFIG_CACHE: "/npm/cache" } : {}),
     ...(byTarget.has("/cache/yarn")

@@ -20,14 +20,17 @@ test("adds the patterns once, after the existing rules", () => {
   );
   assert.equal(
     next,
-    "# git ls-files --others --exclude-from=.git/info/exclude\n*.log\n# Temporary component previews (Blame)\n*.blame-preview.*\n",
+    "# git ls-files --others --exclude-from=.git/info/exclude\n*.log\n# Left in story worktrees (Blame)\n*.blame-preview.*\n/.pnpm-store/\n",
   );
   assert.equal(excludeFileContent(next!), undefined);
   // A pattern written by hand is not repeated.
-  assert.equal(excludeFileContent("*.blame-preview.*\n"), undefined);
+  assert.equal(
+    excludeFileContent("*.blame-preview.*\n/.pnpm-store/\n"),
+    undefined,
+  );
   assert.equal(
     excludeFileContent(""),
-    "# Temporary component previews (Blame)\n*.blame-preview.*\n",
+    "# Left in story worktrees (Blame)\n*.blame-preview.*\n/.pnpm-store/\n",
   );
 });
 
@@ -91,7 +94,7 @@ test("the runtime script adds the same lines once", async () => {
     assert.equal((await apply()).stdout.trim(), "0");
     assert.equal(
       await readFile(join(root, ".git/info/exclude"), "utf8"),
-      "*.log\n# Temporary component previews (Blame)\n*.blame-preview.*\n",
+      "*.log\n# Left in story worktrees (Blame)\n*.blame-preview.*\n/.pnpm-store/\n",
     );
   } finally {
     await rm(root, { force: true, recursive: true });

@@ -6,6 +6,7 @@ import { mkdir, rmdir } from "node:fs/promises";
 import { type RuntimeProfileId } from "@blame/preview-runtime";
 import { isProjectFolder } from "./worktree-safety";
 import { inspectWorktreeRemoval } from "./worktree-removal.ts";
+import { excludeComponentPreviewFiles } from "./component-preview-exclude.ts";
 import { prepareStoryEnvFiles } from "./preview-environment/env-file-sources.ts";
 import {
   ensureGitRepository,
@@ -320,6 +321,12 @@ async function completeWorktreeCreation(context: WorktreeCreationContext) {
     await tellOtherWorktree(worktree, other);
   await timedWorktreeCreateStep(timings, "env sync", () =>
     prepareStoryEnvFiles(repositoryRoot, worktree),
+  );
+  // What runs leave (a preview's pnpm store) stays out of the story's diff.
+  await excludeComponentPreviewFiles(worktree).catch((error: unknown) =>
+    log.warn("Could not hide run leftovers from Git", {
+      error: error instanceof Error ? error.message : String(error),
+    }),
   );
   invalidateSetupEnvironment(worktree);
   removedWorktrees.delete(worktree);

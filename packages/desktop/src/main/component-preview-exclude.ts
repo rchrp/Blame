@@ -8,14 +8,19 @@ import {
   runtimeManagedPath,
 } from "./workspace-runtime.ts";
 
-// Temporary component preview files are named so Git ignores them. The
-// pattern goes in .git/info/exclude, never in .gitignore, so the story's
+// What Blame's runs leave in a story's worktree, hidden from Git: temporary
+// component previews, and the pnpm store a preview container's pnpm makes
+// at the root of its mount. The patterns go in .git/info/exclude (shared by
+// every worktree of the repository), never in .gitignore, so the story's
 // diff stays clean.
 
-export const componentPreviewExcludePatterns = ["*.blame-preview.*"] as const;
+export const componentPreviewExcludePatterns = [
+  "*.blame-preview.*",
+  "/.pnpm-store/",
+] as const;
 
 const execFileAsync = promisify(execFile);
-const heading = "# Temporary component previews (Blame)";
+const heading = "# Left in story worktrees (Blame)";
 
 export function excludeFileContent(current: string) {
   const lines = new Set(current.split(/\r?\n/u).map((line) => line.trim()));
@@ -32,7 +37,8 @@ export async function excludeComponentPreviewFiles(worktree: string) {
   const { stdout } = await execFileAsync(
     hostGitCommand(),
     ["rev-parse", "--git-path", "info/exclude"],
-    { cwd: worktree },
+    // Read in English, as every Git of Blame's.
+    { cwd: worktree, env: { ...process.env, LANGUAGE: "en" } },
   );
   const relativePath = stdout.trim();
   if (!relativePath) throw new Error("Git did not report an exclude file.");
