@@ -603,12 +603,66 @@ async fn blocks(content: Option<&Value>, store: &dyn SessionStore) -> Vec<ToolRe
             }),
         }
     }
+    name_images(&mut blocks);
     blocks
+}
+
+/// An image a tool returned (a file `read_code` read, a render) is named as
+/// a screenshot when no text names it, so `finish_task` can show it: a story
+/// with no preview (on the person's computer) proves its work this way.
+fn name_images(blocks: &mut Vec<ToolResultBlock>) {
+    let named: Vec<String> = blocks
+        .iter()
+        .filter_map(|block| match block {
+            ToolResultBlock::Text { text } => Some(screenshot_references(text)),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    let unnamed: Vec<String> = blocks
+        .iter()
+        .filter_map(|block| match block {
+            ToolResultBlock::Image { blob } if !named.contains(&blob.sha256) => {
+                Some(blob.sha256.clone())
+            }
+            _ => None,
+        })
+        .collect();
+    for id in unnamed {
+        blocks.push(ToolResultBlock::Text {
+            text: format!("Image kept as screenshot:{id} (finish_task can show it)."),
+        });
+    }
 }
 
 #[cfg(test)]
 mod screenshot_tests {
-    use super::screenshot_references;
+    use super::{name_images, screenshot_references};
+    use blame_engine_protocol::{BlobRef, ToolResultBlock};
+
+    #[test]
+    fn names_an_image_no_text_names() {
+        let image = |c: &str| ToolResultBlock::Image {
+            blob: BlobRef {
+                sha256: c.repeat(64),
+                media_type: "image/png".into(),
+                bytes: 3,
+            },
+        };
+        let mut blocks = vec![
+            ToolResultBlock::Text {
+                text: format!("Saved as screenshot:{}.", "a".repeat(64)),
+            },
+            image("a"),
+            image("b"),
+        ];
+        name_images(&mut blocks);
+        assert_eq!(blocks.len(), 4);
+        let ToolResultBlock::Text { text } = &blocks[3] else {
+            panic!("a text naming the image")
+        };
+        assert_eq!(screenshot_references(text), vec!["b".repeat(64)]);
+    }
 
     #[test]
     fn finds_each_screenshot_reference_of_a_text() {

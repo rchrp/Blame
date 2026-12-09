@@ -99,12 +99,15 @@ async fn the_harness_runs_as_a_child_restarts_and_ends_the_turn() {
 
     let results = results(&records);
     assert_eq!(results.len(), 4);
-    // Text and an image, the image kept as a blob.
+    // Text and an image, the image kept as a blob and named as a
+    // screenshot finish_task can show.
     assert_eq!(results[0].0, ToolOutcome::Completed);
     assert!(matches!(
         &results[0].1[..],
-        [ToolResultBlock::Text { text }, ToolResultBlock::Image { blob }]
-            if text.contains("blame_tool_result_v2") && blob.media_type == "image/png"
+        [ToolResultBlock::Text { text }, ToolResultBlock::Image { blob }, ToolResultBlock::Text { text: named }]
+            if text.contains("blame_tool_result_v2")
+                && blob.media_type == "image/png"
+                && named.contains(&format!("screenshot:{}", blob.sha256))
     ));
     // The harness died during the call: unknown, and restarted for the next.
     assert_eq!(results[1].0, ToolOutcome::Interrupted);
