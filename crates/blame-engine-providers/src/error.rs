@@ -140,6 +140,9 @@ fn usage_exhausted(code: &str, body: &str) -> bool {
         ]
         .iter()
         .any(|phrase| body.contains(phrase))
+        // Claude Code names each window its own way ("your 5-hour limit",
+        // "your Opus limit"), always with when it resets.
+        || (body.contains("hit your") && body.contains("limit") && body.contains("resets"))
 }
 
 /// What the provider itself wrote, with its status: the `message` its

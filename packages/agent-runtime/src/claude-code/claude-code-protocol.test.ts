@@ -9,6 +9,7 @@ import {
 
 import { lightCompletionDescription } from "../harness/test-client/light-tools.js";
 import {
+  anthropicError,
   classifyClaudeCodeError,
   clientStreamEvent,
   collectMessage,
@@ -341,4 +342,22 @@ test("an expired Claude Code sign-in is an authentication error, not a retried s
   ])
     assert.deepEqual(classifyClaudeCodeError(message), { status: 401, type: "authentication_error" });
   assert.equal(classifyClaudeCodeError("socket hang up").status, 500);
+});
+
+test("states when a used-up plan resets, and only for a limit", () => {
+  const limited = anthropicError(
+    "rate_limit_error",
+    "You've hit your 5-hour limit · resets 6:20pm (Europe/Paris)",
+  ).error as { resets_at?: number };
+  assert.equal(typeof limited.resets_at, "number");
+  assert.ok(limited.resets_at! * 1_000 > Date.now());
+  assert.ok(limited.resets_at! * 1_000 <= Date.now() + 25 * 3_600_000);
+  assert.equal(
+    "resets_at" in anthropicError("api_error", "resets 6:20pm").error,
+    false,
+  );
+  assert.equal(
+    "resets_at" in anthropicError("rate_limit_error", "Slow down").error,
+    false,
+  );
 });

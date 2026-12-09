@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { statedReset } from "@blame/engine-client/usage-reset";
 
 /**
  * The subset of the Anthropic Messages API that the engine's Anthropic provider
@@ -408,7 +409,18 @@ export function collectMessage(events: AnthropicBlock[]) {
 }
 
 export function anthropicError(type: string, message: string) {
-  return { type: "error", error: { type, message } };
+  // A used-up plan says when it resets in words ("resets 6:20pm (Europe/
+  // Paris)"); the engine reads the instant as `resets_at` (seconds), so the
+  // turn fails at once instead of retrying a limit hours away.
+  const reset = type === "rate_limit_error" ? statedReset(message) : undefined;
+  return {
+    type: "error",
+    error: {
+      type,
+      message,
+      ...(reset ? { resets_at: Math.ceil(reset.getTime() / 1_000) } : {}),
+    },
+  };
 }
 
 /** Classifies a Claude Code failure into an Anthropic error status and type. */

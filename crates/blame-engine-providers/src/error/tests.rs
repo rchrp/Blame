@@ -312,6 +312,8 @@ fn a_used_up_plan_is_told_apart_from_a_rate_limit() {
     for message in [
         "You've hit your session limit · resets 1:10am (Europe/Bucharest)",
         "You've hit your weekly limit · resets Mon 9am (Europe/Bucharest)",
+        "You've hit your 5-hour limit · resets 6:20pm (Europe/Paris)",
+        "You've hit your Opus limit · resets 11pm",
         "Claude AI usage limit reached|1795180000",
     ] {
         let error = from_rig(&reply(429, &anthropic("rate_limit_error", message), &[]));
