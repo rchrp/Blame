@@ -382,7 +382,7 @@ function decisionTitle(decision: Decision, epic: Epic) {
         : `Update a story${input.queue ? " and queue it" : ""}`
     case "message_story":
       return input.kind === "changes"
-        ? `${done ? "Asked" : "Ask"} for changes${input.escalate ? " on a smarter model" : ""}`
+        ? `${done ? "Asked" : "Ask"} for changes${input.escalate ? " on a smarter model" : input.cheaper ? " on a cheaper model" : ""}`
         : `${done ? "Answered" : "Answer"} the agent`
     case "approve_story": {
       const result = decision.result as { into?: string } | undefined

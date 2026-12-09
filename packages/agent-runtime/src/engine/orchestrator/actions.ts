@@ -6,6 +6,7 @@
 // do instead.
 
 import {
+  cheaperModel,
   escalateModel,
   resolveModelIntent,
   type ModelIntent,
@@ -368,18 +369,25 @@ export async function messageStory(
       "Reject it and write a better story, or ask the person.",
     );
   let model: ReturnType<typeof escalateModel> = null;
-  if (input.escalate) {
+  if (input.escalate && input.cheaper)
+    throw refused(
+      "A message cannot run on a smarter and a cheaper model at once.",
+      "Pass escalate or cheaper, not both.",
+    );
+  if (input.escalate || input.cheaper) {
+    const flag = input.escalate ? "escalate" : "cheaper";
     const current = story.agentModels?.at(-1) ?? story.requestedModel;
     if (!current)
       throw refused(
-        `${storyDisplayId(story)} has no model to escalate from.`,
-        "Send the message without escalate.",
+        `${storyDisplayId(story)} has no model to move from.`,
+        `Send the message without ${flag}.`,
       );
-    model = escalateModel({ ...(await modelPool(desk, look.epic)), current });
+    const pool = { ...(await modelPool(desk, look.epic)), current };
+    model = input.escalate ? escalateModel(pool) : cheaperModel(pool);
     if (!model)
       throw refused(
-        `${storyDisplayId(story)} already runs on the smartest model the epic allows.`,
-        "Send the message without escalate, or reject it.",
+        `${storyDisplayId(story)} already runs on the ${input.escalate ? "smartest" : "cheapest"} model the epic allows.`,
+        `Send the message without ${flag}${input.escalate ? ", or reject it" : ""}.`,
       );
   }
   // A message to an agent at work joins its running turn (the agent reads it

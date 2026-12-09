@@ -177,7 +177,7 @@ export function orchestratorTools(desk: EpicDesk): ClientTool<never>[] {
     defineTool<Inputs["message_story"]>({
       name: "message_story",
       description:
-        "Sends a story's agent a message: an answer to its question, or a request for changes. To an agent at work, it joins its running turn and is read at its next step (`afterTurn` keeps it for when the turn ends). A message to a story in review is a request for changes whatever its kind: at most 3 per story, 6 messages in all. `escalate` runs a new turn on the next model up, so it always waits for the running turn.",
+        "Sends a story's agent a message: an answer to its question, or a request for changes. To an agent at work, it joins its running turn and is read at its next step (`afterTurn` keeps it for when the turn ends). A message to a story in review is a request for changes whatever its kind: at most 3 per story, 6 messages in all. `escalate` runs a new turn on the next model up, `cheaper` on the next model down (for a mechanical follow-up: a rename, a merge, a small fix); either always waits for the running turn.",
       inputSchema: {
         type: "object",
         properties: {
@@ -190,6 +190,7 @@ export function orchestratorTools(desk: EpicDesk): ClientTool<never>[] {
               "What the agent reads, in Markdown with real line breaks: the answer, or exactly what to change and why.",
           },
           escalate: { type: "boolean" },
+          cheaper: { type: "boolean" },
           afterTurn: {
             type: "boolean",
             description:

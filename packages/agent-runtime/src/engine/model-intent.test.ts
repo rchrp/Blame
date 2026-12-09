@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { ModelRecommendation, ModelRecommendations } from "../types.js";
 import {
+  cheaperModel,
   escalateModel,
   resolveModelIntent,
   type ModelIntent,
@@ -446,5 +447,35 @@ describe("escalateModel", () => {
 
   it("is null for a single candidate that is the current model", () => {
     assert.equal(escalate("mid", {}, recommendations([frontier[1]])), null);
+  });
+});
+
+describe("cheaperModel", () => {
+  const cheaper = (current: string, range?: ModelRange) =>
+    cheaperModel({
+      recommendations: recommendations(frontier),
+      current: { providerId: "anthropic", modelId: current },
+      ...(range ? { range } : {}),
+    });
+
+  it("steps down the chain and ends with null", () => {
+    const chain: (string | null)[] = [];
+    let current: string | undefined = "huge";
+    while (current) {
+      const next = cheaper(current);
+      chain.push(next?.model.modelId ?? null);
+      current = next?.model.modelId;
+    }
+    assert.deepEqual(chain, ["large", "mid", "small", null]);
+  });
+
+  it("stays in the range: down to its top from above it, never below its bottom", () => {
+    assert.equal(cheaper("huge", { min: 0, max: 0.4 })?.model.modelId, "mid");
+    assert.equal(cheaper("large", { min: 0.3, max: 1 })?.model.modelId, "mid");
+    assert.equal(cheaper("mid", { min: 0.3, max: 1 }), null);
+  });
+
+  it("goes to the cheapest of the range when the current model is not a candidate", () => {
+    assert.equal(cheaper("retired")?.model.modelId, "small");
   });
 });

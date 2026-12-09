@@ -112,6 +112,31 @@ export function escalateModel(
   return resolution(next);
 }
 
+/**
+ * The next model down from `current` in the range, for a follow-up that
+ * needs no more (a merge, a rename, a test fix); none when it already runs
+ * on the cheapest the range allows.
+ */
+export function cheaperModel(
+  input: ModelEscalationInput,
+): ModelResolution | null {
+  const all = rankedCandidates(input);
+  const inRange = rangeSubset(all, input.range);
+  const index = all.findIndex((candidate) =>
+    sameModel(candidate, input.current),
+  );
+  const next =
+    index < 0
+      ? inRange[0]
+      : [...inRange]
+          .reverse()
+          .find(
+            (candidate) => candidate.localPosition < all[index].localPosition,
+          );
+  if (!next || sameModel(next, input.current)) return null;
+  return resolution(next);
+}
+
 function candidatesInRange(input: ModelPool) {
   return rangeSubset(rankedCandidates(input), input.range);
 }

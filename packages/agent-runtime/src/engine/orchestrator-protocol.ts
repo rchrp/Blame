@@ -230,6 +230,8 @@ export type OrchestratorToolInputs = {
     message: string;
     /** Runs this turn on the next model up. */
     escalate?: boolean;
+    /** Runs this turn on the next model down (a mechanical follow-up). */
+    cheaper?: boolean;
     /**
      * Keeps the message for when the agent's running turn ends, instead of
      * joining that turn now (the default while it works).
