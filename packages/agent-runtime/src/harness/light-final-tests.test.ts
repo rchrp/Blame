@@ -153,7 +153,7 @@ test("unmatched shell tests are observed but not guessed as project selections",
     await workspace.runTask({ kind: "command", command: "node --test --test-name-pattern=alpha suite.test.cjs" }, {});
     await edit(workspace, 2, 3);
     const { service, activities, notifications } = finish(root);
-    await service.finish("done", {} as never);
+    await service.finishUnverified("done", {} as never);
     assert.deepEqual(activities, []);
     assert.equal(notifications[0]?.verified, false);
     assert.equal(notifications[0]?.completion.reservations.find(r => r.code === "VALIDATION_UNAVAILABLE")?.message,
@@ -167,7 +167,7 @@ test("a test in an unrelated child package is not automatically broadened", asyn
     await workspace.runTask({ kind: "project", task: "child:test" }, {});
     await edit(workspace, 2, 3);
     const { service, activities, notifications } = finish(root);
-    await service.finish("done", {} as never);
+    await service.finishUnverified("done", {} as never);
     assert.deepEqual(activities, []);
     assert.equal(notifications[0]?.verified, false);
   }, { "child/package.json": JSON.stringify({ name: "child", scripts: { test: "node --test child.test.cjs" } }),

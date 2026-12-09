@@ -79,6 +79,23 @@ export class LightFinishService {
     if (result.data?.notification) await this.options.onComplete?.(result.data.notification as never);
     return result.data?.summary ?? summary;
   }
+
+  /**
+   * A finish the harness hands over unverified: when no project check that
+   * would count ever ran, it sends the first one back to run them, then
+   * takes the second.
+   */
+  async finishUnverified(summary: string, context: AgentToolContext, images: FinishTaskImage[] = []) {
+    const first = await this.finish(summary, context, images).then(
+      () => "accepted",
+      (error: Error) => {
+        if (!/^No project check ran on this work\./u.test(error.message)) throw error;
+        return "sent back";
+      },
+    );
+    if (first === "accepted") throw new Error("The unverified finish was taken at once, not sent back to run its checks.");
+    return this.finish(summary, context, images);
+  }
 }
 
 /**

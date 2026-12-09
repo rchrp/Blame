@@ -393,7 +393,7 @@ for (const inspection of [undefined, "node --version"]) {
       await editValue(workspace, 1, 2);
       if (inspection) await workspace.runTask({ kind: "command", command: inspection }, {});
       const notifications: LightCompletionNotification[] = [];
-      await finisher(root, notifications).finish("Complete", {} as never);
+      await finisher(root, notifications).finishUnverified("Complete", {} as never);
       assert.equal(notifications[0]?.verified, false);
       assert.equal(notifications[0]?.completion.verification, "unverified");
       assert.deepEqual(notifications[0]?.completion.satisfied_obligations, []);

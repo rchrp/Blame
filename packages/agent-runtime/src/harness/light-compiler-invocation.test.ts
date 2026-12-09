@@ -110,7 +110,7 @@ test("a newly recognized compiler invocation cannot verify a changed file exclud
     const notifications: LightCompletionNotification[] = [];
     const finish = new LightFinishService({ workspaceRoot: root, conversationId: "compiler-check", onComplete: value => { notifications.push(value); },
       taskContract: { session_id: "compiler-check", required_checks: [{ id: "types", task: "test:study:types" }] } });
-    await finish.finish("The compiler invocation passed; excluded source is not verified.", {} as never);
+    await finish.finishUnverified("The compiler invocation passed; excluded source is not verified.", {} as never);
     assert.equal(notifications.at(-1)?.verified, false);
     assert.ok(notifications.at(-1)?.completion.satisfied_obligations.includes("check:types"));
   });
@@ -127,7 +127,7 @@ for (const [taskName, script] of [["typecheck", command], ["check:types", "node 
       const notifications: LightCompletionNotification[] = [];
       const finish = new LightFinishService({ workspaceRoot: root, conversationId: "compiler-check", onComplete: value => { notifications.push(value); },
         taskContract: { session_id: "compiler-check", required_checks: [{ id: "types", task: taskName! }] } });
-      await finish.finish("Execution succeeded; source coverage is unknown.", {} as never);
+      await finish.finishUnverified("Execution succeeded; source coverage is unknown.", {} as never);
       assert.equal(notifications.at(-1)?.verified, false);
       assert.ok(notifications.at(-1)?.completion.satisfied_obligations.includes("check:types"));
     }, { taskName, script });

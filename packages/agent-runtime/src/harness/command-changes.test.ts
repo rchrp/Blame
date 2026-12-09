@@ -104,7 +104,7 @@ test("a project formatter requires a requested check to verify the resulting sou
         verified = value.verified;
       },
     });
-    await finish.finish("Formatted", {} as never);
+    await finish.finishUnverified("Formatted", {} as never);
     assert.equal(verified, false);
     await workspace.runTask({ kind: "project", task: "build" }, {} as never);
     await finish.finish("Checked", {} as never);
