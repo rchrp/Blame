@@ -22,6 +22,7 @@ import {
   refreshProjectPreviewDependencies,
   removeWorktree,
 } from "./workspace-service.ts";
+import { runtimeStatus } from "./runtime-power-setup.ts";
 import { serverLog as log } from "./server-log.ts";
 
 const mode = "local-container";
@@ -33,6 +34,13 @@ type EpicPreviewInput = {
   /** The epic's branch, `epic/<slug>`. */
   branch: string;
 };
+
+/** The runtime VM answers (on Linux, previews run on the host itself). */
+async function runtimeRunning() {
+  if (process.platform === "linux") return true;
+  const report = await runtimeStatus().catch(() => undefined);
+  return report?.status === "ready";
+}
 
 /** Where the epic's preview is: a folder next to its stories' worktrees. */
 export function epicPreviewPath(input: EpicPreviewInput) {
@@ -52,6 +60,11 @@ export function epicPreviewPath(input: EpicPreviewInput) {
 export async function syncEpicPreview(
   input: EpicPreviewInput & { create: boolean },
 ): Promise<{ worktree: string; commit: string } | null> {
+  // Asked by the person: a runtime that is not there says so in their words.
+  if (input.create && !(await runtimeRunning()))
+    throw new Error(
+      "Blame Runtime is not running on this computer: start it, then open the epic's preview again.",
+    );
   const root = resolveRuntimePath(input.repositoryRoot);
   const worktree = epicPreviewPath(input);
   const execution = workspaceExecution(mode);

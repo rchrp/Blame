@@ -85,6 +85,11 @@ export type EpicEntry = {
   limitResumed?: string;
   /** The epic's preview worktree in the runtime VM, once the window asked for it. */
   preview?: string;
+  /**
+   * The screenshots story_report showed the orchestrator (ids, the last
+   * 48): the ones its reply may show, merged stories' included.
+   */
+  shownImages?: string[];
 };
 
 export class OrchestratorState {

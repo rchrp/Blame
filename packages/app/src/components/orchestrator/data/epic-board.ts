@@ -26,6 +26,7 @@ export type EpicBoardStory = Pick<
   | "id"
   | "modelIntent"
   | "requestedModel"
+  | "runMode"
   | "status"
   | "storyNumber"
   | "title"

@@ -110,11 +110,12 @@ describe("a story report's screenshots", () => {
       data: "AAA=",
       mediaType: "image/png",
     });
-    const unread = (await reportOutput(
+    // None readable: a plain report, no ref the reply could not show.
+    const unread = await reportOutput(
       { id: "s" },
       status,
       async () => undefined,
-    )) as { content: unknown[] };
-    assert.equal(unread.content.length, 1);
+    );
+    assert.deepEqual(unread, { json: { id: "s" } });
   });
 });

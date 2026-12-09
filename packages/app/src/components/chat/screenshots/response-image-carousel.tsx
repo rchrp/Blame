@@ -19,7 +19,8 @@ import { ScreenshotUnavailable } from "./screenshot-thumbnail"
 export function ResponseImageCarousel({
   images,
 }: {
-  images: Array<{ caption: string; id: string }>
+  // `blob`: an engine blob, loaded from the account by its id.
+  images: Array<{ blob?: boolean; caption: string; id: string }>
 }) {
   const group = useScreenshotGroup()
   const items = React.useMemo(

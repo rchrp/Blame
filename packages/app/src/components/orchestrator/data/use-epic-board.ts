@@ -28,6 +28,7 @@ function epicStories(backlog: { stories: readonly EpicBoardStory[] }) {
       id: story.id,
       modelIntent: story.modelIntent,
       requestedModel: story.requestedModel,
+      runMode: story.runMode,
       status: story.status,
       storyNumber: story.storyNumber,
       title: story.title,

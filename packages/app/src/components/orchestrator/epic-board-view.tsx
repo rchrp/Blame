@@ -2,6 +2,7 @@ import * as React from "react"
 import {
   CircleAlertIcon,
   GitMergeIcon,
+  LaptopIcon,
   ListTodoIcon,
   LoaderCircleIcon,
   ChevronRightIcon,
@@ -110,6 +111,17 @@ function EpicStoryRow({
         <span className="shrink-0 tabular-nums">
           {userStoryDisplayId(story)}
         </span>
+        {/* An epic's stories run in its isolated place, but one the person
+            allowed on their computer: that one says so. */}
+        {story.runMode === "host" && (
+          <span
+            aria-label="Runs on this computer"
+            className="inline-flex shrink-0 items-center text-amber-600 dark:text-amber-300"
+            title="Runs on this computer, outside Blame Runtime"
+          >
+            <LaptopIcon className="size-3" />
+          </span>
+        )}
         {model && (
           <>
             <ProviderIcon

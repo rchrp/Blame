@@ -6,7 +6,7 @@ import type { OrchestratorToolInputs } from "../orchestrator-protocol.js";
 import type { ApiConnection } from "../../types.js";
 import type { EngineSessionStatus } from "../protocol.js";
 import type { ToolContentBlock, ToolOutput } from "../tool.js";
-import type { EpicReading } from "./reading.js";
+import type { OrchestratorState } from "./state.js";
 
 /** At most this many screenshots of a report reach the model. */
 export const reportImageLimit = 4;
@@ -31,28 +31,45 @@ export async function reportOutput(
   report: Record<string, unknown>,
   status: EngineSessionStatus | undefined,
   bytes?: ImageBytes,
+  shown?: (ids: string[]) => Promise<void>,
 ): Promise<ToolOutput> {
-  const images = (status?.lastReplyImages ?? []).slice(0, reportImageLimit);
-  if (!images.length) return { json: report };
-  const content: ToolContentBlock[] = [
-    {
-      type: "text",
-      text: JSON.stringify({
-        ...report,
-        images: images.map(({ id, caption }) => ({
-          ref: `screenshot:${id}`,
-          caption,
-        })),
-      }),
-    },
-  ];
-  for (const image of images) {
+  const images: Array<ReplyImage & { block: ToolContentBlock }> = [];
+  for (const image of (status?.lastReplyImages ?? []).slice(
+    0,
+    reportImageLimit,
+  )) {
     const block = bytes
       ? await bytes(image).catch(() => undefined)
       : ({ type: "image", blob: image.blob } as const);
-    if (block) content.push(block);
+    if (block) images.push({ ...image, block });
   }
-  return { content };
+  if (!images.length) return { json: report };
+  await shown?.(images.map((image) => image.id));
+  return {
+    content: [
+      {
+        type: "text",
+        text: JSON.stringify({
+          ...report,
+          images: images.map(({ id, caption }) => ({
+            ref: `screenshot:${id}`,
+            caption,
+          })),
+        }),
+      },
+      ...images.map((image) => image.block),
+    ],
+  };
+}
+
+/** Kept with the epic: the screenshots a report showed the orchestrator. */
+export function rememberShown(state: OrchestratorState, epicId: string) {
+  return (ids: string[]) =>
+    state.change(epicId, (entry) => {
+      entry.shownImages = [
+        ...new Set([...(entry.shownImages ?? []), ...ids]),
+      ].slice(-48);
+    });
 }
 
 const replicationDelays = [250, 750, 1500];
@@ -84,19 +101,16 @@ export function accountImage(connection: ApiConnection): ImageBytes {
  * The images `end_turn` shows, each a screenshot one of the epic's stories
  * showed with its last reply; anything else is refused by name.
  */
-export async function replyImages(
-  look: EpicReading,
+export function replyImages(
+  shown: readonly string[] | undefined,
   images: EndImages | undefined,
-): Promise<EndImages | string> {
+): EndImages | string {
   if (!images?.length) return [];
   if (images.length > replyImageLimit)
     return `At most ${replyImageLimit} images go with a reply; ${images.length} were given.`;
-  const known = new Set<string>();
-  for (const story of look.epicStories()) {
-    const status = await look.status(story.id);
-    for (const image of status?.lastReplyImages ?? [])
-      known.add(`screenshot:${image.id}`);
-  }
+  // What a report showed it, a story merged since included: its own
+  // conversation holds those images, so the reply can show them.
+  const known = new Set((shown ?? []).map((id) => `screenshot:${id}`));
   const unknown = images.filter((image) => !known.has(image.ref));
   if (unknown.length)
     return `${unknown.map((image) => image.ref).join(", ")} is not a screenshot a story of the epic showed with its last reply (story_report lists them).`;

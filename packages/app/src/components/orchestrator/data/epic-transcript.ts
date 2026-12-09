@@ -55,6 +55,8 @@ export type EpicEntry =
       question?: string
       options: string[]
       summary?: string
+      /** The story screenshots its reply shows (end_turn's `images`). */
+      images: Array<{ caption: string; id: string }>
     }
   | { kind: "problem"; key: string; text: string }
 
@@ -175,6 +177,15 @@ function toolEntry(item: ToolCallItem): EpicEntry | undefined {
           )
         : [],
       summary: text(input.summary),
+      images: Array.isArray(input.images)
+        ? input.images.flatMap((item) => {
+            const image = record(item)
+            const id = /^screenshot:([0-9a-f]{64})$/u.exec(
+              text(image.ref) ?? ""
+            )?.[1]
+            return id ? [{ id, caption: text(image.caption) ?? "" }] : []
+          })
+        : [],
     }
   }
   if (decisionTools.has(item.name)) {

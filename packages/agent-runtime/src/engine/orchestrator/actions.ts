@@ -30,7 +30,12 @@ import {
 } from "../stories/story.js";
 import { epicCounts, epicHasWork, outcomeFacts, storyWorks } from "./board.js";
 import { ensureBranch, syncEpicReading, type GitRun } from "./branch.js";
-import { accountImage, replyImages, reportOutput } from "./images.js";
+import {
+  accountImage,
+  rememberShown,
+  replyImages,
+  reportOutput,
+} from "./images.js";
 import { storyEnvironments } from "./placement.js";
 import { diffOfStory, filesOfStory } from "./story-diff.js";
 import { waitNow, waitWords } from "./gate.js";
@@ -360,6 +365,7 @@ export async function storyReport(
     storyLocation(story.workspaceMode) === "host"
       ? undefined
       : accountImage(desk.stories.context().connection),
+    rememberShown(desk.state, desk.epicId),
   );
 }
 
@@ -599,7 +605,10 @@ export async function rejectStory(
 
 export async function endTurn(desk: EpicDesk, input: Inputs["end_turn"]) {
   const look = await fresh(desk);
-  const shown = await replyImages(look, input.images);
+  const shown = replyImages(
+    (await desk.state.get(desk.epicId))?.shownImages,
+    input.images,
+  );
   if (typeof shown === "string")
     throw refused("An image cannot go with the reply.", shown);
   const stories = look.epicStories();

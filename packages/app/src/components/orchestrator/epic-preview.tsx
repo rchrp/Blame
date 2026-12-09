@@ -6,6 +6,7 @@ import { UserStoryPreview } from "@/components/backlog/drawer/user-story-preview
 import type { Epic } from "@/components/orchestrator/data/epic-data"
 import { Button } from "@/components/ui/button"
 import { usePlatform } from "@/context/platform"
+import { readableError } from "@/lib/readable-error"
 
 // The epic's preview (docs/orchestrator.md, "The epic's preview"): its
 // branch, with every story approved so far, running in the runtime VM as a
@@ -35,7 +36,7 @@ export function EpicPreviewButton({ epic }: { epic: Epic }) {
     } catch (error) {
       setOpened({
         state: "failed",
-        message: error instanceof Error ? error.message : String(error),
+        message: readableError(error),
       })
     }
   }

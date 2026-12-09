@@ -6,12 +6,14 @@ import {
   ChevronRightIcon,
   CheckCheckIcon,
   HourglassIcon,
+  LaptopIcon,
   ShieldAlertIcon,
 } from "lucide-react"
 
 import { userStoryDisplayId } from "@/components/backlog/data/backlog-data"
 import { MarkdownMessage } from "@/components/backlog/drawer/markdown-editor"
 import { AgentConversationTimeline } from "@/components/chat/agent-conversation"
+import { ResponseImageCarousel } from "@/components/chat/screenshots/response-image-carousel"
 import { agentConversationResponseHeader } from "@/components/chat/agent-conversation-header"
 import { QueuedMessages } from "@/components/chat/engine/queued-messages"
 import {
@@ -419,6 +421,18 @@ function DecisionDetail({ decision }: { decision: Decision }) {
                 {after.length ? ` · after ${after.join(", ")}` : ""}
                 {story.hold ? " · held" : ""}
               </span>
+              {story.placement === "host" && (
+                <span className="mt-0.5 flex items-start gap-1.5 text-amber-700 dark:text-amber-300">
+                  <LaptopIcon className="mt-0.5 size-3.5 shrink-0" />
+                  <span>
+                    Runs on this computer, outside Blame Runtime
+                    {typeof story.placementReason === "string" &&
+                    story.placementReason.trim()
+                      ? `: ${story.placementReason.trim()}`
+                      : ""}
+                  </span>
+                </span>
+              )}
             </li>
           )
         })}
@@ -505,8 +519,19 @@ function EndRow({
         {end.reason ? <span>{end.reason}</span> : null}
       </EventRow>
     )
+  // The story screenshots the orchestrator chose, loaded from the account.
+  const images = end.images.length ? (
+    <ResponseImageCarousel
+      images={end.images.map((image) => ({ ...image, blob: true }))}
+    />
+  ) : null
   if (end.action === "ask")
-    return <MarkdownMessage appearance="plain" markdown={end.question ?? ""} />
+    return (
+      <div className="grid gap-2">
+        <MarkdownMessage appearance="plain" markdown={end.question ?? ""} />
+        {images}
+      </div>
+    )
   const { epic } = context
   return (
     <div className="grid gap-2 text-sm">
@@ -514,6 +539,7 @@ function EndRow({
         <CheckCheckIcon className="size-4" /> Ready for your review
       </span>
       <MarkdownMessage appearance="plain" markdown={end.summary ?? ""} />
+      {images}
       <p className="text-muted-foreground">
         Review <code>{epic.branch ?? "the epic branch"}</code>
         {epic.targetBranch && (

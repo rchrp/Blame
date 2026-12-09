@@ -808,19 +808,20 @@ describe("judging stories", () => {
     );
   });
 
-  it("shows the model a story's screenshots, and lets its reply show only those", async () => {
+  it("shows the model a story's screenshots, and lets its reply show only those, after a merge too", async () => {
     const id = "a".repeat(64);
     const blob = { sha256: id, media_type: "image/png", bytes: 10 };
+    const statuses = {
+      "session-s1": {
+        lastOutcome: { status: "completed" },
+        lastReply: "Upscaled.",
+        lastReplyImages: [{ id, caption: "The upscaled frame", blob }],
+      } as never,
+    };
     const { orchestrator, epic, run } = await desk({
       rows: [inReview("s1")],
       owned: { s1: "session-s1" },
-      statuses: {
-        "session-s1": {
-          lastOutcome: { status: "completed" },
-          lastReply: "Upscaled.",
-          lastReplyImages: [{ id, caption: "The upscaled frame", blob }],
-        } as never,
-      },
+      statuses,
     });
     const tool = orchestrator
       .tools(session, epic.id)
@@ -837,6 +838,8 @@ describe("judging stories", () => {
       { ref: `screenshot:${id}`, caption: "The upscaled frame" },
     ]);
     assert.deepEqual(output.content[1], { type: "image", blob });
+    // Merged since: its status is no longer read, the report still counts.
+    delete (statuses as Record<string, unknown>)["session-s1"];
     await assert.rejects(
       run("end_turn", {
         action: "ask",

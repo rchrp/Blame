@@ -273,6 +273,39 @@ test("a reply ends the turn with the message alone, no open question", () => {
   assert.equal(openQuestion(replied), undefined)
 })
 
+test("a finish carries the story screenshots its reply shows, well formed only", () => {
+  seq = 0
+  const id = "c".repeat(64)
+  const finished = entries([
+    ...open("t1", [{ type: "text", text: "go" }]),
+    ...call(
+      "t1",
+      "c1",
+      "end_turn",
+      {
+        action: "finish",
+        reason: "Merged.",
+        summary: "Done.",
+        images: [
+          { ref: `screenshot:${id}`, caption: "The result" },
+          { ref: "screenshot:short" },
+        ],
+      },
+      "completed",
+      "Finished"
+    ),
+    record({
+      type: "turn_ended",
+      turn: "t1",
+      outcome: { status: "completed" },
+    }),
+  ])
+  const end = finished.find((entry) => entry.kind === "end")
+  assert.deepEqual(end?.kind === "end" && end.images, [
+    { id, caption: "The result" },
+  ])
+})
+
 test("an ask is the open question until the person answers", () => {
   seq = 0
   const asked = [
