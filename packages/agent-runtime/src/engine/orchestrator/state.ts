@@ -257,3 +257,8 @@ function parseEntry(value: unknown): EpicEntry | undefined {
     ...(typeof entry.idleTold === "string" ? { idleTold: entry.idleTold } : {}),
   };
 }
+
+/** The entry was kept for this API (an entry from before it was noted is this one's). */
+export function sameApi(entry: EpicEntry, connection: { url: string }) {
+  return !entry.apiUrl || entry.apiUrl === connection.url;
+}

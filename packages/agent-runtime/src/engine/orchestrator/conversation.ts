@@ -15,6 +15,8 @@ import {
   type SessionRecord,
   type TurnOutcome,
 } from "@blame/engine-client";
+import { usageResetAt } from "@blame/engine-client/usage-reset";
+import { limitResumeMarginMs } from "../stories/queue.js";
 import {
   parseOrchestratorWake,
   type OrchestratorConversationState,
@@ -287,4 +289,24 @@ function outcomeError(outcome: TurnOutcome): string {
     default:
       return "Its turn did not end through end_turn.";
   }
+}
+
+/**
+ * What a used-up plan that failed the conversation's last turn means for
+ * a wake: `hold` until a minute after it resets (the stories' endings wait,
+ * told then), `resume` once after, unless the person stopped it.
+ */
+export function limitWake(
+  last: ConversationView["last"],
+  entry: { stopped?: boolean; limitResumed?: string },
+  now = Date.now(),
+): "hold" | "resume" | undefined {
+  if (last?.outcome.status !== "failed") return undefined;
+  if (last.outcome.error.kind !== "usage_limit") return undefined;
+  const reset = usageResetAt(last.outcome.error, last.endedAtMs ?? now);
+  if (!reset) return undefined;
+  if (now < reset.getTime() + limitResumeMarginMs) return "hold";
+  return entry.stopped || entry.limitResumed === last.turn
+    ? undefined
+    : "resume";
 }

@@ -173,3 +173,13 @@ export async function syncEpicReading(
     await git(path, ["checkout", "--detach", "--force", head]);
   return path;
 }
+
+/** The reading checkout, or none (it reads the project folder) when Git cannot make it. */
+export async function epicReadingOrNone(
+  git: GitRun | undefined,
+  root: string,
+  branch: string | undefined,
+) {
+  if (!git || !branch) return undefined;
+  return syncEpicReading(git, root, branch).catch(() => undefined);
+}

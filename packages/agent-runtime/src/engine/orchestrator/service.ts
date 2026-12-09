@@ -17,7 +17,6 @@
 // (another account, another deployment): only once it reads it discarded.
 
 import type { EngineClient, HostParamsOf } from "@blame/engine-client";
-import { usageResetAt } from "@blame/engine-client/usage-reset";
 import type { ApiConnection, ModelRecommendations } from "../../types.js";
 import type {
   EngineHostInput,
@@ -36,8 +35,8 @@ import type {
 } from "../protocol.js";
 import { orchestratorWakeText } from "../protocol.js";
 import type { ResolvedOrchestratorSettings } from "../purposes/orchestrator.js";
-import { limitResumeMarginMs } from "../stories/queue.js";
 import type { StoryService } from "../stories/service.js";
+import { errorMessage as errorText } from "../stories/start.js";
 import { parseStory, type HostStory } from "../stories/story.js";
 import type { ClientTool } from "../tool.js";
 import type { EpicDesk } from "./actions.js";
@@ -56,12 +55,13 @@ import {
   ensureBranch,
   epicBranchProblem,
   newEpicBranch,
-  syncEpicReading,
+  epicReadingOrNone,
   type GitRun,
 } from "./branch.js";
 import {
   ConversationReader,
   conversationState,
+  limitWake,
   turnKey,
   type ConversationView,
 } from "./conversation.js";
@@ -82,7 +82,7 @@ import { epicStateOf } from "./epic-state.js";
 import { EpicModels } from "./models.js";
 import { EpicReading } from "./reading.js";
 import { reviewEpic, type EpicReviewInput } from "./review.js";
-import { OrchestratorState, type EpicEntry } from "./state.js";
+import { OrchestratorState, sameApi, type EpicEntry } from "./state.js";
 import { orchestratorTools } from "./tools.js";
 
 export type OrchestratorHost = {
@@ -219,26 +219,14 @@ export class Orchestrator {
           goal: epic.goal,
           branch: entry?.branch ?? epic.branch,
           targetBranch: epic.targetBranch,
-          reading: await this.epicCheckout(
+          reading: await epicReadingOrNone(
+            this.host.git,
             settings.workspace.root,
             entry?.branch,
           ),
         },
       },
     };
-  }
-
-  /**
-   * The epic's branch checked out for the orchestrator to read; none (it
-   * reads the project folder) before the branch exists or when Git fails.
-   */
-  private async epicCheckout(root: string, branch: string | undefined) {
-    if (!branch) return undefined;
-    try {
-      return await syncEpicReading(this.git(), root, branch);
-    } catch {
-      return undefined;
-    }
   }
 
   /**
@@ -634,12 +622,9 @@ export class Orchestrator {
     if (["idle", "replied", "asking", "stopped"].includes(state)) return;
     // Its plan ran out: nothing wakes it before the plan resets (the
     // stories' endings wait, told then), and it goes on once after.
-    const limited = limitResetAt(conversation.last);
-    if (limited !== undefined && Date.now() < limited) return;
-    const limitCut =
-      limited !== undefined &&
-      !entry.stopped &&
-      (await this.entry(epicId)).limitResumed !== conversation.last?.turn;
+    const limit = limitWake(conversation.last, await this.entry(epicId));
+    if (limit === "hold") return;
+    const limitCut = limit === "resume";
     const unreported = await reading.unreported();
     const stories = reading.epicStories();
     const starting = this.starting(stories);
@@ -1007,29 +992,6 @@ export class Orchestrator {
   }
 }
 
-function errorText(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
-}
-
-/** The entry was kept for this API (an entry from before it was noted is this one's). */
-function sameApi(entry: EpicEntry, connection: ApiConnection) {
-  return !entry.apiUrl || entry.apiUrl === connection.url;
-}
-
 function report(error: unknown) {
-  console.error(
-    "Orchestrator:",
-    error instanceof Error ? error.message : String(error),
-  );
-}
-
-/**
- * When the plan that failed the conversation's last turn resets, a minute
- * after the instant its provider said; none for any other ending.
- */
-export function limitResetAt(last: ConversationView["last"]) {
-  if (last?.outcome.status !== "failed") return undefined;
-  if (last.outcome.error.kind !== "usage_limit") return undefined;
-  const reset = usageResetAt(last.outcome.error, last.endedAtMs ?? Date.now());
-  return reset ? reset.getTime() + limitResumeMarginMs : undefined;
+  console.error("Orchestrator:", errorText(error));
 }
