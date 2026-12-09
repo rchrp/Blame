@@ -29,7 +29,7 @@ export type BlameAppRequest = {
   lines?: number;
   /** restart_preview: the conversation's preview. */
   worktree?: string;
-  workspaceMode?: "local-container" | "cloud-mirror" | "direct";
+  workspaceMode?: "local-container" | "cloud-mirror" | "direct" | "host";
 };
 
 /** What `state` says of the app and its runtime VM. */

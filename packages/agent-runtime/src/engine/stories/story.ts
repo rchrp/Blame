@@ -11,7 +11,8 @@ import type { StoryRequestedModel, StoryRunMode } from "../story-protocol.js";
 export type StoryStatus =
   "backlog" | "ready" | "in-progress" | "in-review" | "done" | "discarded";
 
-export type StoryWorkspaceMode = "direct" | "local-container" | "cloud-mirror";
+export type StoryWorkspaceMode =
+  "direct" | "local-container" | "cloud-mirror" | "host";
 
 export type StoryAgentModel = {
   providerId: string;

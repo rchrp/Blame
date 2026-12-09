@@ -53,7 +53,7 @@ export type PreviewRuntimeContext = {
   projectId?: string;
   scope?: string;
   storyId?: string;
-  workspaceMode?: "local-container" | "cloud-mirror" | "direct";
+  workspaceMode?: "local-container" | "cloud-mirror" | "direct" | "host";
   worktree: string;
 };
 
@@ -175,7 +175,7 @@ type PreviewSessionContextInput = {
   previewDevtoolsScope?: string;
   projectId?: string;
   storyId?: string;
-  workspaceMode?: "local-container" | "cloud-mirror" | "direct";
+  workspaceMode?: "local-container" | "cloud-mirror" | "direct" | "host";
   workspaceRoot: string;
 };
 

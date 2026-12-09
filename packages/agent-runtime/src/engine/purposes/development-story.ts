@@ -18,6 +18,7 @@ import {
 } from "./purpose.js";
 import {
   directFolderEnvironment,
+  hostWorktreeEnvironment,
   projectPrompt,
   worktreeEnvironment,
 } from "./prompt.js";
@@ -58,6 +59,7 @@ export const developmentStoryPurpose: Purpose<DevelopmentStorySettings> = {
       purposeHarnessTools["development-story"],
     );
     const direct = settings.workspaceMode === "direct";
+    const host = settings.workspaceMode === "host";
     return {
       purpose: "development-story",
       workspace_root: settings.workspace.root,
@@ -65,7 +67,11 @@ export const developmentStoryPurpose: Purpose<DevelopmentStorySettings> = {
       system_prompt: projectPrompt({
         template: "code-agent-system",
         workspaceRoot: settings.workspace.root,
-        environment: direct ? directFolderEnvironment : worktreeEnvironment,
+        environment: direct
+          ? directFolderEnvironment
+          : host
+            ? hostWorktreeEnvironment
+            : worktreeEnvironment,
         // Guidance only for tools the session has (the preview and proposal
         // tools join through tool-sets.ts).
         preview:
@@ -88,9 +94,10 @@ export const developmentStoryPurpose: Purpose<DevelopmentStorySettings> = {
         harness: {
           taskContract: {
             // A worktree is the story's own: its branch can be reset and
-            // committed to. The project folder (Direct) is the person's.
+            // committed to. The project folder (Direct) is the person's, and
+            // so is the computer a host story runs on.
             environment: {
-              isolated: !direct,
+              isolated: !direct && !host,
               managedPreview: Boolean(settings.previewDevtoolsScope),
             },
             effect_requirement: "none",

@@ -117,7 +117,7 @@ export type DesktopServices = {
   checkHostDependencies?(input: {
     includeRuntime?: boolean;
     runtimeProfile: "local-container" | "vercel-compose";
-    workspaceMode: "local-container" | "cloud-mirror" | "direct";
+    workspaceMode: "local-container" | "cloud-mirror" | "direct" | "host";
   }): Promise<{ ok: boolean }>;
   // On the person's server, before a story starts: the branch it starts from
   // (its own, else the project folder's), sent to the server's copy by an
@@ -139,7 +139,7 @@ export type DesktopServices = {
     session: string;
     projectId: string;
     root: string;
-    workspaceMode: "local-container" | "cloud-mirror" | "direct";
+    workspaceMode: "local-container" | "cloud-mirror" | "direct" | "host";
     created: boolean;
     apiConnection: ApiConnection | null;
   }): Promise<null>;
@@ -201,6 +201,8 @@ export type CreateStoryWorktreeInput = {
   branch?: string | null;
   /** Run in the project folder instead of a new worktree. */
   direct?: boolean;
+  /** A worktree on this computer itself, never in the runtime VM (a host story). */
+  host?: boolean;
   repositoryRoot: string;
   runtimeProfile: "local-container" | "vercel-compose";
   storyId: string;
@@ -215,7 +217,7 @@ export type CreateStoryWorktreeInput = {
 export type StoryWorktree = {
   branch: string;
   targetBranch: string | null;
-  workspaceMode: "local-container" | "cloud-mirror" | "direct";
+  workspaceMode: "local-container" | "cloud-mirror" | "direct" | "host";
   worktree: string;
 };
 

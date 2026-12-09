@@ -26,6 +26,7 @@ import type { StoryService } from "../stories/service.js";
 import { storyDisplayId, type HostStory } from "../stories/story.js";
 import { epicCounts, epicHasWork, outcomeFacts, storyWorks } from "./board.js";
 import { ensureBranch, syncEpicReading, type GitRun } from "./branch.js";
+import { storyEnvironments } from "./placement.js";
 import { diffOfStory, ignoredInDiff } from "./story-diff.js";
 import { waitNow, waitWords } from "./gate.js";
 import type { EpicReading } from "./reading.js";
@@ -96,6 +97,7 @@ export async function epicBoard(desk: EpicDesk) {
             }
           : {}),
         ...(story.modelIntent ? { intent: story.modelIntent } : {}),
+        ...(story.runMode === "host" ? { placement: "host" } : {}),
         model: modelName(story),
         turns: status?.turns ?? turnCount(story),
         ...(status?.lastOutcome
@@ -127,6 +129,7 @@ export async function epicBoard(desk: EpicDesk) {
     stories: rows,
     counts: epicCounts(stories, starting),
     spend: spendFacts(spend),
+    environments: storyEnvironments(),
   };
 }
 
@@ -168,6 +171,16 @@ export async function createStories(
         `Story ${story.key} has no title or no brief.`,
         "Give both.",
       );
+    if (story.placement === "host" && !story.placementReason?.trim())
+      throw refused(
+        `Story ${story.key} would run on the person's computer without saying why.`,
+        "Give placementReason: the hardware or system it needs.",
+      );
+    if (story.placement === "host" && story.hold)
+      throw refused(
+        `Story ${story.key} would wait on the person's computer.`,
+        "Create a host story queued, when it can start, so the person approves it then.",
+      );
   }
   for (const story of batch)
     for (const dependency of story.startsAfter ?? []) {
@@ -185,7 +198,9 @@ export async function createStories(
         );
     }
   const order = dependencyOrder(batch);
-  const runMode = batch.some((story) => !story.hold)
+  // A host story needs no preview environment: only the isolated ones ask.
+  const isolated = batch.filter((story) => story.placement !== "host");
+  const runMode = isolated.some((story) => !story.hold)
     ? await isolatedRunMode(desk, epic)
     : await isolatedRunMode(desk, epic).catch(() => undefined);
   await epicBranchReady(desk, look);
@@ -206,7 +221,11 @@ export async function createStories(
       modelIntent: story.intent,
       epicId: epic.id,
       targetBranch: epic.branch,
-      ...(runMode ? { runMode } : {}),
+      ...(story.placement === "host"
+        ? { runMode: "host" as const }
+        : runMode
+          ? { runMode }
+          : {}),
     });
     created.set(story.key, record);
     answers.push({
@@ -219,6 +238,7 @@ export async function createStories(
         ? { fallback: "nothing ranked: the account's agent model" }
         : {}),
       status: story.hold ? "held" : "queued",
+      ...(story.placement === "host" ? { placement: "host" } : {}),
     });
   }
   return { created: answers };

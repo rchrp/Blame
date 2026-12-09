@@ -2,6 +2,7 @@ import {
   CloudIcon,
   ContainerIcon,
   FolderGit2Icon,
+  LaptopIcon,
   ServerIcon,
 } from "lucide-react"
 
@@ -30,6 +31,11 @@ const places = {
     icon: FolderGit2Icon,
     label: "Direct, in the project folder",
   },
+  host: {
+    className: "text-amber-600 dark:text-amber-300",
+    icon: LaptopIcon,
+    label: "this computer, outside Blame Runtime",
+  },
   server: {
     className: "text-violet-600 dark:text-violet-300",
     icon: ServerIcon,
@@ -43,8 +49,7 @@ export function StoryRunModeIcon({ story }: { story: UserStory }) {
   // Made before each story had a choice of its own, and never run.
   if (!story.runnerId && !story.workspaceMode && !story.runMode) return null
   const { className, icon: Icon } = places[place]
-  const away =
-    place === "server" && (!server || server.state === "unreachable")
+  const away = place === "server" && (!server || server.state === "unreachable")
   const label =
     place !== "server"
       ? places[place].label

@@ -3,8 +3,15 @@ import { homedir } from "node:os";
 import { join, posix, win32 } from "node:path";
 
 // direct: the story runs in the project folder itself (no worktree, no
-// container, no managed preview).
-export type WorkspaceMode = "local-container" | "cloud-mirror" | "direct";
+// container, no managed preview). host: a worktree of its own on this
+// computer, outside the runtime VM (no managed preview either).
+export type WorkspaceMode =
+  "local-container" | "cloud-mirror" | "direct" | "host";
+
+/** No managed (Local Container) preview runs for a story in this mode. */
+export function unmanagedPreview(mode: string | null | undefined) {
+  return mode === "cloud-mirror" || mode === "direct" || mode === "host";
+}
 export type WorkspaceExecution = "native" | "virtualized";
 
 export function runtimeExecution(
@@ -31,7 +38,9 @@ export function platformWorktreeRoot(
   env: NodeJS.ProcessEnv,
   mode: WorkspaceMode,
 ) {
-  if (mode === "cloud-mirror") return nativeCloudWorktreeRoot(platform, env);
+  if (mode === "cloud-mirror")
+    return nativeWorktreeRoot(platform, env, "cloud");
+  if (mode === "host") return nativeWorktreeRoot(platform, env, "host");
   if (platform === "darwin" || platform === "win32")
     return "/home/blame/.local/share/blame/runtime/worktrees";
   const home = env.HOME || homedir() || "/home/blame";
@@ -45,19 +54,21 @@ export function platformWorktreeRoot(
   );
 }
 
-function nativeCloudWorktreeRoot(
+function nativeWorktreeRoot(
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
+  kind: "cloud" | "host",
 ) {
   // A drive or a test keeps them out of the person's folders (as LIMA_HOME
   // does for the runtime VM).
   const override = env.BLAME_CLOUD_WORKTREE_ROOT?.trim();
-  if (override) return override;
+  if (override)
+    return kind === "cloud" ? override : join(override, "..", "host");
   if (platform === "win32") {
     const localAppData =
       env.LOCALAPPDATA ||
       win32.join(env.USERPROFILE || homedir(), "AppData", "Local");
-    return win32.join(localAppData, "Blame", "cloud", "worktrees");
+    return win32.join(localAppData, "Blame", kind, "worktrees");
   }
   const home = env.HOME || homedir() || "/home/blame";
   if (platform === "darwin")
@@ -66,7 +77,7 @@ function nativeCloudWorktreeRoot(
       "Library",
       "Application Support",
       "Blame",
-      "cloud",
+      kind,
       "worktrees",
     );
   return posix.join(
@@ -74,7 +85,7 @@ function nativeCloudWorktreeRoot(
     ".local",
     "share",
     "blame",
-    "cloud",
+    kind,
     "worktrees",
   );
 }

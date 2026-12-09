@@ -9,8 +9,8 @@ export type UserStoryStatus =
   'backlog' | 'ready' | 'in-progress' | 'in-review' | 'done' | 'discarded'
 
 export type UserStoryPriority = 'Low' | 'Medium' | 'High'
-export type UserStoryWorkspaceMode = 'local-container' | 'cloud-mirror' | 'direct'
-export type UserStoryRunMode = 'local-container' | 'vercel-compose' | 'direct'
+export type UserStoryWorkspaceMode = 'local-container' | 'cloud-mirror' | 'direct' | 'host'
+export type UserStoryRunMode = 'local-container' | 'vercel-compose' | 'direct' | 'host'
 // How far the agent goes on this story; null follows the account's ambition.
 export type UserStoryAmbition = 'quick' | 'standard' | 'ambitious'
 export type UserStoryAgentStatus = 'Running' | 'Paused'

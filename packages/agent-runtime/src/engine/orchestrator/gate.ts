@@ -143,6 +143,8 @@ export function waitWords(reason: StoryWaitReason): string {
       return "the preview environment is being prepared";
     case "cloud-without-premium":
       return "Cloud Sandbox needs Blame Cloud";
+    case "host-busy":
+      return "another story works on the person's computer (one at a time)";
     case "cloud-sandbox":
       return "its cloud sandbox is starting";
     case "host-dependencies":

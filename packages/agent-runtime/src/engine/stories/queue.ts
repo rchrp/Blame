@@ -79,7 +79,9 @@ export function initializationDecision(
   /** A window is preparing it now, whatever the API says yet. */
   runningHere = false,
 ): "start" | "wait" | "run-direct" {
-  if (mode === "direct") return "start";
+  // Neither needs the preview environment: Direct runs in the project
+  // folder, a host story in a worktree of its own on the person's computer.
+  if (mode === "direct" || mode === "host") return "start";
   if (initialization?.status === "done" && initialization.previewManifest)
     return "start";
   if (runningHere) return "wait";
@@ -159,4 +161,59 @@ export function limitResumeAt(
     status?.lastEndedAtMs ?? Date.now(),
   );
   return reset ? reset.getTime() + limitResumeMarginMs : undefined;
+}
+
+// One story at a time works on the person's computer itself (a host
+// story): they would share its GPU, ports and memory, and the person
+// follows each one.
+
+/** Whether a host story works now, or starts. */
+export function hostStoryWorking(
+  projects: Iterable<[string, readonly HostStory[]]>,
+  starting: ReadonlyMap<string, unknown>,
+) {
+  for (const [, stories] of projects)
+    for (const story of stories) {
+      if (starting.has(story.id) && story.runMode === "host") return true;
+      if (
+        story.workspaceMode === "host" &&
+        story.status === "in-progress" &&
+        story.agentStatus === "Running"
+      )
+        return true;
+    }
+  return false;
+}
+
+/**
+ * For one pass of the queue: a host story that may start takes the seat
+ * (nothing to wait for), the next one waits for it.
+ */
+export function hostSeat(
+  projects: Iterable<[string, readonly HostStory[]]>,
+  starting: ReadonlyMap<string, unknown>,
+) {
+  let taken = hostStoryWorking(projects, starting);
+  return (story: HostStory): StoryWaitReason | undefined => {
+    if (story.runMode !== "host") return undefined;
+    if (taken) return { kind: "host-busy" };
+    taken = true;
+    return undefined;
+  };
+}
+
+// How a write a story must not miss is tried again.
+const durableDelays = [1_000, 3_000, 7_000];
+
+/** A write a story must not miss: tried again before it gives up. */
+export async function durably<T>(write: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await write();
+    } catch (error) {
+      const wait = durableDelays[attempt];
+      if (wait === undefined) throw error;
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+  }
 }

@@ -71,7 +71,7 @@ export type WorktreeResult = {
   branch: string;
   // The branch the story started from and merges into.
   targetBranch: string | null;
-  workspaceMode: "local-container" | "cloud-mirror" | "direct";
+  workspaceMode: "local-container" | "cloud-mirror" | "direct" | "host";
 };
 
 export type GitBranchList = {
@@ -540,7 +540,7 @@ export type BlameDesktopApi = {
     checkHostDependencies(input: {
       includeRuntime?: boolean;
       runtimeProfile?: RuntimeProfileId;
-      workspaceMode?: "local-container" | "cloud-mirror" | "direct";
+      workspaceMode?: "local-container" | "cloud-mirror" | "direct" | "host";
       setupScript?: string;
       worktree?: string;
     }): Promise<HostDependencyReport>;
@@ -569,13 +569,13 @@ export type BlameDesktopApi = {
       launchError: string;
     }): Promise<ProjectInitializationDiagnostics>;
     stopProjectSetup(input: {
-      workspaceMode?: "local-container" | "cloud-mirror" | "direct";
+      workspaceMode?: "local-container" | "cloud-mirror" | "direct" | "host";
       worktree: string;
     }): Promise<boolean>;
     removeWorktree(input: {
       projectSetupStopped?: boolean;
       repositoryRoot: string;
-      workspaceMode?: "local-container" | "cloud-mirror" | "direct";
+      workspaceMode?: "local-container" | "cloud-mirror" | "direct" | "host";
       worktree: string;
     }): Promise<boolean>;
     resolveProjectPreviewUrl(input: {
@@ -606,7 +606,7 @@ export type BlameDesktopApi = {
     projectRuntimeHealthy(input: { worktree: string }): Promise<boolean>;
     projectPreviewRuntimeState(input: {
       background?: boolean;
-      workspaceMode?: "local-container" | "cloud-mirror" | "direct";
+      workspaceMode?: "local-container" | "cloud-mirror" | "direct" | "host";
       worktree: string;
     }): Promise<ProjectPreviewRuntimeState>;
     /** The desktop changed a local preview's state: read it again. */

@@ -204,6 +204,15 @@ export type OrchestratorNewStory = {
   intent: StoryIntent;
   /** Created in the backlog instead of the queue; `update_story` queues it. */
   hold?: boolean;
+  /**
+   * Where its agent works: `isolated` (the default), a worktree in Blame
+   * Runtime's VM; `host`, a worktree on the person's computer itself, for
+   * work that needs its hardware or system (a GPU, macOS or Windows APIs, a
+   * device). A host story needs `placementReason` and the person's approval,
+   * runs one at a time, and has no managed preview.
+   */
+  placement?: "isolated" | "host";
+  placementReason?: string;
 };
 
 /** Each tool's input, as the model sends it and the transcript keeps it. */

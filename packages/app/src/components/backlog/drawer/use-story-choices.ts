@@ -24,8 +24,9 @@ export function useStoryChoices({
   /** None for a new story. */
   story: UserStory | undefined
 }) {
+  // A host story's place is the orchestrator's, never a choice here.
   const [runMode, setRunMode] = React.useState<StoryRunMode | null>(
-    story?.runMode ?? null
+    personChoice(story?.runMode)
   )
   const [runner, setRunner] = React.useState<string | null>(
     story?.runnerId ?? null
@@ -63,7 +64,7 @@ export function useStoryChoices({
       setRunMode(next)
       setRunner(nextRunner)
       save({ runMode: next, runnerId: nextRunner }, (story) => {
-        setRunMode(story.runMode ?? null)
+        setRunMode(personChoice(story.runMode))
         setRunner(story.runnerId ?? null)
       })
     },
@@ -80,4 +81,8 @@ export function useStoryChoices({
       else setNewStartsAfter(next)
     },
   }
+}
+
+function personChoice(mode: UserStory["runMode"] | undefined) {
+  return mode === "host" ? null : (mode ?? null)
 }

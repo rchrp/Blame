@@ -29,7 +29,7 @@ export type ComponentPreviewTarget = {
   scope?: string;
   // The story whose cloud preview hosts the server.
   storyId?: string;
-  workspaceMode?: "cloud-mirror" | "direct" | "local-container";
+  workspaceMode?: "cloud-mirror" | "direct" | "local-container" | "host";
   worktree: string;
 };
 

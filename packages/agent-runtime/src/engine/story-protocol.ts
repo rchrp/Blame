@@ -12,7 +12,8 @@ import type { EngineModelChoice } from "./protocol.js";
 export type StoryProject = { id: string; path: string };
 
 /** Where a story runs (`UserStory.runMode`). */
-export type StoryRunMode = "local-container" | "vercel-compose" | "direct";
+export type StoryRunMode =
+  "local-container" | "vercel-compose" | "direct" | "host";
 
 /** A model with what the picker knows of its context, when it does. */
 export type StoryModel = EngineModelChoice & {
@@ -96,10 +97,12 @@ export type StoryWaitReason =
       /** The desktop's `HostDependencyReport`. */
       report: unknown;
       runtimeProfile: "local-container" | "vercel-compose";
-      workspaceMode: "local-container" | "cloud-mirror" | "direct";
+      workspaceMode: "local-container" | "cloud-mirror" | "direct" | "host";
     }
   /** Git has no name and email to commit with. */
   | { kind: "git-identity" }
+  /** Another story works on this computer itself: one at a time. */
+  | { kind: "host-busy" }
   /** The start failed; it is tried again. */
   | { kind: "error"; message: string }
   /**
@@ -267,7 +270,8 @@ export type StoryHostEvent =
       projectId: string;
       storyId: string;
       /** Where the story ran (a Cloud Preview's window state goes too). */
-      workspaceMode?: "direct" | "local-container" | "cloud-mirror" | null;
+      workspaceMode?:
+        "direct" | "local-container" | "cloud-mirror" | "host" | null;
       cleaning: boolean;
       error?: string;
     }

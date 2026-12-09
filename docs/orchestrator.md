@@ -241,6 +241,20 @@ store is listed, followed and deleted like any other.
   environment broke after the story was created (or Direct is its run
   mode), `stories/start.ts` makes it wait with `hold: "direct"` instead of
   running in the person's folder on its branch.
+- **A story on the person's computer (`placement: "host"`)**: for work
+  the Linux VM cannot do or check (a GPU, macOS or Windows APIs, a
+  device). Run mode and workspace mode `host`: a worktree of its own on
+  this computer, outside Blame Runtime (`<app data>/host/worktrees`), on
+  the epic's branch like any other; no managed preview, harness not
+  isolated (it refuses rm, kill, docker and Git changes). It needs a
+  `placementReason`, cannot be held, needs no preview environment, and
+  `create_stories` always waits for the person's Allow
+  (`orchestrator/placement.ts`), whatever `askBeforeLaunch` says. One
+  runs at a time: the next waits with `host-busy` (`hostSeat` in
+  `stories/queue.ts`). `epic_board` lists both environments, with this
+  computer's OS, CPU, memory and GPU. A story's place in the app reads
+  "this computer". Not on a Blame server (it runs there as the server's
+  stories do).
 
 ### Tools
 
@@ -255,7 +269,7 @@ or none is refused by every tool. The inputs are `OrchestratorToolInputs`
 | tool | input | does | the host refuses when |
 | --- | --- | --- | --- |
 | `epic_board` | none | The epic (title, status, branch, target), each story (id, number, title, status or `working`, `paused`, what a queued one waits for in words and `needsPerson` when only the person can start it, intent, model, turns, last turn's outcome and verdict, cost, changes requested), the board's counts and the spend. Its last ended turn counts as heard. | |
-| `create_stories` | `reason`, `stories: [{ key, title, brief, startsAfter?, intent, hold? }]` | Creates the stories with the epic's id, its branch as their target, `modelIntent`, the `requestedModel` its intent resolves to (`resolveModelIntent` with the epic's range, providers and hidden models, the account's agent model as fallback) and the person's run mode (Local Container when it is Direct); queued unless `hold`. Ordered so a story comes after those of the call it starts after. Answers each story's key, id, number, model and whether it is queued or held. | the budget is spent; a key is missing or repeated; a dependency is neither a key of the call nor a story of the epic, or is rejected; the keys close a cycle; the project has no working preview environment (its stories would run Direct, in the project folder on its branch, not on the epic's branch) unless every story is held; the person's run mode is Cloud Sandbox (the server in a story's sandbox has no conversation of the epic, so it would hold the story for ever) unless every story is held; no model can be chosen; nothing ranks in the epic's range and the account's agent model is on a provider the epic does not allow, or hidden |
+| `create_stories` | `reason`, `stories: [{ key, title, brief, startsAfter?, intent, hold?, placement?, placementReason? }]` | Creates the stories with the epic's id, its branch as their target, `modelIntent`, the `requestedModel` its intent resolves to (`resolveModelIntent` with the epic's range, providers and hidden models, the account's agent model as fallback) and the person's run mode (Local Container when it is Direct); queued unless `hold`. Ordered so a story comes after those of the call it starts after. Answers each story's key, id, number, model and whether it is queued or held. | the budget is spent; a key is missing or repeated; a dependency is neither a key of the call nor a story of the epic, or is rejected; the keys close a cycle; the project has no working preview environment (its stories would run Direct, in the project folder on its branch, not on the epic's branch) unless every story is held or on the person's computer; a host story has no `placementReason` or is held; the person's run mode is Cloud Sandbox (the server in a story's sandbox has no conversation of the epic, so it would hold the story for ever) unless every story is held; no model can be chosen; nothing ranks in the epic's range and the account's agent model is on a provider the epic does not allow, or hidden |
 | `update_story` | `reason`, `storyId`, `title?`, `brief?`, `startsAfter?` (ids, replaces the list), `intent?`, `queue?` | Changes a story not started (in the backlog or queued); a new intent resolves its model again; `queue` queues a held one. | the story started; a dependency is not another story of the epic; `queue` with the budget spent, no working preview environment, or Cloud Sandbox as the run mode |
 | `story_report` | `storyId` | The last turn's outcome, `verified` (its `finish_task` was accepted and a check passed on the final work), the `failingChecks`, or `unverified` (its `finish_task` was accepted but no check passed on the work, in the harness's words), the error, the agent's whole reply, the files changed against its base (`git diff --name-status` in its worktree plus untracked files, or base to merge once merged), turns, model, cost, changes requested. A story this computer does not run says its outcome is unknown here. The turn it shows counts as heard. | |
 | `story_diff` | `storyId`, `path?` | The story's changes as a unified diff against its base: in its worktree (untracked files shown whole), else base to merge. Run leftovers (`.blame`, `.blame-preview`, `.pnpm-store`, `node_modules`) are left out, here and in `story_report`'s files. Cut at 40,000 characters; `path` narrows it. | the story has no base commit, or neither a worktree nor a merge here; the path leaves the project |

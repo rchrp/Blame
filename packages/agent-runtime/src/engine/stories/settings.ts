@@ -36,13 +36,16 @@ export function storySessionSettings(
   if (!story.worktree) throw new Error("The story has no worktree yet.");
   const workspaceMode = story.workspaceMode ?? "direct";
   const initialization = readyInitialization(input.snapshot);
+  // A host story has no managed preview to look at.
   const previewDevtoolsScope =
-    workspaceMode === "direct"
-      ? directStoryPreviewScope(
-          initialization?.runConfigurations,
-          input.projectPath,
-        )
-      : `story:${story.id}`;
+    workspaceMode === "host"
+      ? undefined
+      : workspaceMode === "direct"
+        ? directStoryPreviewScope(
+            initialization?.runConfigurations,
+            input.projectPath,
+          )
+        : `story:${story.id}`;
   return {
     purpose: "development-story",
     settings: {

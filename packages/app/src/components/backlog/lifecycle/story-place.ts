@@ -7,7 +7,7 @@ import type { StoryServerView } from "@/context/platform-story-servers"
 // and its preview go through is the same everywhere (story-progress.ts,
 // preview-state.ts): a place only brings its words, never its own screens.
 
-export type StoryPlace = "direct" | "local" | "server" | "cloud"
+export type StoryPlace = "direct" | "local" | "server" | "cloud" | "host"
 
 /** Where the story runs since it started, else where it will. */
 export function storyPlace(
@@ -19,6 +19,7 @@ export function storyPlace(
   if (story.workspaceMode === "cloud-mirror") return "cloud"
   const mode = story.workspaceMode ?? story.runMode ?? defaultMode
   if (mode === "direct") return "direct"
+  if (mode === "host") return "host"
   return mode === "vercel-compose" ? "cloud" : "local"
 }
 
@@ -84,6 +85,24 @@ export function placeWords(
         },
         cleaning: "Cleaning up",
         where: "in the project folder",
+      }
+    case "host":
+      return {
+        steps: {
+          machine: {
+            doing: "Checking this computer",
+            done: "This computer is ready",
+            next: "This computer",
+          },
+          workspace: {
+            doing: "Creating its worktree on this computer",
+            done: "Worktree created",
+            next: "Worktree",
+          },
+          agent,
+        },
+        cleaning: "Cleaning up",
+        where: "on this computer, outside Blame Runtime",
       }
     case "local":
       return {

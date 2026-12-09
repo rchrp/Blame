@@ -128,7 +128,7 @@ function previewReadinessTimedOut(
 export function shouldStartStoppedLocalPreview(input: {
   status: PreviewHarnessStatus;
   waitFor?: "none" | "ready";
-  workspaceMode?: "local-container" | "cloud-mirror" | "direct";
+  workspaceMode?: "local-container" | "cloud-mirror" | "direct" | "host";
   worktree?: string;
 }) {
   return (

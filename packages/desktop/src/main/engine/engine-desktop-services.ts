@@ -50,6 +50,7 @@ import {
   run as runRuntime,
   runtimeManagedPath,
 } from "../workspace-runtime.ts";
+import { unmanagedPreview } from "../workspace-mode.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -257,11 +258,7 @@ async function wakeAgentPreview(input: unknown) {
   const request = record(input);
   const worktree = optionalText(request.worktree);
   if (!worktree || request.action === "stop") return;
-  if (
-    request.workspaceMode === "cloud-mirror" ||
-    request.workspaceMode === "direct"
-  )
-    return;
+  if (unmanagedPreview(optionalText(request.workspaceMode))) return;
   await callWorkspace("workspace.ensureLocalPreviewAwake", {
     worktree,
     reason: "the agent's preview tool",

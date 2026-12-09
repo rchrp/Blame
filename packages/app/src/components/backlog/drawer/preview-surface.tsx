@@ -44,7 +44,7 @@ function IntegratedPreviewSurface({
   onRestart?: () => void
   configuration?: ProjectRunConfiguration
   projectId?: string
-  workspaceMode?: "direct" | "local-container" | "cloud-mirror" | null
+  workspaceMode?: "direct" | "local-container" | "cloud-mirror" | "host" | null
   runRequested?: boolean
   storyId?: string
   manifest?: PreviewManifest

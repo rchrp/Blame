@@ -80,6 +80,7 @@ import {
 } from "./pause.js";
 import { epicStateOf } from "./epic-state.js";
 import { EpicModels } from "./models.js";
+import { launchApproval } from "./placement.js";
 import { EpicReading } from "./reading.js";
 import { reviewEpic, type EpicReviewInput } from "./review.js";
 import { OrchestratorState, sameApi, type EpicEntry } from "./state.js";
@@ -349,19 +350,11 @@ export class Orchestrator {
       this.epics.get(epicId);
     // Not read: the person decides.
     if (!epic) return undefined;
-    if (!epic.settings.askBeforeLaunch) return "approved";
-    const input = (params.input ?? {}) as Record<string, unknown>;
-    if (params.tool.name === "create_stories") {
-      const stories = Array.isArray(input.stories) ? input.stories : [];
-      if (
-        stories.length &&
-        stories.every((story) => (story as { hold?: unknown })?.hold === true)
-      )
-        return "approved";
-    }
-    if (params.tool.name === "update_story" && input.queue !== true)
-      return "approved";
-    return undefined;
+    return launchApproval(
+      params.tool.name,
+      (params.input ?? {}) as Record<string, unknown>,
+      epic.settings.askBeforeLaunch === true,
+    );
   }
 
   /** The tools of an epic's conversation, bound to its epic. */

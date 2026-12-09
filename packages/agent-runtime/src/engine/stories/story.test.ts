@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { limitResumeAt } from "./queue.js";
+import { hostSeat, hostStoryWorking, limitResumeAt } from "./queue.js";
 
 import {
   dependencyWait,
@@ -571,4 +571,49 @@ test("a story paused by a used-up plan picks up a minute after it resets, no oth
     ),
     undefined,
   );
+});
+
+test("one story at a time works on the person's computer", () => {
+  const story = (fields: Record<string, unknown>) =>
+    ({ id: "s", status: "in-progress", ...fields }) as never;
+  const projects = (...stories: never[]) => [["a", stories]] as never;
+  assert.equal(
+    hostStoryWorking(
+      projects(story({ workspaceMode: "host", agentStatus: "Running" })),
+      new Map(),
+    ),
+    true,
+  );
+  // Paused, or in the VM: the computer is free.
+  assert.equal(
+    hostStoryWorking(
+      projects(
+        story({ workspaceMode: "host", agentStatus: "Paused" }),
+        story({ workspaceMode: "local-container", agentStatus: "Running" }),
+      ),
+      new Map(),
+    ),
+    false,
+  );
+  // Starting there counts already.
+  assert.equal(
+    hostStoryWorking(
+      projects(story({ id: "h", status: "ready", runMode: "host" })),
+      new Map([["h", "workspace"]]),
+    ),
+    true,
+  );
+});
+
+test("one queue pass seats one host story, and the next waits for it", () => {
+  const seat = hostSeat([], new Map());
+  const host = { id: "a", runMode: "host" } as never;
+  assert.equal(
+    seat({ id: "v", runMode: "local-container" } as never),
+    undefined,
+  );
+  assert.equal(seat(host), undefined);
+  assert.deepEqual(seat({ id: "b", runMode: "host" } as never), {
+    kind: "host-busy",
+  });
 });

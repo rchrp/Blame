@@ -36,6 +36,8 @@ export function storyWaitText(reason: StoryWaitReason): string {
       return "A tool it needs is missing on this computer"
     case "git-identity":
       return "Git needs your name and email"
+    case "host-busy":
+      return "Waits for the story working on this computer"
     case "error":
       return `Couldn't start: ${readableError(reason.message)}`
     case "epic":

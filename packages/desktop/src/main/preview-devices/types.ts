@@ -38,7 +38,7 @@ export type DeviceStory = {
   projectId: string;
   title: string;
   worktree: string;
-  workspaceMode: "direct" | "local-container" | "cloud-mirror";
+  workspaceMode: "direct" | "local-container" | "cloud-mirror" | "host";
   buildRoot: string;
   environment?: Record<string, string>;
   handle?: DeviceHandle;

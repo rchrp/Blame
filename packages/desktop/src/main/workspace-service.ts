@@ -81,7 +81,7 @@ import {
 import { startReviewBuildSweeper } from "./preview-runtime/local/local-preview-serving.ts";
 import { forgetStoryVariables } from "./preview-environment/variables-store.ts";
 import { gitSnapshot } from "./workspace-git";
-import type { WorkspaceMode } from "./workspace-mode.ts";
+import { unmanagedPreview, type WorkspaceMode } from "./workspace-mode.ts";
 import {
   findProjectFilesByName,
   joinWorkspacePath,
@@ -211,11 +211,7 @@ function operationErrorType(error: unknown) {
 export async function stopProjectSetup(input: StopProjectSetupInput) {
   const worktree = resolveRuntimePath(input.worktree);
   await stopSetupRunsForWorktree(worktree);
-  if (
-    input.workspaceMode === "cloud-mirror" ||
-    input.workspaceMode === "direct"
-  )
-    return true;
+  if (unmanagedPreview(input.workspaceMode)) return true;
   try {
     await stopProjectLogStream(worktree);
     await stopLocalPreview(worktree);
@@ -343,11 +339,7 @@ export async function localPreviewBridgeGrant(
 export async function ensureProjectPreviewUrl(
   input: EnsureProjectPreviewUrlInput,
 ) {
-  if (
-    input.workspaceMode === "cloud-mirror" ||
-    input.workspaceMode === "direct"
-  )
-    return null;
+  if (unmanagedPreview(input.workspaceMode)) return null;
   const worktree = resolveRuntimePath(input.worktree);
   if (removedWorktrees.has(worktree)) return null;
   if (removingWorktrees.has(worktree)) return null;
@@ -424,7 +416,7 @@ export async function projectPreviewRuntimeState(
 ): Promise<ProjectPreviewRuntimeState> {
   const worktree = resolveRuntimePath(worktreeInput);
   // No managed preview runs for these: report it as stopped.
-  if (workspaceMode === "cloud-mirror" || workspaceMode === "direct")
+  if (unmanagedPreview(workspaceMode))
     return unmanagedPreviewRuntimeState(worktree);
   // Read before the files: an operation that settles during this read has
   // written its result by the time it stops being in flight.

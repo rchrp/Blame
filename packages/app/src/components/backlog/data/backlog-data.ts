@@ -138,10 +138,10 @@ export type UserStory = {
   previewUrl?: string | null
   runConfigurationId?: string | null
   worktree?: string | null
-  workspaceMode?: "local-container" | "cloud-mirror" | "direct" | null
+  workspaceMode?: "local-container" | "cloud-mirror" | "direct" | "host" | null
   // Where the person chose to run it (kept across requeues). Null on
   // stories made before the choice was per story: the account default.
-  runMode?: "local-container" | "vercel-compose" | "direct" | null
+  runMode?: "local-container" | "vercel-compose" | "direct" | "host" | null
   // The Blame server that runs it entirely (`server:<id>`); null runs it on
   // this computer.
   runnerId?: string | null

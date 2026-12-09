@@ -28,6 +28,7 @@ import {
 } from "../stories/stories-fakes.test.js";
 import { idleSignature, idleTold } from "./board.js";
 import { parseEpic } from "./epics.js";
+import { launchApproval } from "./placement.js";
 import { Orchestrator } from "./service.js";
 import type { OrchestratorState } from "./state.js";
 import { storyHandlers } from "../stories/handlers.js";
@@ -551,6 +552,57 @@ describe("creating and changing stories", () => {
     });
     assert.deepEqual(pay.startsAfter, [cart.id]);
     assert.equal(cart.runMode, "local-container");
+  });
+
+  it("places a story on the person's computer only with a reason, queued, without a preview environment", async () => {
+    const { run, api } = await desk({ environment: false });
+    const host = {
+      key: "gpu",
+      title: "Time the GPU path",
+      brief: "Run the benchmark on the GPU.",
+      intent: "balanced",
+      placement: "host",
+    };
+    await assert.rejects(
+      run("create_stories", { reason: "GPU.", stories: [host] }),
+      /without saying why/,
+    );
+    await assert.rejects(
+      run("create_stories", {
+        reason: "GPU.",
+        stories: [{ ...host, placementReason: "Needs Metal.", hold: true }],
+      }),
+      /would wait on the person's computer/,
+    );
+    // No preview environment: an isolated story would run Direct, a host
+    // story needs none.
+    const answer = (await run("create_stories", {
+      reason: "GPU.",
+      stories: [{ ...host, placementReason: "Needs Metal." }],
+    })) as { created: Array<{ id: string; placement?: string }> };
+    assert.equal(answer.created[0]!.placement, "host");
+    assert.equal(api.stories.get(answer.created[0]!.id)!.runMode, "host");
+  });
+
+  it("asks the person before any story runs on their computer, whatever the epic's setting", () => {
+    const host = { stories: [{ key: "gpu", placement: "host" }] };
+    assert.equal(launchApproval("create_stories", host, false), undefined);
+    assert.equal(
+      launchApproval("create_stories", { stories: [{ key: "a" }] }, false),
+      "approved",
+    );
+    assert.equal(
+      launchApproval("create_stories", { stories: [{ key: "a" }] }, true),
+      undefined,
+    );
+    assert.equal(
+      launchApproval(
+        "create_stories",
+        { stories: [{ key: "a", hold: true }] },
+        true,
+      ),
+      "approved",
+    );
   });
 
   it("refuses a missing or repeated key, an unknown or rejected dependency, a cycle, and stories that would run Direct", async () => {

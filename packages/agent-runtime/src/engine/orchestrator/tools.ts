@@ -89,6 +89,17 @@ export function orchestratorTools(desk: EpicDesk): ClientTool<never>[] {
                   description:
                     "Keep it in the backlog; update_story with queue starts it later.",
                 },
+                placement: {
+                  type: "string",
+                  enum: ["isolated", "host"],
+                  description:
+                    "isolated (default): a worktree in Blame Runtime's Linux VM, no GPU. host: a worktree on the person's computer itself (epic_board's environments), only when the work needs its hardware or system; the person approves it, one runs at a time, no managed preview.",
+                },
+                placementReason: {
+                  type: "string",
+                  description:
+                    "Why it must run on the person's computer (required with host).",
+                },
               },
               required: ["key", "title", "brief", "intent"],
             },

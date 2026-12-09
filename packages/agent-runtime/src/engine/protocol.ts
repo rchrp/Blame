@@ -105,7 +105,7 @@ export type QuickChatSettings = {
 };
 
 /** How a story's worktree is run (`UserStory.workspaceMode`). */
-export type StoryWorkspaceMode = "direct" | "local-container" | "cloud-mirror";
+export type StoryWorkspaceMode = "direct" | "local-container" | "cloud-mirror" | "host";
 
 /** What the renderer decides about a development story's agent. */
 export type DevelopmentStorySettings = {

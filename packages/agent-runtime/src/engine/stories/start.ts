@@ -106,6 +106,10 @@ export async function startStory(
   // (its project, cloned on the story's branch), next to its preview.
   const inSandbox = inCloudSandbox(context.runner);
   if (onServer) mode = inSandbox ? "direct" : "local-container";
+  // On the person's computer, in a worktree of its own: no preview
+  // environment, no runtime VM (the orchestrator placed it there for the
+  // host's hardware or system, with the person's approval).
+  const onHost = mode === "host" && !onServer;
   const gate = initializationDecision(
     snapshot.initialization,
     mode,
@@ -129,18 +133,21 @@ export async function startStory(
     mode === "vercel-compose" ? "vercel-compose" : "local-container";
   const workspaceMode = direct
     ? "direct"
-    : mode === "local-container"
-      ? "local-container"
-      : "cloud-mirror";
+    : onHost
+      ? "host"
+      : mode === "local-container"
+        ? "local-container"
+        : "cloud-mirror";
   // Local Container stories wait for the Blame Runtime (or ask for it).
-  const runtime = direct
-    ? undefined
-    : runtimeWait(mode, preferences.runtimePhase);
+  const runtime =
+    direct || onHost ? undefined : runtimeWait(mode, preferences.runtimePhase);
   if (runtime) return { wait: runtime };
   const report = await required(desktop.checkHostDependencies)({
     // A runtime the window cannot report on is checked here instead.
     includeRuntime:
-      direct || preferences.runtimePhase !== "unavailable" ? false : undefined,
+      direct || onHost || preferences.runtimePhase !== "unavailable"
+        ? false
+        : undefined,
     runtimeProfile,
     workspaceMode,
   });
@@ -178,6 +185,8 @@ export async function startStory(
     branch: story.branch,
     // Direct runs in the project folder: no new worktree or branch.
     direct,
+    // A host story's worktree is on this computer, never in the VM.
+    ...(onHost ? { host: true } : {}),
     repositoryRoot: projectPath,
     runtimeProfile,
     storyId: story.id,
@@ -215,7 +224,9 @@ export async function startStory(
         ifStatus: "ready",
       },
       // Its preview waits for the environment to be checked; its agent starts.
-      direct ? {} : { started: { environment: snapshot.initialization } },
+      direct || onHost
+        ? {}
+        : { started: { environment: snapshot.initialization } },
     )
     .catch((error: unknown) => {
       if ((error as { status?: unknown }).status === 409) return undefined;

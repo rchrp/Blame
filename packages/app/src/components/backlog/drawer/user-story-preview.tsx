@@ -374,7 +374,22 @@ function openGeneralSettings() {
   openSettings("general")
 }
 
-export const UserStoryPreview = React.memo(function UserStoryPreview({
+// A host story runs on this computer itself, outside Blame Runtime: no
+// managed preview runs for it, its agent runs what it needs itself.
+export const UserStoryPreview = React.memo(function UserStoryPreview(
+  props: React.ComponentProps<typeof ManagedUserStoryPreview>
+) {
+  if (props.userStory?.workspaceMode === "host")
+    return (
+      <div className="flex h-full items-center justify-center p-8 text-center text-sm text-muted-foreground">
+        This story runs on this computer itself, outside Blame Runtime: it has
+        no preview here. Its agent runs what it needs in its own worktree.
+      </div>
+    )
+  return <ManagedUserStoryPreview {...props} />
+})
+
+const ManagedUserStoryPreview = React.memo(function ManagedUserStoryPreview({
   covered = false,
   onCapture,
   onRunConfigurationChange,

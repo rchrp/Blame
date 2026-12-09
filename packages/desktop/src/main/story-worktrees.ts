@@ -62,6 +62,8 @@ export type CreateWorktreeInput = {
   branch?: string | null;
   // Run in the project folder instead of a new worktree.
   direct?: boolean;
+  // A worktree on this computer, never in the runtime VM (a host story).
+  host?: boolean;
   repositoryRoot: string;
   runtimeProfile: RuntimeProfileId;
   storyId: string;
@@ -133,7 +135,9 @@ async function worktreeCreationContext(
   input: CreateWorktreeInput,
   notTaken: ReadonlyMap<string, NotTaken>,
 ): Promise<WorktreeCreationContext> {
-  const mode = workspaceMode(input.runtimeProfile);
+  const mode: WorkspaceMode = input.host
+    ? "host"
+    : workspaceMode(input.runtimeProfile);
   const repositoryRoot = resolveRuntimePath(input.repositoryRoot);
   const { storyId } = input;
   const [place, targetBranch] = await Promise.all([

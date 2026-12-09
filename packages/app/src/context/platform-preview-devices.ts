@@ -4,7 +4,7 @@ export type PreviewDeviceScope = {
   title?: string
   worktree: string
   targetId: string
-  workspaceMode?: "direct" | "local-container" | "cloud-mirror"
+  workspaceMode?: "direct" | "local-container" | "cloud-mirror" | "host"
   manifest?: import("@blame/agent-runtime").PreviewManifest
 }
 export type PreviewDevicePrerequisite = {

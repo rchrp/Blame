@@ -23,6 +23,11 @@ export const directFolderEnvironment =
 // `approveGitChanges`), so it is theirs, never the agent's own initiative.
 export const directChatEnvironment = `${directFolderEnvironment} When the user asks you for git work (a merge, a commit, a branch switch), do it with run_task: check the state first (git status, the branches), then run the commands; Blame asks the user to approve each command that changes git before it runs, and a denied one did not run.`;
 
+// A host story: the orchestrator placed it on the person's computer for its
+// hardware or system, with their approval.
+export const hostWorktreeEnvironment =
+  "You work in a worktree of your own on the user's computer itself, not in an isolated machine: its GPU, operating system and devices are the real ones, and so are its other files, processes and credentials. Stay inside your worktree: do not install system packages, change system settings, or stop processes you did not start. Prefer ports that do not collide with ones already running, and stop anything you start. There is no managed preview: run what you need yourself. No commits: Blame commits your work when it is approved.";
+
 export const worktreeEnvironment =
   "Commands use the current process permissions. Keep their effects within the user's authorized scope and preserve unrelated state.";
 

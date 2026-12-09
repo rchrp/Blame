@@ -515,7 +515,7 @@ export type WorktreeResult = {
   branch: string
   // The branch the story started from and merges into.
   targetBranch: string | null
-  workspaceMode: "local-container" | "cloud-mirror" | "direct"
+  workspaceMode: "local-container" | "cloud-mirror" | "direct" | "host"
 }
 
 export type ProjectSetupEvent = {
@@ -853,7 +853,7 @@ export type WorkspaceClient = {
     // Skip runtime checks when already handled by the runtime gate.
     includeRuntime?: boolean
     runtimeProfile?: RuntimeProfileId
-    workspaceMode?: "local-container" | "cloud-mirror" | "direct"
+    workspaceMode?: "local-container" | "cloud-mirror" | "direct" | "host"
     setupScript?: string
     worktree?: string
   }): Promise<HostDependencyReport>
@@ -884,24 +884,24 @@ export type WorkspaceClient = {
     launchError: string
   }): Promise<ProjectInitializationDiagnostics>
   stopProjectSetup(input: {
-    workspaceMode?: "local-container" | "cloud-mirror" | "direct"
+    workspaceMode?: "local-container" | "cloud-mirror" | "direct" | "host"
     worktree: string
   }): Promise<boolean>
   removeWorktree(input: {
     projectSetupStopped?: boolean
     repositoryRoot: string
-    workspaceMode?: "local-container" | "cloud-mirror" | "direct"
+    workspaceMode?: "local-container" | "cloud-mirror" | "direct" | "host"
     worktree: string
   }): Promise<boolean>
   resolveProjectPreviewUrl(input: { worktree: string }): Promise<string | null>
   ensureProjectPreviewUrl(input: {
-    workspaceMode?: "local-container" | "cloud-mirror" | "direct"
+    workspaceMode?: "local-container" | "cloud-mirror" | "direct" | "host"
     worktree: string
   }): Promise<string | null>
   projectRuntimeHealthy?(input: { worktree: string }): Promise<boolean>
   projectPreviewRuntimeState?(input: {
     background?: boolean
-    workspaceMode?: "local-container" | "cloud-mirror" | "direct"
+    workspaceMode?: "local-container" | "cloud-mirror" | "direct" | "host"
     worktree: string
   }): Promise<ProjectPreviewRuntimeState>
   /** The desktop changed a local preview's state: read it again. */

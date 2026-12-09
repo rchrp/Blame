@@ -14,7 +14,7 @@ const logsClassName =
   "max-h-[50%] min-h-32 overflow-auto border-t bg-muted/20 p-4 text-xs whitespace-pre-wrap"
 
 export type HostWindowPanelProps = {
-  mode: "direct" | "local-container" | "cloud-mirror"
+  mode: "direct" | "local-container" | "cloud-mirror" | "host"
   status?: string
   log?: RunLog
   onStart?(): void

@@ -38,7 +38,13 @@ import { storyApi, type StoryRecord } from "./api.js";
 import { approveStory, cleanStory, hasRuntime } from "./endings.js";
 import { StoryLedger } from "./ledger.js";
 import { StoryOwnership } from "./ownership.js";
-import { dependencyWait, queuedStories, retryDelay } from "./queue.js";
+import {
+  dependencyWait,
+  durably,
+  hostSeat,
+  queuedStories,
+  retryDelay,
+} from "./queue.js";
 import { LimitResumes, turnEndedEvent } from "./limit-resumes.js";
 import { reconcileDecision } from "./reconcile.js";
 import { ReconcileScheduler, withinDeadline } from "./reconciler.js";
@@ -69,8 +75,6 @@ export type { StoryServiceHost, StoryServiceOptions } from "./service-host.js";
 
 // Stories are read again, and checked against the engine, this often.
 const tickMs = 60_000;
-// How a write a story must not miss is tried again.
-const durableDelays = [1_000, 3_000, 7_000];
 
 export class StoryService {
   private readonly host: StoryServiceHost;
@@ -651,6 +655,7 @@ export class StoryService {
     const queued = new Set<string>();
     const preferences = this.windows.preferences();
     const startable = this.windows.projects();
+    const seat = hostSeat(this.stories.projects(), this.starting);
     for (const [projectId, projectStories] of this.stories.projects()) {
       const path = startable.get(projectId);
       for (const story of queuedStories(projectStories)) {
@@ -671,7 +676,7 @@ export class StoryService {
             ? { kind: "no-project" }
             : (dependencyWait(story, projectStories) ??
               (storyTurnModel(story, preferences, undefined, true)
-                ? undefined
+                ? seat(story)
                 : { kind: "no-model" }));
         if (reason) {
           this.setWaiting(story, reason, false);
@@ -851,15 +856,7 @@ export class StoryService {
 
   /** A write a story must not miss: tried again before it gives up. */
   async patchDurably(story: HostStory, update: StoryUpdate) {
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        return await this.patch(story, update);
-      } catch (error) {
-        const wait = durableDelays[attempt];
-        if (wait === undefined) throw error;
-        await new Promise((resolve) => setTimeout(resolve, wait));
-      }
-    }
+    return durably(() => this.patch(story, update));
   }
 
   /**

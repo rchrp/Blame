@@ -62,7 +62,7 @@ type PreviewRunnerOptions = {
   sandboxed?: boolean
   // The story's own mode once it runs: its preview follows it, whatever
   // the default for new stories is.
-  workspaceMode?: "local-container" | "cloud-mirror" | "direct" | null
+  workspaceMode?: "local-container" | "cloud-mirror" | "direct" | "host" | null
 }
 type Workspace = NonNullable<ReturnType<typeof usePlatform>["workspace"]>
 
