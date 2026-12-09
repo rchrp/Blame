@@ -1,3 +1,4 @@
+import type { BlobRef } from "../generated/protocol.js";
 import type { TranscriptItem, TurnView } from "./model.js";
 
 /**
@@ -43,9 +44,13 @@ function replyOf(turn: TurnView, items: readonly TranscriptItem[]): string | und
   return text;
 }
 
+// The calls that end a turn and may show images with its reply: a story's
+// finish, and the orchestrator's end of turn (it picks among its stories').
+const replyImageTools = new Set(["finish_task", "end_turn"]);
+
 /**
  * The screenshots an accepted finish attached to the reply (`images` of
- * finish_task, refs `screenshot:<id>`), in order, each once.
+ * finish_task or end_turn, refs `screenshot:<id>`), in order, each once.
  */
 export function turnReplyImages(
   turn: TurnView,
@@ -57,7 +62,7 @@ export function turnReplyImages(
       "turn" in item &&
       item.turn === turn.turn &&
       item.kind === "tool_call" &&
-      item.name === "finish_task" &&
+      replyImageTools.has(item.name) &&
       item.state === "completed"
     )
       input = item.input;
@@ -75,4 +80,26 @@ export function turnReplyImages(
     result.push({ caption: typeof caption === "string" ? caption : "", id });
   }
   return result;
+}
+
+/**
+ * The same images with the blobs that hold them: the screenshots the
+ * session's tools returned. One no result of the session holds is left
+ * out (nothing could send it to a model).
+ */
+export function turnReplyImageBlobs(
+  turn: TurnView,
+  items: readonly TranscriptItem[],
+): Array<{ caption: string; id: string; blob: BlobRef }> {
+  const wanted = turnReplyImages(turn, items);
+  if (!wanted.length) return [];
+  const blobs = new Map<string, BlobRef>();
+  for (const item of items)
+    if (item.kind === "tool_call")
+      for (const block of item.result ?? [])
+        if (block.type === "image") blobs.set(block.blob.sha256, block.blob);
+  return wanted.flatMap((image) => {
+    const blob = blobs.get(image.id);
+    return blob ? [{ ...image, blob }] : [];
+  });
 }

@@ -26,6 +26,7 @@ import type { StoryService } from "../stories/service.js";
 import { storyDisplayId, type HostStory } from "../stories/story.js";
 import { epicCounts, epicHasWork, outcomeFacts, storyWorks } from "./board.js";
 import { ensureBranch, syncEpicReading, type GitRun } from "./branch.js";
+import { replyImages, reportOutput } from "./images.js";
 import { storyEnvironments } from "./placement.js";
 import { diffOfStory, ignoredInDiff } from "./story-diff.js";
 import { waitNow, waitWords } from "./gate.js";
@@ -318,36 +319,39 @@ export async function storyReport(
     await look.markHeard([
       { storyId: story.id, session: status.session, turn: last.turn },
     ]);
-  return {
-    id: story.id,
-    number: storyDisplayId(story),
-    title: story.title,
-    status: story.status,
-    ...(story.agentStatus ? { agent: story.agentStatus } : {}),
-    ...(last ? { turn: last.turn } : {}),
-    ...(status?.lastOutcome
-      ? {
-          outcome: status.lastOutcome.status,
-          ...outcomeFacts(status.lastOutcome),
-        }
-      : { outcome: null }),
-    ...(story.agentLastError ? { lastError: story.agentLastError } : {}),
-    reply: status?.lastReply ?? null,
-    files: await changedFiles(desk, story),
-    turns: status?.turns ?? turnCount(story),
-    model: modelName(story),
-    costMicroUsd:
-      spend.stories.find((item) => item.storyId === story.id)?.microUsd ?? 0,
-    changesRequested: entry?.changes[story.id] ?? 0,
-    ...(status === undefined &&
-    story.engineSessionId &&
-    story.status !== "done" &&
-    story.status !== "discarded"
-      ? {
-          note: "Its agent's records are not on this computer: the outcome is unknown here.",
-        }
-      : {}),
-  };
+  return reportOutput(
+    {
+      id: story.id,
+      number: storyDisplayId(story),
+      title: story.title,
+      status: story.status,
+      ...(story.agentStatus ? { agent: story.agentStatus } : {}),
+      ...(last ? { turn: last.turn } : {}),
+      ...(status?.lastOutcome
+        ? {
+            outcome: status.lastOutcome.status,
+            ...outcomeFacts(status.lastOutcome),
+          }
+        : { outcome: null }),
+      ...(story.agentLastError ? { lastError: story.agentLastError } : {}),
+      reply: status?.lastReply ?? null,
+      files: await changedFiles(desk, story),
+      turns: status?.turns ?? turnCount(story),
+      model: modelName(story),
+      costMicroUsd:
+        spend.stories.find((item) => item.storyId === story.id)?.microUsd ?? 0,
+      changesRequested: entry?.changes[story.id] ?? 0,
+      ...(status === undefined &&
+      story.engineSessionId &&
+      story.status !== "done" &&
+      story.status !== "discarded"
+        ? {
+            note: "Its agent's records are not on this computer: the outcome is unknown here.",
+          }
+        : {}),
+    },
+    status,
+  );
 }
 
 // ------------------------------------------------------------------ diff
@@ -572,6 +576,9 @@ export async function rejectStory(
 
 export async function endTurn(desk: EpicDesk, input: Inputs["end_turn"]) {
   const look = await fresh(desk);
+  const shown = await replyImages(look, input.images);
+  if (typeof shown === "string")
+    throw refused("An image cannot go with the reply.", shown);
   const stories = look.epicStories();
   const starting = desk.starting(stories);
   if (input.action === "wait") {

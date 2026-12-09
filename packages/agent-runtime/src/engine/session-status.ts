@@ -5,6 +5,7 @@ import {
   TranscriptReducer,
   planProgress,
   turnReply,
+  turnReplyImageBlobs,
   turnsByModel,
   type EngineClient,
 } from "@blame/engine-client";
@@ -41,6 +42,7 @@ export async function sessionStatus(
   const ended = endedTurns.at(-1);
   const last = ended?.outcome;
   const reply = ended ? turnReply(ended, transcript.items)?.trim() : undefined;
+  const images = ended ? turnReplyImageBlobs(ended, transcript.items) : [];
   const plan = planProgress(transcript.plan);
   return {
     session,
@@ -53,6 +55,7 @@ export async function sessionStatus(
       ? { lastEndedAtMs: ended.endedAtMs }
       : {}),
     ...(reply ? { lastReply: reply } : {}),
+    ...(images.length ? { lastReplyImages: images } : {}),
     turns: transcript.turns.length,
     ...(plan ? { plan } : {}),
     // Every request ever made, rewound ones included: what was spent.

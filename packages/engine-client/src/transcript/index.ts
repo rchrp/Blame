@@ -2,7 +2,12 @@ export type * from "./model.js";
 export { TranscriptReducer, reduceTranscript } from "./reducer.js";
 export { NO_USAGE, addUsage } from "./usage.js";
 export { applyFollowEvent } from "./bind.js";
-export { turnReply, turnReplyImages, unverifiedChecks } from "./reply.js";
+export {
+  turnReply,
+  turnReplyImageBlobs,
+  turnReplyImages,
+  unverifiedChecks,
+} from "./reply.js";
 export { isNarration } from "./narration.js";
 export { turnsByModel } from "./models.js";
 export type { PlanChange, PlanProgress, PlanView } from "./plan.js";

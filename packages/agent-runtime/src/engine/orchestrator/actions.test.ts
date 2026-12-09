@@ -808,6 +808,52 @@ describe("judging stories", () => {
     );
   });
 
+  it("shows the model a story's screenshots, and lets its reply show only those", async () => {
+    const id = "a".repeat(64);
+    const blob = { sha256: id, media_type: "image/png", bytes: 10 };
+    const { orchestrator, epic, run } = await desk({
+      rows: [inReview("s1")],
+      owned: { s1: "session-s1" },
+      statuses: {
+        "session-s1": {
+          lastOutcome: { status: "completed" },
+          lastReply: "Upscaled.",
+          lastReplyImages: [{ id, caption: "The upscaled frame", blob }],
+        } as never,
+      },
+    });
+    const tool = orchestrator
+      .tools(session, epic.id)
+      .find((item) => item.name === "story_report")!;
+    const output = (await tool.run({ storyId: "US-001" } as never, {
+      session,
+      turn: "turn",
+      call: "call",
+      signal: new AbortController().signal,
+      progress: () => undefined,
+    })) as { content: Array<Record<string, unknown>> };
+    const answer = JSON.parse(String(output.content[0]!.text));
+    assert.deepEqual(answer.images, [
+      { ref: `screenshot:${id}`, caption: "The upscaled frame" },
+    ]);
+    assert.deepEqual(output.content[1], { type: "image", blob });
+    await assert.rejects(
+      run("end_turn", {
+        action: "ask",
+        reason: "r",
+        question: "Merge?",
+        images: [{ ref: `screenshot:${"b".repeat(64)}` }],
+      }),
+      /An image cannot go with the reply\. screenshot:b+ is not a screenshot a story of the epic showed/,
+    );
+    await run("end_turn", {
+      action: "ask",
+      reason: "r",
+      question: "Merge?",
+      images: [{ ref: `screenshot:${id}`, caption: "Le rendu" }],
+    });
+  });
+
   it("refuses to approve a story whose finish was accepted but whose checks never ran, like failing checks", async () => {
     const unverified = {
       lastOutcome: {

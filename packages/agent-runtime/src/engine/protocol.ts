@@ -4,6 +4,7 @@
 // engine host's code.
 
 import type {
+  BlobRef,
   FollowEvent,
   PlanProgress,
   ReasoningEffort,
@@ -105,7 +106,8 @@ export type QuickChatSettings = {
 };
 
 /** How a story's worktree is run (`UserStory.workspaceMode`). */
-export type StoryWorkspaceMode = "direct" | "local-container" | "cloud-mirror" | "host";
+export type StoryWorkspaceMode =
+  "direct" | "local-container" | "cloud-mirror" | "host";
 
 /** What the renderer decides about a development story's agent. */
 export type DevelopmentStorySettings = {
@@ -170,6 +172,11 @@ export type EngineSessionStatus = {
    * with it.
    */
   lastReply?: string;
+  /**
+   * The screenshots that reply showed (`images` of finish_task), with the
+   * blobs that hold them.
+   */
+  lastReplyImages?: Array<{ caption: string; id: string; blob: BlobRef }>;
   turns: number;
   /** How far the agent's plan is; absent without one. */
   plan?: PlanProgress;

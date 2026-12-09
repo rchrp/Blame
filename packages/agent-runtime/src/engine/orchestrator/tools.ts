@@ -157,14 +157,14 @@ export function orchestratorTools(desk: EpicDesk): ClientTool<never>[] {
     defineTool<Inputs["story_report"]>({
       name: "story_report",
       description:
-        "One story's end report: how its last turn ended, whether the harness verified it or which checks failed, the agent's reply, the files changed against its base, turns, cost and model.",
+        "One story's end report: how its last turn ended, whether the harness verified it or which checks failed, the agent's reply and the screenshots it showed with it (you see them; `images` gives their refs), the files changed against its base, turns, cost and model.",
       inputSchema: {
         type: "object",
         properties: { storyId },
         required: ["storyId"],
       },
       effect: "read_only",
-      run: (input) => json(storyReport(desk, input)),
+      run: (input) => storyReport(desk, input),
     }),
     defineTool<Inputs["story_diff"]>({
       name: "story_diff",
@@ -266,6 +266,20 @@ export function orchestratorTools(desk: EpicDesk): ClientTool<never>[] {
             type: "string",
             description:
               "finish: what the epic's branch now holds, for the person's review, in their language.",
+          },
+          images: {
+            type: "array",
+            maxItems: 6,
+            description:
+              "Screenshots to show under your message, chosen among those the stories showed (story_report's images), each with a short caption in the person's language.",
+            items: {
+              type: "object",
+              properties: {
+                ref: { type: "string", description: "screenshot:<id>" },
+                caption: { type: "string" },
+              },
+              required: ["ref"],
+            },
           },
         },
         required: ["action", "reason"],

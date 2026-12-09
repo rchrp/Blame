@@ -258,6 +258,11 @@ export type OrchestratorToolInputs = {
     options?: string[];
     /** `finish`: the epic's summary for the person's review. */
     summary?: string;
+    /**
+     * Screenshots the epic's stories showed with their last reply
+     * (`story_report`), shown under the orchestrator's message.
+     */
+    images?: Array<{ ref: string; caption?: string }>;
   };
 };
 
