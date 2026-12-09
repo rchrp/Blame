@@ -459,6 +459,40 @@ impl SessionJournal {
         self.changes.iter().map(public_change).collect()
     }
 
+    /// A finish sent back because the checks that would count never ran.
+    pub fn record_unrun_checks_refusal(
+        &mut self,
+        revision: &str,
+        checks: &[String],
+    ) -> Outcome<()> {
+        self.append(&obj! {
+            "type" => "finish_refused",
+            "reason" => "unrun_checks",
+            "sourceRevisionId" => revision,
+            "checks" => Json::Arr(checks.iter().map(|check| Json::from(check.as_str())).collect()),
+            "timestamp" => now(),
+        })
+    }
+
+    /// The source revisions at which the session's finishes were sent back
+    /// to run checks, in order.
+    pub fn unrun_checks_refusals(&self) -> Vec<String> {
+        self.read_events()
+            .iter()
+            .filter(|event| {
+                event_type(event) == "finish_refused"
+                    && event.get("reason").and_then(Json::as_str) == Some("unrun_checks")
+            })
+            .map(|event| {
+                event
+                    .get("sourceRevisionId")
+                    .and_then(Json::as_str)
+                    .unwrap_or("")
+                    .to_string()
+            })
+            .collect()
+    }
+
     pub fn validations(&self) -> &[Json] {
         &self.validations
     }

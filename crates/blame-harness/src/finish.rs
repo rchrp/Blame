@@ -296,6 +296,24 @@ impl FinishService {
             observed_passing_test,
             unsettled,
         );
+        let counting = (unavailable && !changed.is_empty()).then(|| self.checks_for(&changed));
+        // Checks that would count and were never tried: the agent runs them
+        // itself rather than handing unverified work over. Asked once per
+        // source and at most twice a session: a finish again on the same
+        // source (the checks cannot run here) is accepted unverified.
+        let refusals = lock(&self.journal).unrun_checks_refusals();
+        if let Some(checks) = counting.as_deref()
+            && !unsettled
+            && never_tried(&validations, checks)
+            && refusals.len() < MAX_UNRUN_CHECKS_REFUSALS
+            && !refusals.contains(&revision)
+        {
+            lock(&self.journal).record_unrun_checks_refusal(&revision, checks)?;
+            return Err(Failure::new(format!(
+                "No project check ran on this work. Run each of these whole with run_task kind project, then call finish_task again: {}. If they cannot run here, call finish_task again and the work is handed over unverified.",
+                checks.join(", ")
+            )));
+        }
         self.unverified = unavailable.then(|| {
             let missing: Vec<&str> = required
                 .iter()
@@ -303,7 +321,6 @@ impl FinishService {
                 .filter(|(_, (_, passed))| !passed)
                 .map(|(requirement, _)| requirement.id.as_str())
                 .collect();
-            let counting = (!changed.is_empty()).then(|| self.checks_for(&changed));
             unverified_reason(&validations, &missing, counting.as_deref(), unsettled)
         });
         let validation_task = task_ids.unwrap_or_default().into_iter().find(|task| {
@@ -830,6 +847,22 @@ fn failed_suites(validations: &[Json]) -> Vec<String> {
         })
         .filter_map(|validation| text(validation, "taskId").map(str::to_string))
         .collect()
+}
+
+/// How many times a session's finish is sent back to run the checks that
+/// would count before it is accepted unverified.
+const MAX_UNRUN_CHECKS_REFUSALS: usize = 2;
+
+/// None of these checks has any run in the session (passed, failed, or
+/// blocked by the environment): asking for them is new to the agent.
+fn never_tried(validations: &[Json], checks: &[String]) -> bool {
+    !checks.is_empty()
+        && failed_suites(validations).is_empty()
+        && !validations.iter().any(|validation| {
+            text(validation, "taskId").is_some_and(|task| checks.iter().any(|check| check == task))
+                || (text(validation, "category") == Some("environment")
+                    && text(validation, "terminal") == Some("failed"))
+        })
 }
 
 /// Why an accepted finish is not verified, for whoever acts on the work

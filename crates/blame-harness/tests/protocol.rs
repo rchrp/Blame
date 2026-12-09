@@ -601,15 +601,39 @@ fn a_finish_no_check_passed_on_is_accepted_unverified_typed() {
             "finish_task",
             obj! { "summary" => "Changed how it exits." },
         ));
-        serve_in_order(&calls)
-            .iter()
-            .find(|answer| answer.get("id").and_then(Json::as_str) == Some("3"))
-            .and_then(|answer| answer.get("presented"))
-            .cloned()
-            .unwrap()
+        // Sent back once to run the build when it never ran; the same
+        // finish again on the same source is accepted.
+        calls.push(call(
+            "4",
+            "finish_task",
+            obj! { "summary" => "Changed how it exits." },
+        ));
+        let answers = serve_in_order(&calls);
+        let presented = |id: &str| {
+            answers
+                .iter()
+                .find(|answer| answer.get("id").and_then(Json::as_str) == Some(id))
+                .and_then(|answer| answer.get("presented"))
+                .cloned()
+                .unwrap()
+        };
+        (presented("3"), presented("4"))
     };
 
-    let unchecked = finish("finish-unverified", false);
+    let (refused, unchecked) = finish("finish-unverified", false);
+    assert_eq!(
+        refused.get("ok"),
+        Some(&Json::Bool(false)),
+        "{}",
+        refused.stringify()
+    );
+    assert!(
+        refused
+            .stringify()
+            .contains("Run each of these whole with run_task kind project, then call finish_task again: build."),
+        "{}",
+        refused.stringify()
+    );
     assert_eq!(
         unchecked.get("ok"),
         Some(&Json::Bool(true)),
@@ -628,7 +652,7 @@ fn a_finish_no_check_passed_on_is_accepted_unverified_typed() {
         unchecked.stringify()
     );
 
-    let checked = finish("finish-verified", true);
+    let (checked, _) = finish("finish-verified", true);
     assert_eq!(
         checked.get("ok"),
         Some(&Json::Bool(true)),

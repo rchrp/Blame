@@ -1034,8 +1034,11 @@ describe("the orchestrator's loop", { skip }, () => {
     const unchecked = await newProject("unchecked");
     await open(host);
     model.stories.set("Write the guide", [
-      // Finished without running a check: accepted, not verified.
+      // Finished without running a check: sent back once to run the build,
+      // then the same finish (as when it cannot run) is accepted, not
+      // verified.
       write("guide.txt", "guide\n"),
+      finish("Wrote guide.txt."),
       finish("Wrote guide.txt."),
       // Asked for changes: it runs the build first.
       check,
@@ -1087,6 +1090,18 @@ describe("the orchestrator's loop", { skip }, () => {
       180_000,
     );
     assert.deepEqual(model.unscripted, []);
+    // The harness sent the first finish back, naming the check that counts.
+    const sentBack = model
+      .of("story:Write the guide")
+      .map(({ body }) => textOf(body.messages.at(-1)?.content));
+    assert.ok(
+      sentBack.some((text) =>
+        /Run each of these whole with run_task kind project, then call finish_task again: build\./.test(
+          text,
+        ),
+      ),
+      sentBack.join("\n---\n"),
+    );
     const told = await wakes(session);
     assert.deepEqual(
       told.map((wake) =>
