@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { Delta } from "../protocol.js";
+import type { AssistantBlock, Delta } from "../protocol.js";
 import { Log, call, reasoning, text, usage } from "./fixtures.js";
 import { linearLog } from "./oracle.js";
 import { TranscriptReducer, reduceTranscript } from "./reducer.js";
+import { turnReply } from "./reply.js";
 import type { ToolCallItem, TranscriptItem, UserItem } from "./model.js";
 
 const kinds = (items: readonly TranscriptItem[]) =>
@@ -836,5 +837,72 @@ describe("messages sent while a turn runs", () => {
       "the engine's nudge to carry on is not shown",
     );
     assert.equal(transcript.turns.find((t) => t.turn === "t1")?.status, "completed");
+  });
+});
+
+describe("narration", () => {
+  // A signature envelope as Claude's server writes it: field 2, its field 1,
+  // and in that the block's kind as field 8 (other fields around it).
+  const signature = (kind: string) => {
+    const field = (number: number, bytes: number[]) => [(number << 3) | 2, bytes.length, ...bytes];
+    const inner = [0x08, 0x14, ...field(8, [...kind].map((char) => char.charCodeAt(0)))];
+    const envelope = [0x08, 0x04, ...field(2, [0x18, 0x02, ...field(1, inner)])];
+    return btoa(String.fromCharCode(...envelope));
+  };
+  const thought = (value: string, kind: string): AssistantBlock => ({
+    type: "reasoning",
+    text: value,
+    native: {
+      wire: "anthropic-messages",
+      model: { provider: "claude-code", model: "claude-opus-5-5" },
+      item: { type: "thinking", thinking: value, signature: signature(kind) },
+    },
+  });
+
+  it("shows a Claude model's narration as its words, and its thinking as reasoning", () => {
+    const log = new Log();
+    log.user("t1", "did you start US-004 too early?");
+    log.request("t1", "r1");
+    log.reply(
+      "t1",
+      "r1",
+      [thought("", "thinking"), thought("It is on purpose: US-004 only needs the lab.", "narration"), call("c1", "end_turn", { action: "wait" })],
+      "tool_use",
+    );
+    log.started("t1", "c1");
+    log.finished("t1", "c1", "completed", "Waiting.");
+    log.ended("t1");
+
+    const transcript = reduceTranscript(log.records);
+    const words = transcript.items.filter((item) => item.kind === "text");
+    assert.deepEqual(
+      words.map((item) => item.kind === "text" && item.text),
+      ["It is on purpose: US-004 only needs the lab."],
+    );
+    assert.equal(transcript.items.filter((item) => item.kind === "reasoning").length, 1);
+    assert.equal(
+      turnReply(transcript.turns[0]!, transcript.items),
+      "It is on purpose: US-004 only needs the lab.",
+    );
+  });
+
+  it("keeps reasoning whose signature it cannot read, or from another wire, as reasoning", () => {
+    const log = new Log();
+    log.user("t1", "go");
+    log.request("t1", "r1");
+    const garbled = thought("weighing options", "narration");
+    const other: AssistantBlock = { ...garbled, native: { ...garbled.native!, wire: "openai-responses" } };
+    const broken = thought("still thinking", "narration");
+    (broken.native!.item as { signature: string }).signature = "not base64 !";
+    log.reply("t1", "r1", [other, broken, thought("summary of a thought", "thinking"), text("Done.")]);
+    log.ended("t1");
+    assert.deepEqual(kinds(reduceTranscript(log.records).items), [
+      "user",
+      "reasoning",
+      "reasoning",
+      "reasoning",
+      "text",
+      "turn_ended",
+    ]);
   });
 });

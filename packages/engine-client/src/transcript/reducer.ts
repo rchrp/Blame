@@ -12,6 +12,7 @@ import type {
   TurnOutcome,
 } from "../protocol.js";
 import { LiveState } from "./live.js";
+import { isNarration } from "./narration.js";
 import type {
   CheckpointView,
   MessageInfo,
@@ -657,6 +658,11 @@ export class TranscriptReducer {
           this.append({ kind: "text", ...common, text: block.text, message });
           return;
         case "reasoning":
+          // Words to the person, which only travel as a thinking block.
+          if (isNarration(block)) {
+            this.append({ kind: "text", ...common, text: block.text, message });
+            return;
+          }
           this.append({
             kind: "reasoning",
             ...common,

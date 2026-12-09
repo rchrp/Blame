@@ -9,6 +9,7 @@ import type {
   InitializationFeedback,
 } from "@blame/agent-runtime/engine-protocol"
 import type { SessionRecord } from "@blame/engine-client"
+import { isNarration } from "@blame/engine-client/transcript"
 import { toast } from "sonner"
 import { projectNameError } from "@blame/agent-runtime/project-name"
 
@@ -561,7 +562,7 @@ export function projectCreationLogFromRecord(
       block.type === "text"
         ? [block.text]
         : block.type === "reasoning" && block.text.trim()
-          ? [`Planning: ${block.text}`]
+          ? [isNarration(block) ? block.text : `Planning: ${block.text}`]
           : []
     )
     .join("\n")
