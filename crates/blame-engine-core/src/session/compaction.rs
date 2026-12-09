@@ -56,6 +56,22 @@ pub(super) async fn compact(
         match stream::run(inner, request, None, cancel).await {
             stream::End::Reply { blocks, usage, .. } => {
                 add(&mut spent, &usage);
+                // A model that calls a tool went on with the work: its text
+                // is a line about the next step, not a summary, and storing
+                // it would throw away the history for that line.
+                if blocks
+                    .iter()
+                    .any(|block| matches!(block, AssistantBlock::ToolCall { .. }))
+                {
+                    inner
+                        .notice(
+                            NoticeLevel::Warning,
+                            NOTICE_FAILED,
+                            "The model went on with the work instead of summarising.".into(),
+                        )
+                        .await?;
+                    return Ok(false);
+                }
                 let summary: Vec<&str> = blocks
                     .iter()
                     .filter_map(|block| match block {

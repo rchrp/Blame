@@ -1018,6 +1018,34 @@ async fn a_summary_that_never_fits_ends_the_turn() {
 }
 
 #[tokio::test]
+async fn a_summary_that_calls_a_tool_keeps_the_history() {
+    let world = fresh();
+    world
+        .provider
+        .push(Script::text("one"))
+        .push(Script::text("two"))
+        .push(Script::text_and_tool_calls(
+            "Picking up: I check the build.",
+            &[("read", json!({ "path": "a" }))],
+        ));
+    let session = create(&world).await;
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    session.compact().await.unwrap();
+    let records = session.records().await;
+    assert!(
+        !records
+            .iter()
+            .any(|r| matches!(r.body, RecordBody::ContextCompacted { .. }))
+    );
+    assert!(records.iter().any(|r| matches!(
+        &r.body,
+        RecordBody::Notice { code, .. } if code == "compaction_failed"
+    )));
+    assert_eq!(session.activity(), SessionActivity::Idle);
+}
+
+#[tokio::test]
 async fn compaction_can_be_asked_for() {
     let world = fresh();
     world

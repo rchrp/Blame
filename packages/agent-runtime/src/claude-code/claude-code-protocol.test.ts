@@ -157,13 +157,42 @@ test("a replayed history keeps the images of the last turn and shows older ones 
       ],
     },
   ]);
-  assert.equal(content.length, 3);
+  assert.equal(content.length, 4);
   const transcript = String(content[0]!.text);
   assert.match(transcript, /Plan it\n\[image\]/);
-  assert.match(transcript, /What's on this image\?\n\[image\]/);
-  assert.match(transcript, /The images of the last message follow\./);
-  assert.doesNotMatch(transcript, /OLD|NEW|FROM_TOOL/);
-  assert.deepEqual(content.slice(1), [image("FROM_TOOL"), image("NEW")]);
+  assert.match(transcript, /shot\n\[image\]/);
+  assert.match(transcript, /The images of the last results follow\./);
+  assert.doesNotMatch(transcript, /OLD|NEW|FROM_TOOL|What's on this image|Continue the task/);
+  assert.deepEqual(content.slice(1), [
+    image("FROM_TOOL"),
+    { type: "text", text: "What's on this image?" },
+    image("NEW"),
+  ]);
+});
+
+test("an instruction beside the last tool results is the message answered, not a line of the transcript", () => {
+  const content = initialUserContent([
+    { role: "user", content: "Fix it" },
+    {
+      role: "assistant",
+      content: [{ type: "tool_use", id: "t1", name: "edit_code", input: {} }],
+    },
+    {
+      role: "user",
+      content: [
+        { type: "tool_result", tool_use_id: "t1", content: "edited" },
+        { type: "text", text: "Summarise the conversation so far." },
+      ],
+    },
+  ]);
+  assert.equal(content.length, 2);
+  const transcript = String(content[0]!.text);
+  assert.match(transcript, /edited\n+<\/blame_conversation_history>$/);
+  assert.doesNotMatch(transcript, /Summarise|Continue the task/);
+  assert.deepEqual(content[1], {
+    type: "text",
+    text: "Summarise the conversation so far.",
+  });
 });
 
 test("the text and images beside tool results are user content, not part of the results", () => {

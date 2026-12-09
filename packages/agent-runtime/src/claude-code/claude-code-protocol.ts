@@ -192,32 +192,45 @@ export function toolResults(message: AnthropicMessage) {
 export function initialUserContent(messages: AnthropicMessage[]) {
   if (messages.length === 1) return userContent(messages[0]);
   const last = messages.at(-1)!;
-  const replayLast = toolResults(last).length > 0;
-  const history = replayLast ? messages : messages.slice(0, -1);
-  const transcript = [
-    "<blame_conversation_history>",
-    "The conversation so far, replayed because the model session was restarted.",
-    "Earlier tool calls already ran; their results are shown below. Do not repeat them unless needed.",
-    "",
-    ...history.map(transcriptEntry),
-    "</blame_conversation_history>",
-  ].join("\n");
-  if (replayLast) {
-    // The transcript shows images as `[image]`: the last turn is the one the
-    // model answers, so its images follow the transcript as real images.
-    const images = turnImages(last);
-    const note = images.length
-      ? " The images of the last message follow."
-      : "";
+  const results = toolResults(last);
+  const replayLast = results.length > 0;
+  const transcript = (history: AnthropicMessage[]) =>
+    [
+      "<blame_conversation_history>",
+      "The conversation so far, replayed because the model session was restarted.",
+      "Earlier tool calls already ran; their results are shown below. Do not repeat them unless needed.",
+      "",
+      ...history.map(transcriptEntry),
+      "</blame_conversation_history>",
+    ].join("\n");
+  if (!replayLast)
     return [
-      {
-        type: "text",
-        text: `${transcript}\n\nContinue the task from the last tool results.${note}`,
-      },
-      ...images,
+      { type: "text", text: transcript(messages.slice(0, -1)) },
+      ...userContent(last),
     ];
-  }
-  return [{ type: "text", text: transcript }, ...userContent(last)];
+  // The last results end the transcript. What is written beside them (a
+  // steer, or the client's own instruction, such as a request to summarise
+  // the conversation) is the message the model answers, so it follows the
+  // transcript as itself. Inside it, behind a closing "continue the task",
+  // the model went on working instead of summarising: 29 compactions kept a
+  // line of work as the summary (December 2026).
+  const beside = userBlocks(last);
+  const history = [...messages.slice(0, -1), { ...last, content: results }];
+  // The transcript shows images as `[image]`: the last results are the ones
+  // the model answers, so their images follow the transcript as real images.
+  const images = turnImages({ ...last, content: results });
+  const note = images.length ? " The images of the last results follow." : "";
+  const close = beside.length
+    ? note.trim()
+    : `Continue the task from the last tool results.${note}`;
+  return [
+    {
+      type: "text",
+      text: close ? `${transcript(history)}\n\n${close}` : transcript(history),
+    },
+    ...images,
+    ...beside,
+  ];
 }
 
 /** User content Claude Code accepts on stdin: text and images only. */

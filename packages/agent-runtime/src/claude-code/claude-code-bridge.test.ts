@@ -244,7 +244,8 @@ test("sends the images of a follow-up to a restarted Claude Code process", async
       followUpWithScreenshot,
     ]);
     assert.match(text(answer), /<blame_conversation_history>/);
-    assert.match(text(answer), /The images of the last message follow\./);
+    assert.match(text(answer), /What's on this image\?/);
+    assert.doesNotMatch(text(answer), /Continue the task/);
     assert.match(text(answer), / \| images: 1$/);
     assert.equal(
       (await laneEvents(stateDirectory)).find((entry) => entry.event === "lane_started")?.replayed,
