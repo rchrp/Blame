@@ -242,8 +242,11 @@ async function desk(setup: Setup = {}) {
     }
     if (args[0] === "for-each-ref") return [...branches].join("\n");
     if (args[0] === "branch") branches.add(args[1]!);
-    if (args[0] === "diff") return "M\tsrc/cart.ts\nA\tsrc/pay.ts\n";
-    if (args[0] === "ls-files") return "notes.md\n";
+    if (args[0] === "diff" && args.includes("--name-status"))
+      return "M\tsrc/cart.ts\nA\tsrc/pay.ts\n";
+    if (args[0] === "diff") return "diff --git a/src/cart.ts b/src/cart.ts\n+pay()\n";
+    if (args[0] === "ls-files") return "notes.md\n.pnpm-store/v11/index.db\n";
+    if (args[0] === "grep") return "# Notes\nPaid by card.\n";
     return "";
   };
   const noRecords = {
@@ -1027,6 +1030,23 @@ describe("judging stories", () => {
     await assert.rejects(
       run("story_report", { storyId: "elsewhere" }),
       /not a story of this epic/,
+    );
+  });
+
+  it("shows a story's diff with its new files whole, never a run's leftovers", async () => {
+    const { run } = await desk({
+      rows: [inReview("s1")],
+      owned: { s1: "session-s1" },
+      statuses: { "session-s1": verified as never },
+    });
+    const diff = await run("story_diff", { storyId: "US-001" });
+    assert.equal(typeof diff, "string");
+    assert.match(diff as string, /\+pay\(\)/);
+    assert.match(diff as string, /--- new file: notes\.md\n# Notes\nPaid by card\./);
+    assert.doesNotMatch(diff as string, /pnpm-store/);
+    await assert.rejects(
+      run("story_diff", { storyId: "US-001", path: "../elsewhere" }),
+      /leaves the project/,
     );
   });
 });

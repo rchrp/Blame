@@ -19,7 +19,7 @@ import type {
 
 export type EpicDecisionTool = Exclude<
   OrchestratorTool,
-  "epic_board" | "story_report" | "end_turn"
+  "epic_board" | "story_report" | "story_diff" | "end_turn"
 >
 
 export type EpicEntry =

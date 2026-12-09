@@ -30,6 +30,8 @@ export type OrchestratorResolution = {
     goal: string | null;
     branch: string | null;
     targetBranch: string | null;
+    /** The epic's branch checked out for reading, when it could be. */
+    reading?: string;
   };
 };
 
@@ -53,10 +55,12 @@ export const orchestratorPurpose: Purpose<OrchestratorSettings> = {
     const harnessTools = purposeHarnessTools.orchestrator;
     return {
       purpose: "orchestrator",
-      workspace_root: settings.workspace.root,
+      // It reads the epic's branch, what stories build on, not the
+      // person's folder.
+      workspace_root: resolved.epic.reading ?? settings.workspace.root,
       ...engineModel(resolved.model),
       system_prompt: orchestratorPrompt({
-        workspaceRoot: settings.workspace.root,
+        workspaceRoot: resolved.epic.reading ?? settings.workspace.root,
         epic: resolved.epic,
         personalization: settings.personalization,
         promptDate,

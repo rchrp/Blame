@@ -221,6 +221,8 @@ export type OrchestratorToolInputs = {
     queue?: boolean;
   };
   story_report: { storyId: string };
+  /** The story's changes as a diff; `path` narrows it to a file or folder. */
+  story_diff: { storyId: string; path?: string };
   message_story: {
     reason: string;
     storyId: string;
@@ -255,6 +257,7 @@ export const orchestratorToolNames = [
   "create_stories",
   "update_story",
   "story_report",
+  "story_diff",
   "message_story",
   "approve_story",
   "reject_story",

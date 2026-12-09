@@ -24,7 +24,7 @@ import { initializationDecision } from "../stories/queue.js";
 import type { StoryService } from "../stories/service.js";
 import { storyDisplayId, type HostStory } from "../stories/story.js";
 import { epicCounts, epicHasWork, outcomeFacts, storyWorks } from "./board.js";
-import { ensureBranch, type GitRun } from "./branch.js";
+import { ensureBranch, syncEpicReading, type GitRun } from "./branch.js";
 import { waitNow, waitWords } from "./gate.js";
 import type { EpicReading } from "./reading.js";
 import type { Orchestrator } from "./service.js";
@@ -328,6 +328,90 @@ export async function storyReport(
   };
 }
 
+// ------------------------------------------------------------------ diff
+
+/** What the diff of one call may hold before it is cut. */
+const maxDiffChars = 40_000;
+
+export async function storyDiff(desk: EpicDesk, input: Inputs["story_diff"]) {
+  const look = await fresh(desk);
+  const story = epicStory(look, input.storyId);
+  const git = requiredGit(desk);
+  const base = story.baseCommit;
+  if (!base)
+    throw refused(
+      `${storyDisplayId(story)} has no base commit yet: it has changed nothing.`,
+      "Read its report instead.",
+    );
+  const path = input.path?.trim().replace(/^\.?\/+/, "");
+  if (path && (path.split("/").includes("..") || path.startsWith("/")))
+    throw refused("The path leaves the project.", "Pass a path inside it.");
+  const only = path ? ["--", path] : [];
+  let text: string;
+  if (story.worktree) {
+    const cwd = story.worktree;
+    text = await git(cwd, [
+      "diff",
+      "--no-color",
+      "--no-ext-diff",
+      base,
+      ...only,
+    ]);
+    // New files Git does not track yet, shown whole (git grep reads them
+    // without touching the agent's index).
+    const untracked = (
+      await git(cwd, ["ls-files", "--others", "--exclude-standard", ...only])
+    )
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line && !ignoredInDiff(line));
+    for (const file of untracked) {
+      if (text.length >= maxDiffChars) break;
+      let body: string;
+      try {
+        body = await git(cwd, [
+          "grep",
+          "--untracked",
+          "-I",
+          "-h",
+          "-e",
+          "",
+          "--",
+          file,
+        ]);
+      } catch {
+        body = "(empty or binary)\n";
+      }
+      text += `\n--- new file: ${file}\n${body}`;
+    }
+  } else if (story.mergeCommit) {
+    text = await git(await workspaceRoot(desk), [
+      "diff",
+      "--no-color",
+      "--no-ext-diff",
+      base,
+      story.mergeCommit,
+      ...only,
+    ]);
+  } else
+    throw refused(
+      `${storyDisplayId(story)} has neither a worktree nor a merge here.`,
+      "Read its report instead.",
+    );
+  if (!text.trim())
+    return `${storyDisplayId(story)} changed nothing${path ? ` in ${path}` : ""}.`;
+  return text.length > maxDiffChars
+    ? `${text.slice(0, maxDiffChars)}\n\n[Cut at ${maxDiffChars} characters of ${text.length}: pass a path to read the rest.]`
+    : text;
+}
+
+/** Files a run leaves in a worktree that are no part of the work. */
+function ignoredInDiff(path: string) {
+  return /^(?:\.blame|\.blame-preview|\.pnpm-store|node_modules)(?:\/|$)/.test(
+    path,
+  );
+}
+
 // --------------------------------------------------------------- message
 
 export async function messageStory(
@@ -500,6 +584,11 @@ export async function approveStory(
       );
     throw error;
   }
+  // What the orchestrator reads moves with the branch it just merged into.
+  if (desk.git && branch)
+    await syncEpicReading(desk.git, await workspaceRoot(desk), branch).catch(
+      () => undefined,
+    );
   return {
     merged: true,
     number: storyDisplayId(story),
@@ -901,7 +990,8 @@ async function changedFiles(desk: EpicDesk, story: HostStory) {
           "--exclude-standard",
         ])
       ).split("\n"))
-        if (path.trim()) files.push({ path: path.trim(), change: "added" });
+        if (path.trim() && !ignoredInDiff(path.trim()))
+          files.push({ path: path.trim(), change: "added" });
   } catch {
     return files;
   }

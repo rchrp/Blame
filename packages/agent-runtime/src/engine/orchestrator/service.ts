@@ -54,6 +54,7 @@ import {
   ensureBranch,
   epicBranchProblem,
   newEpicBranch,
+  syncEpicReading,
   type GitRun,
 } from "./branch.js";
 import {
@@ -216,9 +217,26 @@ export class Orchestrator {
           goal: epic.goal,
           branch: entry?.branch ?? epic.branch,
           targetBranch: epic.targetBranch,
+          reading: await this.epicCheckout(
+            settings.workspace.root,
+            entry?.branch,
+          ),
         },
       },
     };
+  }
+
+  /**
+   * The epic's branch checked out for the orchestrator to read; none (it
+   * reads the project folder) before the branch exists or when Git fails.
+   */
+  private async epicCheckout(root: string, branch: string | undefined) {
+    if (!branch) return undefined;
+    try {
+      return await syncEpicReading(this.git(), root, branch);
+    } catch {
+      return undefined;
+    }
   }
 
   /**

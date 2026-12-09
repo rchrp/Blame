@@ -4,6 +4,9 @@
 // person's folder and its branch never move. Stories target it; Approve &
 // Merge moves it where it is checked out nowhere.
 
+import { mkdir, realpath, rm } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+
 export type GitRun = (cwd: string, args: string[]) => Promise<string>;
 
 /** A branch name's part for a title: lowercase words joined by dashes. */
@@ -116,4 +119,53 @@ export async function branchHeld(
   if (input.merged) return true;
   await ensureBranch(git, root, input.branch, input.targetBranch);
   return false;
+}
+
+/**
+ * Where the orchestrator reads the epic's branch: a detached checkout of it
+ * next to the project, under `.blame-worktrees/<project>/.epic/`. Detached,
+ * so the branch stays checked out nowhere and Approve & Merge can move it.
+ */
+export function epicReadingPath(root: string, branch: string) {
+  return join(
+    dirname(root),
+    ".blame-worktrees",
+    basename(root),
+    ".epic",
+    branch.replace(/[^A-Za-z0-9._-]+/g, "-"),
+  );
+}
+
+/**
+ * The epic's branch as it is now, checked out for reading (made the first
+ * time, moved to the branch's commit after a merge). The orchestrator never
+ * edits, so a forced checkout loses nothing; files Git does not track (the
+ * harness's journal) stay.
+ */
+export async function syncEpicReading(
+  git: GitRun,
+  root: string,
+  branch: string,
+) {
+  const path = epicReadingPath(root, branch);
+  const head = (await git(root, ["rev-parse", `refs/heads/${branch}`])).trim();
+  // Only a checkout whose own top is this folder: in a stray folder, Git
+  // would answer for whatever repository holds it.
+  let current: string | undefined;
+  try {
+    const top = (await git(path, ["rev-parse", "--show-toplevel"])).trim();
+    if ((await realpath(top)) === (await realpath(path)))
+      current = (await git(path, ["rev-parse", "HEAD"])).trim();
+  } catch {
+    current = undefined;
+  }
+  if (current === undefined) {
+    // A folder left by a removed worktree is pruned first, then made again.
+    await git(root, ["worktree", "prune"]);
+    await rm(path, { recursive: true, force: true });
+    await mkdir(dirname(path), { recursive: true });
+    await git(root, ["worktree", "add", "--detach", path, head]);
+  } else if (current !== head)
+    await git(path, ["checkout", "--detach", "--force", head]);
+  return path;
 }

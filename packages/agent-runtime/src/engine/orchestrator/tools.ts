@@ -15,6 +15,7 @@ import {
   epicBoard,
   messageStory,
   rejectStory,
+  storyDiff,
   storyReport,
   updateStory,
   type EpicDesk,
@@ -153,6 +154,25 @@ export function orchestratorTools(desk: EpicDesk): ClientTool<never>[] {
       },
       effect: "read_only",
       run: (input) => json(storyReport(desk, input)),
+    }),
+    defineTool<Inputs["story_diff"]>({
+      name: "story_diff",
+      description:
+        "One story's changes against its base, as a unified diff: in its worktree while it works or waits for review (new files shown whole), else what its merge brought. Pass `path` (a file or folder) to read one part of a large change.",
+      inputSchema: {
+        type: "object",
+        properties: {
+          storyId,
+          path: {
+            type: "string",
+            description:
+              "A file or folder of the project, relative to its root.",
+          },
+        },
+        required: ["storyId"],
+      },
+      effect: "read_only",
+      run: (input) => storyDiff(desk, input),
     }),
     defineTool<Inputs["message_story"]>({
       name: "message_story",
