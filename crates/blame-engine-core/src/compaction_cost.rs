@@ -37,6 +37,14 @@
 //! files whose last read it would have lost: 3,000 to 6,000 tokens on average.
 //! That count misses rework that leaves no edit behind, so the default rework
 //! is about three times as much.
+//!
+//! Each summary starts from the one before it, so what a compaction loses
+//! adds up: the rework grows by half with every compaction the session
+//! already had. The first compacts at the cheapest point, later ones further
+//! apart. A research story compacted 17 times in three and a half hours at
+//! the cheapest point (December 2026); replayed on its growth, the cheapest
+//! point gives 20 compactions, half again 10 for a quarter more tokens,
+//! doubling 7 for three fifths more.
 
 use blame_engine_protocol::catalog::Price;
 
@@ -84,8 +92,12 @@ pub struct CompactionCost {
     pub remaining_requests_by_purpose: Vec<(String, f64)>,
     /// Length of a summary, until the session has one of its own.
     pub summary_tokens: u64,
-    /// Fresh tokens the agent reads again after a compaction.
+    /// Fresh tokens the agent reads again after a session's first
+    /// compaction.
     pub rework_tokens: u64,
+    /// What the rework is multiplied by for each compaction the session
+    /// already had.
+    pub rework_growth: f64,
     /// Growth of the history per request, until the session shows its own.
     pub growth_tokens: u64,
     /// How far past the best point a compaction waits for the start of a
@@ -106,6 +118,7 @@ impl Default for CompactionCost {
             ],
             summary_tokens: 3_000,
             rework_tokens: 15_000,
+            rework_growth: 1.5,
             growth_tokens: 2_300,
             boundary_slack: 0.5,
             default_prices: PriceRatios::ANTHROPIC,
@@ -114,6 +127,13 @@ impl Default for CompactionCost {
 }
 
 impl CompactionCost {
+    /// The rework of a compaction that follows `earlier` ones.
+    pub fn rework(&self, earlier: usize) -> f64 {
+        // Past a few, the session's limit decides anyway.
+        let earlier = i32::try_from(earlier.min(10)).unwrap_or(10);
+        self.rework_tokens as f64 * self.rework_growth.powi(earlier)
+    }
+
     pub fn remaining_requests(&self, purpose: &str) -> f64 {
         self.remaining_requests_by_purpose
             .iter()
@@ -130,6 +150,8 @@ pub struct Situation {
     pub history: f64,
     /// The summary's expected length.
     pub summary: f64,
+    /// The person's messages, kept word for word after the summary.
+    pub verbatim: f64,
     /// The tail a compaction keeps verbatim.
     pub kept: f64,
     pub rework: f64,
@@ -148,7 +170,9 @@ impl Situation {
     /// The one-off cost of a compaction, but for reading the history above
     /// what it keeps: `a` in the module's notation.
     pub fn fixed_cost(&self) -> f64 {
-        let after = self.summary + self.kept;
+        // The model writes the summary only: the person's messages are
+        // copied.
+        let after = self.summary + self.verbatim + self.kept;
         let prices = self.prices;
         prices.cache_read * after
             + prices.output * self.summary
@@ -168,7 +192,7 @@ impl Situation {
         let Some(best) = self.best_excess() else {
             return false;
         };
-        let excess = self.history - self.summary - self.kept;
+        let excess = self.history - self.summary - self.verbatim - self.kept;
         let wait = if self.boundary { 1.0 } else { 1.0 + self.slack };
         excess >= best * wait
             && self.prices.cache_read * (self.remaining - 1.0) * excess > self.fixed_cost()

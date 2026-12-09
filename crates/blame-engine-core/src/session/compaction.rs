@@ -181,9 +181,16 @@ async fn plan(inner: &Inner, reason: Reason) -> Result<Option<Seq>, EngineError>
     let due = match reason {
         Reason::Auto => {
             let estimate = view.estimate_tokens(&specs);
+            // After a failed try, wait a few requests: the provider's
+            // overflow still compacts when the history no longer fits.
+            let waiting = view
+                .requests_since_notice(NOTICE_FAILED)
+                .is_some_and(|requests| requests < options.retry_after_requests);
             core.compact_requested
-                || max.is_some_and(|max| estimate as f64 >= max as f64 * options.trigger_ratio)
+                || (!waiting
+                    && max.is_some_and(|max| estimate as f64 >= max as f64 * options.trigger_ratio))
                 || (smart
+                    && !waiting
                     && options.cost.as_ref().is_some_and(|cost| {
                         let price = inner.ports.provider.price(&config.model);
                         // A model that costs nothing per token has nothing
@@ -217,20 +224,22 @@ fn situation(
     keep: u64,
     specs: &[ToolSpec],
 ) -> Situation {
-    // The summary is followed by the person's messages, kept word for word.
+    // The session's own summary says how long the next will be, but never
+    // less than the default: a short one makes compacting look cheap.
     let summary = view
         .compaction()
-        .map_or(cost.summary_tokens, |(_, summary)| {
-            (summary.len() / 4) as u64
-        })
-        + view
-            .kept_user_text(Seq::MAX)
-            .map_or(0, |kept| (kept.len() / 4) as u64);
+        .map_or(0, |(_, summary)| (summary.len() / 4) as u64)
+        .max(cost.summary_tokens);
+    // The summary is followed by the person's messages, kept word for word.
+    let verbatim = view
+        .kept_user_text(Seq::MAX)
+        .map_or(0, |kept| (kept.len() / 4) as u64);
     Situation {
         history: estimate.saturating_sub(view.prefix_tokens(specs)) as f64,
         summary: summary as f64,
+        verbatim: verbatim as f64,
         kept: keep as f64,
-        rework: cost.rework_tokens as f64,
+        rework: cost.rework(view.compactions()),
         growth: view.context_growth().unwrap_or(cost.growth_tokens as f64),
         remaining: cost.remaining_requests(&config.purpose),
         prices: price

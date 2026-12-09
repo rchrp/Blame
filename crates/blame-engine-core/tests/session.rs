@@ -707,6 +707,38 @@ fn big_usage() -> Usage {
 }
 
 #[tokio::test]
+async fn a_failed_compaction_waits_before_trying_again() {
+    let world = fresh();
+    world
+        .provider
+        .push(Script::text("first answer").with_usage(big_usage()))
+        .push(Script::text(""))
+        .push(Script::text("second answer").with_usage(big_usage()))
+        .push(Script::text("third answer").with_usage(big_usage()));
+    let mut small = config();
+    small.limits.max_context_tokens = Some(1000);
+    let session = Session::create(world.ports(), Default::default(), sid(), small)
+        .await
+        .unwrap();
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    turn(&session, "third").await;
+    let records = session.records().await;
+    let failures = records
+        .iter()
+        .filter(
+            |r| matches!(&r.body, RecordBody::Notice { code, .. } if code == "compaction_failed"),
+        )
+        .count();
+    assert_eq!(failures, 1, "one try, not one before every request");
+    assert_eq!(world.provider.request_messages().len(), 4);
+    assert_eq!(
+        outcome_of_last_turn(&records),
+        TurnOutcome::Completed { unverified: None }
+    );
+}
+
+#[tokio::test]
 async fn a_full_context_is_compacted_before_the_next_request() {
     let world = fresh();
     world

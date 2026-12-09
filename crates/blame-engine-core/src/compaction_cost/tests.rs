@@ -6,8 +6,9 @@ fn story(history: f64, boundary: bool) -> Situation {
     Situation {
         history,
         summary: cost.summary_tokens as f64,
+        verbatim: 0.0,
         kept: 20_000.0,
-        rework: cost.rework_tokens as f64,
+        rework: cost.rework(0),
         growth: cost.growth_tokens as f64,
         remaining: cost.remaining_requests("development-story"),
         prices: PriceRatios::ANTHROPIC,
@@ -109,4 +110,40 @@ fn each_purpose_has_its_horizon() {
     let cost = CompactionCost::default();
     assert_eq!(cost.remaining_requests("development-story"), 45.0);
     assert_eq!(cost.remaining_requests("quick-chat"), 8.0);
+}
+
+#[test]
+fn each_compaction_puts_the_next_further_away() {
+    let cost = CompactionCost::default();
+    assert_eq!(cost.rework(0), 15_000.0);
+    assert_eq!(cost.rework(2), 33_750.0);
+    assert_eq!(cost.rework(40), cost.rework(10));
+    let bests: Vec<f64> = (0..4)
+        .map(|earlier| {
+            Situation {
+                rework: cost.rework(earlier),
+                ..story(0.0, true)
+            }
+            .best_excess()
+            .unwrap()
+        })
+        .collect();
+    assert!(
+        bests.windows(2).all(|pair| pair[1] > pair[0] * 1.05),
+        "{bests:?}"
+    );
+}
+
+#[test]
+fn the_persons_messages_are_copied_not_written() {
+    let written = Situation {
+        summary: 13_000.0,
+        ..story(0.0, true)
+    };
+    let copied = Situation {
+        verbatim: 10_000.0,
+        ..story(0.0, true)
+    };
+    // Both leave 33k behind; only the summary is paid as output.
+    assert!((written.fixed_cost() - copied.fixed_cost() - 5.0 * 10_000.0).abs() < 1e-6);
 }

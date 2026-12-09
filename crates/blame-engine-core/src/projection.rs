@@ -949,6 +949,36 @@ impl<'a> View<'a> {
             .then(|| (*last as f64 - *first as f64).max(0.0) / (sizes.len() - 1) as f64)
     }
 
+    /// How many compactions the history has had.
+    pub fn compactions(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|item| {
+                matches!(
+                    item.record().map(|r| &r.body),
+                    Some(RecordBody::ContextCompacted { .. })
+                )
+            })
+            .count()
+    }
+
+    /// Requests started since the latest notice `code`, if one came after
+    /// the latest compaction.
+    pub fn requests_since_notice(&self, code: &str) -> Option<usize> {
+        let mut requests = 0;
+        for item in self.items.iter().rev() {
+            match item.record().map(|r| &r.body) {
+                Some(RecordBody::RequestStarted { .. }) => requests += 1,
+                Some(RecordBody::Notice { code: found, .. }) if found == code => {
+                    return Some(requests);
+                }
+                Some(RecordBody::ContextCompacted { .. }) => return None,
+                _ => {}
+            }
+        }
+        None
+    }
+
     /// Whether the next request is the first of its turn.
     pub fn at_turn_start(&self) -> bool {
         self.items

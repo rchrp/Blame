@@ -119,6 +119,10 @@ pub struct CompactionOptions {
     pub keep_tokens_without_limit: u64,
     /// Sent after the history to obtain the summary.
     pub instruction: String,
+    /// Requests a session sends after a compaction that failed before it
+    /// tries again on its own. A try costs a whole read of the history (on
+    /// Claude Code a whole write: a new process replays it).
+    pub retry_after_requests: usize,
     /// Compact as soon as it pays, by the cost model of
     /// [`crate::compaction_cost`], in sessions whose compaction is `smart`
     /// (the default). `None` leaves only `trigger_ratio`.
@@ -132,6 +136,7 @@ impl Default for CompactionOptions {
             keep_ratio: 0.2,
             keep_tokens_without_limit: 20_000,
             instruction: SUMMARY_INSTRUCTION.into(),
+            retry_after_requests: 10,
             cost: Some(CompactionCost::default()),
         }
     }
