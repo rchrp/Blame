@@ -81,6 +81,7 @@ import {
 import { epicStateOf } from "./epic-state.js";
 import { EpicModels } from "./models.js";
 import { launchApproval } from "./placement.js";
+import { epicPreviews, type EpicPreviewDesktop } from "./preview.js";
 import { EpicReading } from "./reading.js";
 import { reviewEpic, type EpicReviewInput } from "./review.js";
 import { OrchestratorState, sameApi, type EpicEntry } from "./state.js";
@@ -108,6 +109,8 @@ export type OrchestratorHost = {
   /** This computer's engine (an epic's conversation works in the project folder). */
   client(): Promise<EngineClient>;
   git?: GitRun;
+  /** What makes, moves and removes the epic's preview (`preview.ts`). */
+  desktop?: EpicPreviewDesktop;
   emit(event: EngineHostEvent): void;
   /** The ranking stories' models are chosen from; the providers list's by default. */
   ranking?(): Promise<ModelRecommendations>;
@@ -420,6 +423,12 @@ export class Orchestrator {
 
   /** The person merges a finished epic, or opens its pull request. */
   review = (input: EpicReviewInput) => reviewEpic(this, this.host, input);
+
+  /** The epic's preview: opened, moved after a merge, dropped after the review. */
+  readonly previews = epicPreviews(
+    () => this.host,
+    () => this.state,
+  );
 
   /**
    * A person acted on a story from a window (a message, a pause, a resume,

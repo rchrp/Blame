@@ -378,6 +378,32 @@ looks at an epic on each ended story turn, each end of an orchestrator
 turn, `epicChanged`, `epicState`, sign-in and every minute, one look at a
 time per epic.
 
+## The epic's preview
+
+The person sees the result of every approved story together: **Preview
+the epic** in the epic's panel opens a docked preview of the epic's
+branch, as a story's preview runs.
+
+- The window asks the host (`epicPreview`); the host asks the desktop
+  (`syncEpicPreview`, `epic-preview-worktree.ts`) for a worktree of the
+  branch in the runtime VM, next to the stories' worktrees
+  (`<worktrees>/<project>/epic-<slug>`), made the first time.
+- It is **detached** (the branch stays free for Approve & Merge) and
+  locked like a story's worktree. Its path is kept in the epic's entry
+  (`preview`).
+- Each approval moves it to the branch's new commit: a forced checkout
+  and `git clean -fd` (ignored installs and builds stay), then the
+  preview's dependency refresh when it runs. A worktree whose folder went
+  is taken over with `worktree add --force --force`, never a `prune`.
+- The preview is the story preview with no story (`previewSessionKey`
+  `epic:<id>`, `workspaceMode` local-container): the project's run
+  configurations, started by the person.
+- Merging the epic removes it, with the orchestrator's reading checkout
+  (`previews.drop`); opening its pull request keeps both.
+- Not done: the orchestrator's own preview tools on it, checks run on the
+  epic's branch after a merge, and the cleanup of an epic deleted without
+  a review.
+
 ## The review
 
 Once every story is merged or rejected (one at least merged) and the

@@ -36,6 +36,8 @@ export type ReviewOrchestrator = {
   reading(epicId: string): Promise<EpicReading>;
   epicState(epicId: string): Promise<EpicState>;
   changed(epicId: string): Promise<EpicState>;
+  /** The epic's preview and reading checkout removed, once it is merged. */
+  previews: { drop(epicId: string): Promise<void> };
   orchestratorModel(
     epic: Epic,
     sent?: EngineModelChoice,
@@ -117,6 +119,7 @@ export async function reviewEpic(
         mergeCommit: merge.mergeCommit,
       });
       await orchestrator.changed(epic.id);
+      await orchestrator.previews.drop(epic.id);
       return {
         action: "merge",
         epic: updated,

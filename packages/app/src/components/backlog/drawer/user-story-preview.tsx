@@ -400,6 +400,7 @@ const ManagedUserStoryPreview = React.memo(function ManagedUserStoryPreview({
   userStory,
   view,
   visible = true,
+  workspaceMode,
   worktree,
   onReadyChange,
   onViewChange,
@@ -420,6 +421,8 @@ const ManagedUserStoryPreview = React.memo(function ManagedUserStoryPreview({
   // Set by a parent that shows the view elsewhere too (the header).
   view?: PreviewView
   visible?: boolean
+  // Where a worktree with no story runs (an epic's preview, in the VM).
+  workspaceMode?: "local-container"
   worktree?: string
   // Whether the page is there to see, for a tab that shows it too.
   onReadyChange?: (ready: boolean) => void
@@ -463,7 +466,7 @@ const ManagedUserStoryPreview = React.memo(function ManagedUserStoryPreview({
       runConfigurationId: userStory?.runConfigurationId,
       sandboxed: userStory?.runMode === "vercel-compose",
       server,
-      workspaceMode: userStory?.workspaceMode,
+      workspaceMode: userStory?.workspaceMode ?? workspaceMode,
     }
   )
   const previewWorktree =

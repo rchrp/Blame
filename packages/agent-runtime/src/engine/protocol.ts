@@ -346,6 +346,14 @@ export type EngineHostMethods = {
   epicChanged: { input: { epicId: string }; result: EpicState };
   /** The person merges a finished epic, or opens its pull request. */
   epicReview: { input: EpicReviewInput; result: EpicReviewResult };
+  /**
+   * The epic's preview: a worktree of its branch in the runtime VM, made
+   * or moved to the branch's commit, for the window's preview to run.
+   */
+  epicPreview: {
+    input: { epicId: string };
+    result: { worktree: string; commit: string };
+  };
 } & EngineTaskMethods &
   EngineStoryMethods;
 
@@ -424,6 +432,7 @@ export const engineHostMethods = [
   "epicState",
   "epicChanged",
   "epicReview",
+  "epicPreview",
   ...engineTaskMethods,
   ...engineStoryMethods,
 ] as const satisfies readonly EngineHostMethod[];

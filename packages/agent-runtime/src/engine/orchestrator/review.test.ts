@@ -100,6 +100,11 @@ function setup(
     epicState: async () =>
       ({ conversation: "finished", summary: "The site.", ...state }) as never,
     changed: async () => ({}) as never,
+    previews: {
+      drop: async () => {
+        calls.push("dropCheckouts");
+      },
+    },
     orchestratorModel: () => model,
   };
   return { orchestrator, host, patches, calls };
@@ -109,7 +114,7 @@ describe("reviewEpic", () => {
   it("merges the epic's branch into its target and marks the epic merged", async () => {
     const root = await project();
     const epicHead = await git(root, ["rev-parse", "epic/site"]);
-    const { orchestrator, host, patches } = setup(root, [
+    const { orchestrator, host, patches, calls } = setup(root, [
       { status: "done", storyNumber: 5 },
       { status: "discarded", storyNumber: 6 },
     ]);
@@ -118,6 +123,8 @@ describe("reviewEpic", () => {
       action: "merge",
     });
     assert.equal(result.action, "merge");
+    // Its preview and reading checkout go once it is merged.
+    assert.ok(calls.includes("dropCheckouts"));
     assert.equal(await git(root, ["rev-parse", "main"]), epicHead);
     assert.equal(
       await git(root, ["show", "main:page.tsx"]),

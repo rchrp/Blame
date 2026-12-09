@@ -546,6 +546,8 @@ export async function approveStory(
     await syncEpicReading(desk.git, await workspaceRoot(desk), branch).catch(
       () => undefined,
     );
+  // So does its preview, when the person opened it.
+  await desk.orchestrator.previews.move(desk.epicId).catch(() => undefined);
   return {
     merged: true,
     number: storyDisplayId(story),

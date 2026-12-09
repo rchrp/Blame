@@ -102,7 +102,7 @@ export function ProjectRunnerButton() {
 // A panel docked to the bottom of the window, not a modal drawer: the
 // header's controls above it stay usable. Escape, or a press outside both,
 // closes it.
-function RunnerPanel({
+export function RunnerPanel({
   children,
   open,
   title,

@@ -14,6 +14,7 @@ import type {
   EngineDesktopMethods,
 } from "@blame/agent-runtime/engine-protocol";
 import { beginEngineGitFlow, endEngineGitFlow } from "../agent-workspaces.ts";
+import { removeEpicPreview, syncEpicPreview } from "../epic-preview-worktree.ts";
 import { readGitIdentity } from "../git-identity.ts";
 import { deviceRuntime } from "../preview-devices/device-runtime.ts";
 import { prepareSessionGithubAccess } from "../ipc/agent-github-access-ipc.ts";
@@ -37,6 +38,8 @@ type StoryServiceName =
   | "stopStoryRuntime"
   | "removeStoryWorktree"
   | "storyWorktreeHere"
+  | "syncEpicPreview"
+  | "removeEpicPreview"
   | "readWorkspaceFile"
   | "beginGitFlow"
   | "endGitFlow";
@@ -79,6 +82,8 @@ export function engineStoryServices(previews: PreviewService): Handlers {
         ...input,
         workspaceMode: input.workspaceMode ?? undefined,
       }),
+    syncEpicPreview: (input) => syncEpicPreview(input),
+    removeEpicPreview: (input) => removeEpicPreview(input),
     readWorkspaceFile: (input) => readStoryWorkspaceFile(input),
     beginGitFlow: (input) =>
       beginEngineGitFlow(input.worktree, (worktree) =>

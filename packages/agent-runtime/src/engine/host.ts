@@ -317,6 +317,7 @@ export class EngineHost {
         ...(git
           ? { git: (cwd: string, args: string[]) => git({ cwd, args }) }
           : {}),
+        ...(options.desktop ? { desktop: options.desktop } : {}),
         emit: (event) => options.emit(event),
         ...(options.modelRanking ? { ranking: options.modelRanking } : {}),
       },
@@ -690,6 +691,7 @@ export class EngineHost {
     epicState: ({ epicId }) => this.orchestrator.epicState(epicId),
     epicChanged: ({ epicId }) => this.orchestrator.changed(epicId),
     epicReview: (input) => this.orchestrator.review(input),
+    epicPreview: ({ epicId }) => this.orchestrator.previews.open(epicId),
     // The service is made in the constructor, after these handlers.
     ...storyHandlers(
       () => this.stories,

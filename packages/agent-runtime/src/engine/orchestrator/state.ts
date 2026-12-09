@@ -83,6 +83,8 @@ export type EpicEntry = {
   idleTold?: string;
   /** The turn a used-up plan failed that a `resumed` wake already went on from. */
   limitResumed?: string;
+  /** The epic's preview worktree in the runtime VM, once the window asked for it. */
+  preview?: string;
 };
 
 export class OrchestratorState {

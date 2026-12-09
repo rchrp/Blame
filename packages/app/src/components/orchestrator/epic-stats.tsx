@@ -18,6 +18,7 @@ import { useProjectDiffStats } from "@/components/backlog/development/project-di
 import { engineStatsSource } from "@/components/chat/engine/engine-stats"
 import { epicAmbitionKey } from "@/lib/conversation-ambition"
 import { EpicBoardView } from "./epic-board-view"
+import { EpicPreviewButton } from "./epic-preview"
 import type { EpicBoardGroup } from "./data/epic-board"
 import { useEpicModels, orchestratorPreference } from "./data/use-epic-models"
 import type { useEpicConversation } from "./data/use-epic-conversation"
@@ -169,6 +170,7 @@ export function EpicStats({
               )}
             </span>
           </div>
+          <EpicPreviewButton epic={epic} />
           {budget !== undefined && (
             <span
               className={cn("tabular-nums", spend?.spent && "text-destructive")}

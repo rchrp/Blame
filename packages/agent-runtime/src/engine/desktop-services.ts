@@ -157,6 +157,19 @@ export type DesktopServices = {
     workspaceMode?: StoryWorktree["workspaceMode"] | null;
     projectSetupStopped?: boolean;
   }): Promise<boolean>;
+  // An epic's preview: a detached worktree of its branch in the runtime VM,
+  // made when `create` asks, else only moved to the branch's commit when it
+  // is there (null then).
+  syncEpicPreview?(input: {
+    repositoryRoot: string;
+    branch: string;
+    create: boolean;
+  }): Promise<{ worktree: string; commit: string } | null>;
+  // The epic's preview stopped and its worktree removed.
+  removeEpicPreview?(input: {
+    repositoryRoot: string;
+    branch: string;
+  }): Promise<boolean>;
   // Whether a story's own worktree (never the project folder) is on this
   // computer, the runtime VM's included; it throws when Git cannot tell
   // (the VM not running).
@@ -264,6 +277,8 @@ export const desktopServiceNames = [
   "stopStoryRuntime",
   "removeStoryWorktree",
   "storyWorktreeHere",
+  "syncEpicPreview",
+  "removeEpicPreview",
   "readWorkspaceFile",
   "beginGitFlow",
   "endGitFlow",
