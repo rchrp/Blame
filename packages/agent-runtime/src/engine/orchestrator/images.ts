@@ -3,6 +3,7 @@
 // the orchestrator may show some of them with its own reply (`end_turn`).
 
 import type { OrchestratorToolInputs } from "../orchestrator-protocol.js";
+import type { ApiConnection } from "../../types.js";
 import type { EngineSessionStatus } from "../protocol.js";
 import type { ToolContentBlock, ToolOutput } from "../tool.js";
 import type { EpicReading } from "./reading.js";
@@ -14,11 +15,23 @@ export const replyImageLimit = 6;
 
 type EndImages = NonNullable<OrchestratorToolInputs["end_turn"]["images"]>;
 
-/** A story's report, with the screenshots of its last reply after it. */
-export function reportOutput(
+type ReplyImage = NonNullable<EngineSessionStatus["lastReplyImages"]>[number];
+/** An image's bytes, for one whose blob is in another engine's store. */
+export type ImageBytes = (
+  image: ReplyImage,
+) => Promise<ToolContentBlock | undefined>;
+
+/**
+ * A story's report, with the screenshots of its last reply after it. One
+ * from a story on the VM's engine goes as its bytes (`bytes`), read from
+ * the account: a blob the orchestrator's engine lacks would fail its turn.
+ * One that cannot be read yet is left out.
+ */
+export async function reportOutput(
   report: Record<string, unknown>,
   status: EngineSessionStatus | undefined,
-): ToolOutput {
+  bytes?: ImageBytes,
+): Promise<ToolOutput> {
   const images = (status?.lastReplyImages ?? []).slice(0, reportImageLimit);
   if (!images.length) return { json: report };
   const content: ToolContentBlock[] = [
@@ -33,8 +46,38 @@ export function reportOutput(
       }),
     },
   ];
-  for (const { blob } of images) content.push({ type: "image", blob });
+  for (const image of images) {
+    const block = bytes
+      ? await bytes(image).catch(() => undefined)
+      : ({ type: "image", blob: image.blob } as const);
+    if (block) content.push(block);
+  }
   return { content };
+}
+
+const replicationDelays = [250, 750, 1500];
+
+/** The image as the account keeps it (`/engine/blobs/<sha256>`), tried while it replicates. */
+export function accountImage(connection: ApiConnection): ImageBytes {
+  return async ({ blob }) => {
+    const url = `${connection.url.replace(/\/$/u, "")}/engine/blobs/${blob.sha256}`;
+    for (let attempt = 0; ; attempt += 1) {
+      const response = await fetch(url, {
+        headers: connection.token
+          ? { Authorization: `Bearer ${connection.token}` }
+          : {},
+      });
+      if (response.ok)
+        return {
+          type: "image",
+          data: Buffer.from(await response.arrayBuffer()).toString("base64"),
+          mediaType: blob.media_type,
+        };
+      const delay = replicationDelays[attempt];
+      if (response.status !== 404 || delay === undefined) return undefined;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  };
 }
 
 /**

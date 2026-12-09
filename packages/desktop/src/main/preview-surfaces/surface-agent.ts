@@ -14,6 +14,7 @@ import type { PreviewService } from "../preview-runtime/preview-service.ts";
 import { localPreviewContext } from "../preview-runtime/local/local-preview-runner.ts";
 import { surfaceEnabled } from "./experimental-surfaces.ts";
 import { terminalSurfaceAction } from "./surface-sessions.ts";
+import { unmanagedPreview } from "../workspace-mode.ts";
 
 export async function agentSurfaceInfo(
   input: {
@@ -25,7 +26,7 @@ export async function agentSurfaceInfo(
   previews: PreviewService,
 ) {
   const context =
-    input.workspaceMode === "direct" || input.workspaceMode === "cloud-mirror"
+    unmanagedPreview(input.workspaceMode)
       ? undefined
       : await localPreviewContext(input.worktree).catch(() => undefined);
   const manifest =
@@ -103,7 +104,7 @@ export async function agentSurfaceCall(
       workspaceMode:
         input.workspaceMode === "cloud-mirror"
           ? ("cloud-mirror" as const)
-          : input.workspaceMode === "direct"
+          : input.workspaceMode === "direct" || input.workspaceMode === "host"
             ? ("direct" as const)
             : ("local-container" as const),
     };

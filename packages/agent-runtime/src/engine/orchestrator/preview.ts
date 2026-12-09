@@ -95,5 +95,10 @@ export function epicPreviews(
     /** Once the epic is merged: its preview and reading checkout go. */
     drop: (epicId: string) =>
       dropEpicCheckouts(host().desktop, host().git, state(), epicId),
+    /** A discarded epic: both go, then what is kept of it. */
+    discard: async (epicId: string) => {
+      await dropEpicCheckouts(host().desktop, host().git, state(), epicId);
+      await state().forget(epicId);
+    },
   };
 }

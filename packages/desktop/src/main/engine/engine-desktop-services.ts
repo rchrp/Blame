@@ -236,7 +236,7 @@ function mcpAuthorizationUrl(value: string) {
 // cloud preview's is the cloud's to apply).
 async function applyPreviewInitialization(input: unknown) {
   const request = record(input);
-  if (request.workspaceMode === "cloud-mirror")
+  if (unmanagedPreview(optionalText(request.workspaceMode)))
     return { status: "unavailable" as const };
   await callWorkspace("workspace:apply-project-preview-initialization", {
     databaseMode: request.databaseMode,

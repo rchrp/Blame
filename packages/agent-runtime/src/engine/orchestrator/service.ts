@@ -533,7 +533,7 @@ export class Orchestrator {
     const epic = await this.epic(epicId, true);
     // Not shown to this connection (another account) or no answer: kept.
     if (!epic) return cannot("The account does not show this epic.");
-    if (epic.status === "discarded") return this.state.forget(epicId);
+    if (epic.status === "discarded") return this.previews.discard(epicId);
     // Until its stories are read, what works is not known.
     if (!this.host.stories.loaded(epic.projectId))
       return cannot("The epic's project is not read on this computer yet.");

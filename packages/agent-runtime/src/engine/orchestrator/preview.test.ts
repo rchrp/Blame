@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import { reportOutput } from "./images.js";
 import { dropEpicCheckouts, syncPreview } from "./preview.js";
 import { OrchestratorState } from "./state.js";
 
@@ -84,5 +85,36 @@ describe("the epic's preview", () => {
         "/projects/.blame-worktrees/site/.epic/epic-site",
       ],
     ]);
+  });
+});
+
+describe("a story report's screenshots", () => {
+  const id = "a".repeat(64);
+  const blob = { sha256: id, media_type: "image/png", bytes: 3 };
+  const status = {
+    lastReplyImages: [{ id, caption: "Frame", blob }],
+  } as never;
+
+  it("go as their blob from this engine, as their bytes from another, and not at all when unreadable", async () => {
+    const here = (await reportOutput({ id: "s" }, status)) as {
+      content: unknown[];
+    };
+    assert.deepEqual(here.content[1], { type: "image", blob });
+    const read = (await reportOutput({ id: "s" }, status, async () => ({
+      type: "image",
+      data: "AAA=",
+      mediaType: "image/png",
+    }))) as { content: unknown[] };
+    assert.deepEqual(read.content[1], {
+      type: "image",
+      data: "AAA=",
+      mediaType: "image/png",
+    });
+    const unread = (await reportOutput(
+      { id: "s" },
+      status,
+      async () => undefined,
+    )) as { content: unknown[] };
+    assert.equal(unread.content.length, 1);
   });
 });

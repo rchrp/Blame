@@ -70,15 +70,21 @@ export function conversationToolSession(
         workspaceRoot,
         projectId: story.projectId,
         storyId: story.storyId,
-        preview: previewRuntimeContext({
-          projectInitialization: story.projectInitialization,
-          previewDevtoolsScope: story.previewDevtoolsScope,
-          projectId: story.projectId,
-          storyId: story.storyId,
-          workspaceMode: story.workspaceMode,
-          workspaceRoot,
-        }),
-        ...(story.projectInitialization
+        // A host story runs on the person's computer: no managed preview
+        // to inspect, wake or repair.
+        ...(story.workspaceMode === "host"
+          ? {}
+          : {
+              preview: previewRuntimeContext({
+                projectInitialization: story.projectInitialization,
+                previewDevtoolsScope: story.previewDevtoolsScope,
+                projectId: story.projectId,
+                storyId: story.storyId,
+                workspaceMode: story.workspaceMode,
+                workspaceRoot,
+              }),
+            }),
+        ...(story.projectInitialization && story.workspaceMode !== "host"
           ? {
               previewRepair: {
                 model: story.model,

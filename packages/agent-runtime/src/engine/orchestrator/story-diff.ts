@@ -95,3 +95,56 @@ export function ignoredInDiff(path: string) {
 function refusal(what: string, then: string) {
   return new Error(`${what} ${then}`);
 }
+
+/** The files a story changed against its base: in its worktree, else between its base and merge. */
+export async function filesOfStory(
+  git: GitRun | undefined,
+  story: HostStory,
+  projectRoot: () => Promise<string>,
+) {
+  const base = story.baseCommit;
+  if (!git || !base) return [];
+  const diff = story.worktree
+    ? { cwd: story.worktree, args: ["diff", "--name-status", base] }
+    : story.mergeCommit
+      ? {
+          cwd: await projectRoot(),
+          args: ["diff", "--name-status", base, story.mergeCommit],
+        }
+      : undefined;
+  if (!diff) return [];
+  const files: Array<{ path: string; change: string }> = [];
+  try {
+    for (const line of (await git(diff.cwd, diff.args)).split("\n")) {
+      const [change, ...paths] = line.trim().split("\t");
+      if (change && paths.length)
+        files.push({ path: paths.at(-1)!, change: changeName(change) });
+    }
+    if (story.worktree)
+      for (const path of (
+        await git(story.worktree, [
+          "ls-files",
+          "--others",
+          "--exclude-standard",
+        ])
+      ).split("\n"))
+        if (path.trim() && !ignoredInDiff(path.trim()))
+          files.push({ path: path.trim(), change: "added" });
+  } catch {
+    return files;
+  }
+  return files;
+}
+
+function changeName(code: string) {
+  switch (code[0]) {
+    case "A":
+      return "added";
+    case "D":
+      return "deleted";
+    case "R":
+      return "renamed";
+    default:
+      return "modified";
+  }
+}

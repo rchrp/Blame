@@ -21,14 +21,18 @@ import type {
   StoryWaitReason,
 } from "../protocol.js";
 import { storyApi } from "../stories/api.js";
-import { initializationDecision } from "../stories/queue.js";
+import { hostStoryWorking, initializationDecision } from "../stories/queue.js";
 import type { StoryService } from "../stories/service.js";
-import { storyDisplayId, type HostStory } from "../stories/story.js";
+import {
+  storyDisplayId,
+  storyLocation,
+  type HostStory,
+} from "../stories/story.js";
 import { epicCounts, epicHasWork, outcomeFacts, storyWorks } from "./board.js";
 import { ensureBranch, syncEpicReading, type GitRun } from "./branch.js";
-import { replyImages, reportOutput } from "./images.js";
+import { accountImage, replyImages, reportOutput } from "./images.js";
 import { storyEnvironments } from "./placement.js";
-import { diffOfStory, ignoredInDiff } from "./story-diff.js";
+import { diffOfStory, filesOfStory } from "./story-diff.js";
 import { waitNow, waitWords } from "./gate.js";
 import type { EpicReading } from "./reading.js";
 import type { Orchestrator } from "./service.js";
@@ -283,7 +287,9 @@ export async function updateStory(
   }
   // A held story to queue, or a queued one waiting on a branch made again.
   if (input.queue) {
-    update.runMode = await isolatedRunMode(desk, look.epic);
+    // A host story keeps its place: the person allowed it there.
+    if (story.runMode !== "host")
+      update.runMode = await isolatedRunMode(desk, look.epic);
     await epicBranchReady(desk, look);
   }
   let edited = story;
@@ -335,7 +341,7 @@ export async function storyReport(
         : { outcome: null }),
       ...(story.agentLastError ? { lastError: story.agentLastError } : {}),
       reply: status?.lastReply ?? null,
-      files: await changedFiles(desk, story),
+      files: await filesOfStory(desk.git, story, () => workspaceRoot(desk)),
       turns: status?.turns ?? turnCount(story),
       model: modelName(story),
       costMicroUsd:
@@ -351,6 +357,9 @@ export async function storyReport(
         : {}),
     },
     status,
+    storyLocation(story.workspaceMode) === "host"
+      ? undefined
+      : accountImage(desk.stories.context().connection),
   );
 }
 
@@ -376,6 +385,17 @@ export async function messageStory(
     throw refused("The message has no kind.", "Use answer or changes.");
   assertActive(look, `${storyDisplayId(story)} gets no message`);
   assertBudget(await look.spend());
+  // A turn of a host story starts on the person's computer: one at a time.
+  const others = look.epicStories().filter((other) => other.id !== story.id);
+  if (
+    story.workspaceMode === "host" &&
+    story.agentStatus !== "Running" &&
+    hostStoryWorking([["", others]], new Map())
+  )
+    throw refused(
+      `${storyDisplayId(story)} gets no message now: another story works on the person's computer, one at a time.`,
+      "Send it once that story's turn ends (end your turn with wait).",
+    );
   const entry = await desk.state.get(desk.epicId);
   const sent = entry?.messages?.[story.id] ?? 0;
   if (sent >= maxMessages)
@@ -547,7 +567,8 @@ export async function approveStory(
       () => undefined,
     );
   // So does its preview, when the person opened it.
-  await desk.orchestrator.previews.move(desk.epicId).catch(() => undefined);
+  // In the background: its dependency refresh may take minutes.
+  void desk.orchestrator.previews.move(desk.epicId).catch(() => undefined);
   return {
     merged: true,
     number: storyDisplayId(story),
@@ -921,56 +942,6 @@ async function countMessage(
         (entry.changes[storyId] ?? 0) + delta,
       );
   });
-}
-
-/** The files a story changed against its base: in its worktree, else between its base and merge. */
-async function changedFiles(desk: EpicDesk, story: HostStory) {
-  const git = desk.git;
-  const base = story.baseCommit;
-  if (!git || !base) return [];
-  const diff = story.worktree
-    ? { cwd: story.worktree, args: ["diff", "--name-status", base] }
-    : story.mergeCommit
-      ? {
-          cwd: await workspaceRoot(desk),
-          args: ["diff", "--name-status", base, story.mergeCommit],
-        }
-      : undefined;
-  if (!diff) return [];
-  const files: Array<{ path: string; change: string }> = [];
-  try {
-    for (const line of (await git(diff.cwd, diff.args)).split("\n")) {
-      const [change, ...paths] = line.trim().split("\t");
-      if (change && paths.length)
-        files.push({ path: paths.at(-1)!, change: changeName(change) });
-    }
-    if (story.worktree)
-      for (const path of (
-        await git(story.worktree, [
-          "ls-files",
-          "--others",
-          "--exclude-standard",
-        ])
-      ).split("\n"))
-        if (path.trim() && !ignoredInDiff(path.trim()))
-          files.push({ path: path.trim(), change: "added" });
-  } catch {
-    return files;
-  }
-  return files;
-}
-
-function changeName(code: string) {
-  switch (code[0]) {
-    case "A":
-      return "added";
-    case "D":
-      return "deleted";
-    case "R":
-      return "renamed";
-    default:
-      return "modified";
-  }
 }
 
 function modelName(story: HostStory) {

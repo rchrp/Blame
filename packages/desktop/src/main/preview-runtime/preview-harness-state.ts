@@ -138,6 +138,8 @@ export function shouldStartStoppedLocalPreview(input: {
     // Direct stories run in the project folder: never start a managed
     // preview there.
     input.workspaceMode !== "direct" &&
+    // Nor for a host story, on the person's computer outside the VM.
+    input.workspaceMode !== "host" &&
     Boolean(input.worktree)
   );
 }

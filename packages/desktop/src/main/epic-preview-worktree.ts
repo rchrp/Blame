@@ -17,6 +17,7 @@ import {
 } from "./workspace-runtime-git.ts";
 import { workspaceExecution } from "./workspace-mode.ts";
 import { excludeComponentPreviewFiles } from "./component-preview-exclude.ts";
+import { prepareStoryEnvFiles } from "./preview-environment/env-file-sources.ts";
 import {
   refreshProjectPreviewDependencies,
   removeWorktree,
@@ -87,6 +88,10 @@ export async function syncEpicPreview(
     worktree,
     commit,
   ]);
+  // The project's own ignored environment files, as a story's worktree has.
+  await prepareStoryEnvFiles(root, worktree).catch((error) =>
+    log.warn("[epic-preview] environment files failed", error),
+  );
   await excludeComponentPreviewFiles(worktree).catch((error) =>
     log.warn("[epic-preview] git exclude failed", error),
   );
