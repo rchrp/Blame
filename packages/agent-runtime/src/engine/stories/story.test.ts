@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { limitResumeAt } from "./queue.js";
 
 import {
   dependencyWait,
@@ -534,4 +535,40 @@ test("a story that starts after others reads their delivery, not a second mentio
   assert.match(brief.text, /^Backlog item: Second\n\nDo it\./u);
   assert.match(brief.text, /Reported:\nDone\. See US-003 too\./u);
   assert.match(brief.text, /starts after US-005/u);
+});
+
+test("a story paused by a used-up plan picks up a minute after it resets, no other pause", () => {
+  const story = { status: "in-progress", agentStatus: "Paused" } as const;
+  const failed = (kind: string) =>
+    ({
+      session: "s",
+      exists: true,
+      running: false,
+      turns: 1,
+      models: [],
+      lastEndedAtMs: 1_000_000,
+      lastOutcome: {
+        status: "failed",
+        error: { kind, message: "limit", retry_after_ms: 60_000 },
+      },
+    }) as never;
+  assert.equal(
+    limitResumeAt(story, failed("usage_limit")),
+    1_000_000 + 60_000 + 60_000,
+  );
+  assert.equal(limitResumeAt(story, failed("rate_limited")), undefined);
+  assert.equal(
+    limitResumeAt(
+      { status: "in-progress", agentStatus: "Running" },
+      failed("usage_limit"),
+    ),
+    undefined,
+  );
+  assert.equal(
+    limitResumeAt(
+      { status: "in-review", agentStatus: "Paused" },
+      failed("usage_limit"),
+    ),
+    undefined,
+  );
 });

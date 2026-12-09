@@ -320,9 +320,10 @@ export type OrchestratorWake = {
   /**
    * With `resumed`: what cut its turn. `pause`: the epic's pause, now
    * resumed; `quit`: Blame stopped while it worked (a quit, a crash, the
-   * engine stopping). Absent in a wake written before this was told.
+   * engine stopping); `limit`: the model's plan ran out, and has reset.
+   * Absent in a wake written before this was told.
    */
-  cut?: "pause" | "quit";
+  cut?: "pause" | "quit" | "limit";
   stories: OrchestratorWakeStory[];
   board: EpicBoardCounts;
   /** Queued stories only the person can start, and why. */
@@ -341,7 +342,9 @@ export function orchestratorWakeText(wake: OrchestratorWake): string {
     wake.reason === "resumed"
       ? wake.cut === "pause"
         ? "The person paused the epic while you were working, and resumed it. Read the board and go on."
-        : "Blame stopped while you were working (it quit, or its engine stopped). Read the board and go on."
+        : wake.cut === "limit"
+          ? "Your model's plan ran out while you were working, and has reset. Read the board and go on."
+          : "Blame stopped while you were working (it quit, or its engine stopped). Read the board and go on."
       : wake.reason === "idle"
         ? "No story of the epic works or will start by itself. Read the board; ask the person for what only they can fix."
         : "Stories you started ended a turn. Call story_report for one's full report.";

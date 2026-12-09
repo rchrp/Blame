@@ -162,6 +162,8 @@ export type EngineSessionStatus = {
   running: boolean;
   /** How its last turn ended, when one did. */
   lastOutcome?: TurnOutcome;
+  /** When it ended (milliseconds since the epoch). */
+  lastEndedAtMs?: number;
   /**
    * What the agent said its last finished turn did: the summary it handed
    * finish_task, or else its last text. A pull request describes the story

@@ -49,6 +49,9 @@ export async function sessionStatus(
     // A turn, not a compaction or another operation of the session.
     turnRunning: transcript.runningTurn !== undefined,
     ...(last ? { lastOutcome: last } : {}),
+    ...(ended?.endedAtMs !== undefined
+      ? { lastEndedAtMs: ended.endedAtMs }
+      : {}),
     ...(reply ? { lastReply: reply } : {}),
     turns: transcript.turns.length,
     ...(plan ? { plan } : {}),

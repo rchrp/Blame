@@ -17,6 +17,7 @@
 // (another account, another deployment): only once it reads it discarded.
 
 import type { EngineClient, HostParamsOf } from "@blame/engine-client";
+import { usageResetAt } from "@blame/engine-client/usage-reset";
 import type { ApiConnection, ModelRecommendations } from "../../types.js";
 import type {
   EngineHostInput,
@@ -35,6 +36,7 @@ import type {
 } from "../protocol.js";
 import { orchestratorWakeText } from "../protocol.js";
 import type { ResolvedOrchestratorSettings } from "../purposes/orchestrator.js";
+import { limitResumeMarginMs } from "../stories/queue.js";
 import type { StoryService } from "../stories/service.js";
 import { parseStory, type HostStory } from "../stories/story.js";
 import type { ClientTool } from "../tool.js";
@@ -630,6 +632,14 @@ export class Orchestrator {
     }
     const { state } = conversationState(conversation, entry.stopped === true);
     if (["idle", "replied", "asking", "stopped"].includes(state)) return;
+    // Its plan ran out: nothing wakes it before the plan resets (the
+    // stories' endings wait, told then), and it goes on once after.
+    const limited = limitResetAt(conversation.last);
+    if (limited !== undefined && Date.now() < limited) return;
+    const limitCut =
+      limited !== undefined &&
+      !entry.stopped &&
+      (await this.entry(epicId)).limitResumed !== conversation.last?.turn;
     const unreported = await reading.unreported();
     const stories = reading.epicStories();
     const starting = this.starting(stories);
@@ -649,25 +659,28 @@ export class Orchestrator {
       conversation.last?.turn,
       idleSignature(stories, blocked),
     );
-    const reason: OrchestratorWake["reason"] | undefined = cut
-      ? "resumed"
-      : wakeDue(stories, starting, unreported)
-        ? "stories"
-        : state === "waiting" &&
-            !unreported.length &&
-            told !== (await this.entry(epicId)).idleTold &&
-            !epicHasWork(stories, starting, (story) =>
-              this.blocked(story as HostStory),
-            )
-          ? "idle"
-          : undefined;
+    const reason: OrchestratorWake["reason"] | undefined =
+      cut || limitCut
+        ? "resumed"
+        : wakeDue(stories, starting, unreported)
+          ? "stories"
+          : state === "waiting" &&
+              !unreported.length &&
+              told !== (await this.entry(epicId)).idleTold &&
+              !epicHasWork(stories, starting, (story) =>
+                this.blocked(story as HostStory),
+              )
+            ? "idle"
+            : undefined;
     if (!reason) return;
-    if (reason === "resumed" && !pauseCut)
+    if (reason === "resumed" && !pauseCut && !limitCut)
       this.resumes.set(epicId, (this.resumes.get(epicId) ?? 0) + 1);
     const spend = await reading.spend();
     await this.wake(epicId, entry.session, {
       reason,
-      ...(reason === "resumed" ? { cut: pauseCut ? "pause" : "quit" } : {}),
+      ...(reason === "resumed"
+        ? { cut: pauseCut ? "pause" : limitCut ? "limit" : "quit" }
+        : {}),
       stories: unreported,
       board: epicCounts(stories, starting),
       ...(blocked.length ? { blocked } : {}),
@@ -683,6 +696,7 @@ export class Orchestrator {
     await this.state.change(epicId, (item) => {
       if (reason === "idle") item.idleTold = told;
       if (pauseCut) delete item.pause;
+      if (limitCut) item.limitResumed = conversation.last?.turn;
     });
   }
 
@@ -1007,4 +1021,15 @@ function report(error: unknown) {
     "Orchestrator:",
     error instanceof Error ? error.message : String(error),
   );
+}
+
+/**
+ * When the plan that failed the conversation's last turn resets, a minute
+ * after the instant its provider said; none for any other ending.
+ */
+export function limitResetAt(last: ConversationView["last"]) {
+  if (last?.outcome.status !== "failed") return undefined;
+  if (last.outcome.error.kind !== "usage_limit") return undefined;
+  const reset = usageResetAt(last.outcome.error, last.endedAtMs ?? Date.now());
+  return reset ? reset.getTime() + limitResumeMarginMs : undefined;
 }

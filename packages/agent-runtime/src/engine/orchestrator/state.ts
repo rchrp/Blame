@@ -81,6 +81,8 @@ export type EpicEntry = {
   pause?: EpicPause;
   /** What the last `idle` wake told (the stories' states, the blocked reasons): told once. */
   idleTold?: string;
+  /** The turn a used-up plan failed that a `resumed` wake already went on from. */
+  limitResumed?: string;
 };
 
 export class OrchestratorState {

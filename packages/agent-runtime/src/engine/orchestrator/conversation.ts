@@ -32,7 +32,13 @@ export type ConversationView = {
   /** Turns waiting to run while none runs (they waited through a quit). */
   queued: string[];
   /** The last turn that ended, how, and the `end_turn` it was accepted with. */
-  last?: { turn: string; outcome: TurnOutcome; endTurn?: EndTurn };
+  last?: {
+    turn: string;
+    outcome: TurnOutcome;
+    endTurn?: EndTurn;
+    /** When it ended (milliseconds since the epoch). */
+    endedAtMs?: number;
+  };
   /** `session\nturn` of each story turn a wake carried. */
   reported: ReadonlySet<string>;
   /** The turns whose message is a host's wake (never the person's). */
@@ -163,6 +169,9 @@ function view({ reducer, wakes, ran, ended: over }: Held): ConversationView {
             turn: lastTurn.turn,
             outcome: lastTurn.outcome!,
             ...(endTurn ? { endTurn } : {}),
+            ...(lastTurn.endedAtMs !== undefined
+              ? { endedAtMs: lastTurn.endedAtMs }
+              : {}),
           },
         }
       : {}),

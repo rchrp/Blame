@@ -177,7 +177,9 @@ function WakeRow({
       <EventRow icon={<BellRingIcon />}>
         {wake.cut === "pause"
           ? "The epic was resumed after its pause: the orchestrator goes on from the board."
-          : "Blame was restarted while the orchestrator worked: it goes on from the board."}
+          : wake.cut === "limit"
+            ? "The model's plan has reset: the orchestrator goes on from the board."
+            : "Blame was restarted while the orchestrator worked: it goes on from the board."}
       </EventRow>
     )
   if (wake.reason === "idle" && !wake.stories.length)

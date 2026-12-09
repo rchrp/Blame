@@ -38,7 +38,12 @@ import { storyApi, type StoryRecord } from "./api.js";
 import { approveStory, cleanStory, hasRuntime } from "./endings.js";
 import { StoryLedger } from "./ledger.js";
 import { StoryOwnership } from "./ownership.js";
-import { dependencyWait, queuedStories, retryDelay } from "./queue.js";
+import {
+  dependencyWait,
+  limitResumeAt,
+  queuedStories,
+  retryDelay,
+} from "./queue.js";
 import { reconcileDecision } from "./reconcile.js";
 import { ReconcileScheduler, withinDeadline } from "./reconciler.js";
 import { StoryRecords } from "./records.js";
@@ -94,6 +99,11 @@ export class StoryService {
   private readonly ownedPaths = new Map<string, string>();
   private readonly ownership: StoryOwnership;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Stories paused by a used-up plan, resumed when it resets. */
+  private readonly limitResumes = new Map<
+    string,
+    ReturnType<typeof setTimeout>
+  >();
   private tickTimer: ReturnType<typeof setInterval> | undefined;
   private lastQueue = "";
 
@@ -520,10 +530,48 @@ export class StoryService {
         !(status.turnRunning ?? status.running);
       await this.tellEndedTurns(settled, session, status, unsettled);
     }
+    this.resumeAfterLimit(settled, status);
     // A story no longer at work here is no longer this computer's.
     if (!hasRuntime(settled.status) && settled.agentStatus !== "Running")
       await this.ledger.release(storyId);
     if (decision.update?.status) this.pump();
+  }
+
+  /**
+   * A story paused because the plan's usage ran out picks up again a minute
+   * after the plan resets, once: unless the person or its epic did
+   * something with it meanwhile (it no longer waits paused with that error).
+   */
+  private resumeAfterLimit(
+    story: HostStory,
+    status: EngineSessionStatus | undefined,
+  ) {
+    const at = limitResumeAt(story, status);
+    if (at === undefined) {
+      const pending = this.limitResumes.get(story.id);
+      if (pending) clearTimeout(pending);
+      this.limitResumes.delete(story.id);
+      return;
+    }
+    if (this.limitResumes.has(story.id)) return;
+    const error = story.agentLastError;
+    const timer = setTimeout(
+      () => {
+        this.limitResumes.delete(story.id);
+        const current = this.stories.record(story.id)?.story;
+        void this.resume(
+          story.id,
+          undefined,
+          () =>
+            current?.agentStatus === "Paused" &&
+            current.status === "in-progress" &&
+            current.agentLastError === error,
+        ).catch(report);
+      },
+      Math.max(0, at - Date.now()),
+    );
+    timer.unref?.();
+    this.limitResumes.set(story.id, timer);
   }
 
   private async tellEndedTurns(
@@ -989,6 +1037,8 @@ export class StoryService {
 
   stop() {
     if (this.retryTimer) clearTimeout(this.retryTimer);
+    for (const timer of this.limitResumes.values()) clearTimeout(timer);
+    this.limitResumes.clear();
     if (this.tickTimer) clearInterval(this.tickTimer);
     this.reconciler.stop();
   }

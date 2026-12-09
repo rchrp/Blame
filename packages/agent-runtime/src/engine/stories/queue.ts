@@ -2,6 +2,8 @@
 // service applies it to the stories it holds. There is no cap on how many
 // agents work at once: every story that can start, starts.
 
+import { usageResetAt } from "@blame/engine-client/usage-reset";
+import type { EngineSessionStatus } from "../protocol.js";
 import type { ProjectInitialization } from "./api.js";
 import { readyForAgent, type HostStory } from "./story.js";
 import type { StoryRunMode, StoryWaitReason } from "../story-protocol.js";
@@ -133,4 +135,28 @@ export function retryDelay(reason: StoryWaitReason): number {
     default:
       return 30_000;
   }
+}
+
+/** How long after a plan's stated reset a paused story picks up again. */
+export const limitResumeMarginMs = 60_000;
+
+/**
+ * When a story paused by a used-up plan picks up again: a minute after the
+ * plan resets, as its provider said when the turn failed. None for any
+ * other pause, or when the reset was not said.
+ */
+export function limitResumeAt(
+  story: Pick<HostStory, "status" | "agentStatus">,
+  status: EngineSessionStatus | undefined,
+): number | undefined {
+  if (story.status !== "in-progress" || story.agentStatus !== "Paused")
+    return undefined;
+  const outcome = status?.lastOutcome;
+  if (outcome?.status !== "failed" || outcome.error.kind !== "usage_limit")
+    return undefined;
+  const reset = usageResetAt(
+    outcome.error,
+    status?.lastEndedAtMs ?? Date.now(),
+  );
+  return reset ? reset.getTime() + limitResumeMarginMs : undefined;
 }

@@ -244,7 +244,8 @@ async function desk(setup: Setup = {}) {
     if (args[0] === "branch") branches.add(args[1]!);
     if (args[0] === "diff" && args.includes("--name-status"))
       return "M\tsrc/cart.ts\nA\tsrc/pay.ts\n";
-    if (args[0] === "diff") return "diff --git a/src/cart.ts b/src/cart.ts\n+pay()\n";
+    if (args[0] === "diff")
+      return "diff --git a/src/cart.ts b/src/cart.ts\n+pay()\n";
     if (args[0] === "ls-files") return "notes.md\n.pnpm-store/v11/index.db\n";
     if (args[0] === "grep") return "# Notes\nPaid by card.\n";
     return "";
@@ -1042,7 +1043,10 @@ describe("judging stories", () => {
     const diff = await run("story_diff", { storyId: "US-001" });
     assert.equal(typeof diff, "string");
     assert.match(diff as string, /\+pay\(\)/);
-    assert.match(diff as string, /--- new file: notes\.md\n# Notes\nPaid by card\./);
+    assert.match(
+      diff as string,
+      /--- new file: notes\.md\n# Notes\nPaid by card\./,
+    );
     assert.doesNotMatch(diff as string, /pnpm-store/);
     await assert.rejects(
       run("story_diff", { storyId: "US-001", path: "../elsewhere" }),
@@ -1733,6 +1737,46 @@ describe("what holds when things go wrong", () => {
     assert.match(JSON.stringify(written[0]), /\\"cut\\":\\"pause\\"/);
     assert.match(JSON.stringify(written[0]), /The person paused the epic/);
     assert.equal(await keptPause(stateFile), undefined);
+  });
+
+  it("waits out a used-up plan, then goes on once after it resets", async () => {
+    const limited = (endedAt: number) =>
+      conversation([
+        {
+          type: "user_message",
+          turn: "t1",
+          input: text("Go."),
+          delivery: "turn",
+        },
+        requestStarted("t1"),
+        {
+          type: "turn_ended",
+          turn: "t1",
+          outcome: {
+            status: "failed",
+            error: {
+              kind: "usage_limit",
+              message: "You've hit your 5-hour limit",
+              retry_after_ms: 3_600_000,
+            },
+          },
+        },
+      ]).map((record, index, all) =>
+        index === all.length - 1 ? { ...record, at_ms: endedAt } : record,
+      );
+    // It failed a minute ago: the plan resets in an hour, nothing wakes it.
+    const waiting = await desk({ records: limited(Date.now() - 60_000) });
+    await waiting.orchestrator.changed(epicId);
+    assert.deepEqual(waiting.written, []);
+
+    // It failed two hours ago: the plan has reset, it goes on, once.
+    const reset = await desk({ records: limited(Date.now() - 7_200_000) });
+    await reset.orchestrator.changed(epicId);
+    assert.equal(reset.written.length, 1);
+    assert.match(JSON.stringify(reset.written[0]), /\\"cut\\":\\"limit\\"/);
+    assert.match(JSON.stringify(reset.written[0]), /plan ran out/);
+    await reset.orchestrator.changed(epicId);
+    assert.equal(reset.written.length, 1);
   });
 
   it("ends the pause on the resume when the person stopped a turn of theirs after the cut", async () => {
