@@ -17,6 +17,7 @@ import {
   writeComposerDraft,
 } from "@/components/backlog/drawer/composer-draft-storage"
 import { useEpicDraft } from "./use-epic-draft"
+import { generatedEpicTitle } from "./data/epic-title"
 import { toast } from "sonner"
 
 import {
@@ -74,11 +75,18 @@ export function NewEpic({
     if (!title || creating || noPreviewEnvironment) return
     setCreating(true)
     try {
+      // Its branch is named from its title: a short one, when it can be had.
+      const named = await generatedEpicTitle(platform.engine, {
+        goal: goal.trim(),
+        model: choices.settings.orchestratorModel,
+        projectId,
+        workspace: project?.path,
+      })
       const epic = await epics.create({
         goal: goal.trim(),
         settings: choices.settings,
         targetBranch: await currentBranch(platform, project?.path),
-        title,
+        title: named ?? title,
       })
       // Keep the goal and its attachments available in the epic if delivery fails.
       let delivered = false

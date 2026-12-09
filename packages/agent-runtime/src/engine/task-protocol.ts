@@ -55,7 +55,7 @@ export type TaskCall = {
 };
 
 export type GenerateTitleTask = TaskCall & {
-  context: "quick-chat" | "user-story";
+  context: "quick-chat" | "user-story" | "epic";
   prompt: string;
   workspace?: TaskWorkspace;
   runConfigurations?: ProjectRunConfiguration[];

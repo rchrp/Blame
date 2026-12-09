@@ -80,7 +80,9 @@ function titleInstruction(
   const label =
     input.context === "quick-chat"
       ? "Quick chat request"
-      : "User story content";
+      : input.context === "epic"
+        ? "Epic goal (a larger piece of work split into user stories)"
+        : "User story content";
   return [
     `${label}:`,
     input.prompt.trim(),
