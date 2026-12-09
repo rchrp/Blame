@@ -136,6 +136,8 @@ class ScriptedModel {
     if (system.includes("# Blame Orchestrator")) {
       const title = /title: (.*)/.exec(system)?.[1]?.trim() ?? "?";
       const step = this.orchestrators.get(title)?.shift();
+      // DRIVE_DEBUG=1: what each orchestrator request read last.
+      if (process.env.DRIVE_DEBUG) console.log(`DEBUG orchestrator ${title} read: ${lastResult(body).slice(0, 400).replace(/\n/g, " ")}`);
       if (step) return { who: `orchestrator:${title}`, step };
       this.unscripted.push(`orchestrator ${title}: ${textOf(body.messages?.at(-1)?.content).slice(0, 200)}`);
       return { who: `orchestrator:${title}`, step: { tool: "end_turn", input: { action: "ask", reason: "Unscripted.", question: "(unscripted)" } } };
@@ -488,7 +490,7 @@ async function connect(port) {
 
 // ------------------------------------------------------------------ scenario
 
-const scenarioNames = ["preview", "models", "loop", "checks", "reply", "ask", "allow", "pause", "relaunch", "blocked", "conflict"];
+const scenarioNames = ["preview", "models", "loop", "checks", "reply", "ask", "allow", "pause", "relaunch", "blocked", "conflict", "host"];
 
 async function scenario(initial, options, model, projectPath, relaunch) {
   let cdp = initial;
@@ -996,6 +998,78 @@ async function scenario(initial, options, model, projectPath, relaunch) {
       check("the merge ran once allowed", (await storiesOf(epic.id))[0]?.status === "done");
     },
 
+    // A story placed on the person's computer: its reason, the approval it
+    // always asks, a worktree outside the VM, an image it read and showed,
+    // and the orchestrator's reply showing that image.
+    async host() {
+      const title = "Upscale on the Mac";
+      const reason = "Needs the Mac's Metal GPU, which the Linux VM does not have.";
+      let report = "";
+      let reportImages = 0;
+      model.stories.set("Metal upscaler", (body) => {
+        const cwd = workspaceOf(body);
+        const shown = /screenshot:([0-9a-f]{64})/.exec(JSON.stringify(body.messages ?? []))?.[1];
+        if (shown && lastToolOf(body) === "run_task") return tool("finish_task", { summary: "Upscaled sample.png with Metal; out.png is the result.", images: [{ ref: `screenshot:${shown}`, caption: "The upscaled sample" }] });
+        if (shown) return checkBuild;
+        if (cwd && existsSync(join(cwd, "upscale.js"))) {
+          // What the story's own program rendered (the drive writes it, as the program would).
+          execFileSync("node", ["-e", `require("fs").writeFileSync(process.argv[1], Buffer.from(process.argv[2], "base64"))`, join(cwd, "out.png"), samplePng()]);
+          return tool("read_code", { target: "out.png" });
+        }
+        return write("upscale.js", "export const upscale = (image) => image\n");
+      });
+      model.orchestrators.set(title, [
+        tool("create_stories", { reason: "The GPU work runs where the GPU is.", stories: [{ key: "metal", title: "Metal upscaler", brief: "Upscale sample.png with Metal and show the result.", intent: "balanced", placement: "host", placementReason: reason }] }),
+        tool("end_turn", { action: "wait", reason: "It runs on the Mac." }),
+        (body) => tool("story_report", { storyId: storyNumberIn(body, "metal") }),
+        (body) => {
+          const last = body.messages?.at(-1);
+          report = JSON.stringify(last ?? {});
+          reportImages = (report.match(/"type":"image"/g) ?? []).length;
+          return tool("approve_story", { reason: "Verified, and the image shows the result.", storyId: storyNumberIn(body, "metal") });
+        },
+        () => {
+          const ref = /screenshot:[0-9a-f]{64}/.exec(report)?.[0] ?? "screenshot:missing";
+          return tool("end_turn", { action: "finish", reason: "Merged.", summary: "The upscaler runs on the Mac's GPU.", images: [{ ref, caption: "Upscaled on the Mac" }] });
+        },
+      ]);
+      const epic = await startEpicThroughUi(title, "Upscale images on the Mac's GPU.");
+      const allowButtons = () => evaluate(`[...(${paneSelector}?.querySelectorAll("button") ?? [])].filter((b) => b.innerText.trim() === "Allow" && !b.disabled).length`);
+      await until(async () => (await allowButtons()) === 1, 60_000, "the host story waiting for Allow");
+      check("a story on the person's computer waits for their approval, even without Ask me before launching", (await storiesOf(epic.id)).length === 0);
+      check("the approval reads the reason", (await pane()).includes(reason), (await pane()).slice(-600));
+      await shot("13-host-approval");
+      await click(button("Allow", paneSelector));
+      await until(async () => (await storiesOf(epic.id)).length === 1, 30_000, "the host story after Allow");
+      const story = async () => (await storiesOf(epic.id))[0];
+      check("the story runs on this computer", (await story()).runMode === "host", JSON.stringify(await story()).slice(0, 300));
+      await until(async () => (await story()).agentStatus === "Running" || (await story()).status === "in-review", 60_000, "the host story to start");
+      const hostRoot = join(projectPath, "..", "profile", "host");
+      const worktrees = model.of("story:Metal upscaler").map((request) => request.cwd).filter(Boolean);
+      await until(async () => model.of("story:Metal upscaler").some((request) => request.cwd), 60_000, "the host story's first request");
+      const cwd = model.of("story:Metal upscaler").map((request) => request.cwd).find(Boolean) ?? worktrees[0] ?? "";
+      check("its worktree is outside the VM, under the host root", cwd.startsWith(realpathSync(hostRoot)), cwd);
+      await until(() => evaluate(`Boolean(${statsPanel}?.querySelector('[aria-label="Runs on this computer"]'))`), 10_000, "the place on the story's row").catch(() => undefined);
+      check("the epic's story row marks the story's place", await evaluate(`Boolean(${statsPanel}?.querySelector('[aria-label="Runs on this computer"]'))`));
+      await shot("14-host-running");
+      await waitState(epic.id, "finished", 240_000);
+      check("story_report gave the orchestrator the story's image", reportImages >= 1, report.slice(0, 300));
+      check("the story was merged", (await story()).status === "done");
+      await until(async () => evaluate(`Boolean(${paneSelector}?.querySelector("img"))`), 30_000, "the reply's image").catch(() => undefined);
+      check("the orchestrator's reply shows the image", await evaluate(`[...(${paneSelector}?.querySelectorAll("img") ?? [])].some((image) => image.complete && image.naturalWidth > 0)`));
+      await evaluate(`${paneSelector}?.querySelector("img")?.scrollIntoView({ block: "center" }); true`);
+      await shot("15-host-reply-image");
+      // The epic's preview, without a Blame Runtime here: it says why.
+      const previewButton = button("Preview the epic");
+      check("the finished epic, before its review, offers its preview", await evaluate(`Boolean(${previewButton})`));
+      await click(previewButton);
+      await until(async () => (await text()).includes("The epic's preview could not be prepared"), 60_000, "the epic preview's failure").catch(() => undefined);
+      const failure = await evaluate(`[...document.querySelectorAll('[role="alert"]')].map((element) => element.innerText).find((line) => line.includes("epic's preview")) ?? ""`);
+      check("without a Blame Runtime, the epic's preview says so in plain words", failure.includes("Blame Runtime is not running") && !failure.includes("ENOENT") && !failure.includes("remote method"), failure.slice(0, 300));
+      await delay(900);
+      await shot("16-epic-preview-no-runtime");
+    },
+
     // Pause all is the host's: it pauses the working agents and resumes exactly those.
     async pause() {
       const title = "Orders search";
@@ -1215,6 +1289,45 @@ async function scenario(initial, options, model, projectPath, relaunch) {
 }
 
 // The story's worktree, from its system prompt.
+/** A 64×64 gradient, as a PNG, in base64. */
+function samplePng() {
+  const { deflateSync } = createRequire(import.meta.url)("node:zlib");
+  const size = 64;
+  const rows = [];
+  for (let y = 0; y < size; y += 1) {
+    rows.push(0);
+    for (let x = 0; x < size; x += 1) rows.push(x * 4, y * 4, 200);
+  }
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k += 1) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (bytes) => {
+    let c = 0xffffffff;
+    for (const byte of bytes) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc(body));
+    return Buffer.concat([length, body, sum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(size, 0);
+  header.writeUInt32BE(size, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.from(rows))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]).toString("base64");
+}
+
 function workspaceOf(body) {
   return /cwd: ([^\\\n"]+)/.exec(JSON.stringify(body.system))?.[1];
 }
@@ -1223,10 +1336,21 @@ function workspaceOf(body) {
 function writeThenFinish(path, content, gate) {
   return async (body) => {
     const cwd = workspaceOf(body);
-    if (cwd && existsSync(join(cwd, path))) return finish(`Added ${path}.`);
+    // Its check runs before it finishes: an unverified finish is sent back.
+    if (cwd && existsSync(join(cwd, path)))
+      return lastToolOf(body) === "run_task" ? finish(`Added ${path}.`) : checkBuild;
     if (gate) await gate.wait();
     return write(path, content);
   };
+}
+
+const checkBuild = { tool: "run_task", input: { kind: "project", task: "build" } };
+
+/** The tool the agent called last (its last assistant message). */
+function lastToolOf(body) {
+  const message = [...(body.messages ?? [])].reverse().find((item) => item.role === "assistant");
+  const call = Array.isArray(message?.content) ? message.content.findLast((block) => block.type === "tool_use") : undefined;
+  return call?.name;
 }
 
 /** The number create_stories gave a story, by the drive's key, from what the orchestrator read. */
