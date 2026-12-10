@@ -768,10 +768,18 @@ async fn a_full_context_is_compacted_before_the_next_request() {
         .expect("compacted");
     let requests = world.provider.request_messages();
     assert_eq!(requests.len(), 3);
-    // The summary request is the history up to the cut, then the question.
+    // The summary request is the last request and its reply, then the
+    // question: the next turn of what the provider (or Claude Code's
+    // process) holds. The new message waits for the request after it.
+    assert_eq!(requests[1][..requests[0].len()], requests[0][..]);
+    assert!(matches!(
+        requests[1][requests[0].len()],
+        ModelMessage::Assistant(_)
+    ));
     let summary_request = user_texts(&requests[1]);
     assert_eq!(summary_request[0], "first");
     assert!(summary_request.last().unwrap().starts_with("Summarise"));
+    assert!(!summary_request.iter().any(|text| text == "second"));
     // The next request starts with the summary and keeps the tail verbatim.
     let after = &requests[2];
     assert!(user_texts(after)[0].starts_with(SUMMARY_PREAMBLE));
@@ -785,6 +793,46 @@ async fn a_full_context_is_compacted_before_the_next_request() {
     );
     assert_eq!(user_texts(after).last().unwrap(), "second");
     assert!(through < records.len() as u64);
+    check_invariants(&records, &sorted_specs());
+}
+
+#[tokio::test]
+async fn a_summary_mid_turn_follows_the_tool_results_it_was_waiting_for() {
+    let world = fresh();
+    world
+        .provider
+        .push(Script::text("first answer"))
+        .push(Script::tool_calls(&[("read", json!({ "path": "a" }))]).with_usage(big_usage()))
+        .push(Script::text("the summary"))
+        .push(Script::text("done"));
+    let mut small = config();
+    small.limits.max_context_tokens = Some(1000);
+    let session = Session::create(world.ports(), Default::default(), sid(), small)
+        .await
+        .unwrap();
+    turn(&session, "first").await;
+    turn(&session, "second").await;
+    let records = session.records().await;
+    assert!(
+        records
+            .iter()
+            .any(|r| matches!(r.body, RecordBody::ContextCompacted { .. }))
+    );
+    let requests = world.provider.request_messages();
+    assert_eq!(requests.len(), 4);
+    let (before, summary) = (&requests[1], &requests[2]);
+    // The request before, the call, its results, then the question.
+    assert_eq!(summary[..before.len()], before[..]);
+    assert!(matches!(summary[before.len()], ModelMessage::Assistant(_)));
+    assert!(matches!(
+        summary[before.len() + 1],
+        ModelMessage::ToolResults(_)
+    ));
+    assert_eq!(summary.len(), before.len() + 3);
+    let question = user_texts(summary).last().unwrap().clone();
+    assert!(question.starts_with("Summarise"));
+    // The reply and results it keeps word for word: not to be summarised again.
+    assert!(question.contains("stay word for word"));
     check_invariants(&records, &sorted_specs());
 }
 

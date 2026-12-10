@@ -3,7 +3,7 @@
 use super::{Inner, stream};
 use crate::compaction_cost::{CompactionCost, PriceRatios, Situation};
 use crate::error::EngineError;
-use crate::ports::{CachePlan, ModelRequest};
+use crate::ports::{CachePlan, ModelMessage, ModelRequest};
 use crate::projection::{View, cache_breakpoints, with_user_text};
 use crate::race::{Either, race};
 use blame_engine_protocol::catalog::Price;
@@ -49,10 +49,14 @@ pub(super) async fn compact(
             .map(|(seq, summary)| (seq, summary.to_owned()))
     };
     let mut end = through;
+    // The first try sends the whole history, as the next request would: see
+    // `request`. One that does not fit falls back to the history up to the
+    // cut, in parts if need be.
+    let mut whole = reason != Reason::Overflow;
     let mut spent = Usage::default();
     let mut attempt = 1;
     loop {
-        let request = request(inner, base.as_ref(), end).await?;
+        let request = request(inner, base.as_ref(), end, whole).await?;
         match stream::run(inner, request, None, cancel).await {
             stream::End::Reply { blocks, usage, .. } => {
                 add(&mut spent, &usage);
@@ -106,6 +110,10 @@ pub(super) async fn compact(
                 return Ok(true);
             }
             stream::End::Cancelled => return Ok(false),
+            stream::End::Failed(error) if error.kind == ErrorKind::ContextOverflow && whole => {
+                whole = false;
+                attempt = 1;
+            }
             stream::End::Failed(error) if error.kind == ErrorKind::ContextOverflow => {
                 let floor = base.as_ref().map_or(0, |(seq, _)| *seq);
                 let cut = {
@@ -253,10 +261,21 @@ fn situation(
 
 /// The request that summarises the history up to `end`, starting from
 /// `base`, the summary of what comes before.
+///
+/// With `whole`, it sends the whole history the model has read instead: the
+/// turn's last request plus the reply and results since, which the provider
+/// has just cached, the instruction joining them. On Claude Code it is also the only request the bridge can give
+/// the running process as its next turn; the history up to the cut, shorter
+/// than what that process holds, starts a new one that writes the whole
+/// history to the cache again (96k and 66k tokens written for the two
+/// summaries of a December 2026 story, about 60% of their cost). The model
+/// is told how much of the end stays word for word, so the summary does not
+/// spend output on it.
 async fn request(
     inner: &Inner,
     base: Option<&(Seq, String)>,
     end: Seq,
+    whole: bool,
 ) -> Result<ModelRequest, EngineError> {
     let mut core = inner.core.lock().await;
     let config = View::new(&core.records)
@@ -266,10 +285,14 @@ async fn request(
     let specs = inner.specs_locked(&mut core, &config).await;
     let view = View::new(&core.records);
     let base = base.map(|(seq, summary)| (*seq, summary.as_str()));
-    let messages = with_user_text(
-        view.messages_after(base, end),
-        &inner.options.compaction.instruction,
-    );
+    let instruction = &inner.options.compaction.instruction;
+    let messages = if whole && base.map(|(seq, _)| seq) == view.compacted_through() {
+        let messages = seen(view.messages());
+        let kept = replies(&messages).saturating_sub(replies(&view.messages_through(end)));
+        with_user_text(messages, &kept_note(instruction, kept))
+    } else {
+        with_user_text(view.messages_after(base, end), instruction)
+    };
     // Same system prompt, tools and leading messages as the turn's requests,
     // so the provider serves most of this one from its cache.
     Ok(ModelRequest {
@@ -287,6 +310,39 @@ async fn request(
         forced_tool: None,
         blobs: inner.ports.store.clone(),
     })
+}
+
+/// The history without what the model has not read yet: a turn's new
+/// message, a steer. Next to the instruction the model would answer it
+/// rather than summarise; it stays after the summary, the person's words
+/// word for word. Tool results stay: Claude Code's process waits for them.
+fn seen(mut messages: Vec<ModelMessage>) -> Vec<ModelMessage> {
+    if messages.len() > 1 && matches!(messages.last(), Some(ModelMessage::User(_))) {
+        messages.pop();
+    }
+    messages
+}
+
+fn replies(messages: &[ModelMessage]) -> usize {
+    messages
+        .iter()
+        .filter(|message| matches!(message, ModelMessage::Assistant(_)))
+        .count()
+}
+
+/// The instruction, told that the last `kept` replies stay after the summary.
+fn kept_note(instruction: &str, kept: usize) -> String {
+    match kept {
+        0 => instruction.to_owned(),
+        1 => format!(
+            "{instruction}\nYour last reply and what followed it stay word for word after the \
+             summary: one line about them in Current state is enough."
+        ),
+        _ => format!(
+            "{instruction}\nYour last {kept} replies and what followed them stay word for word \
+             after the summary: one line about them in Current state is enough."
+        ),
+    }
 }
 
 /// Adds the tokens and cost of one summary request to those before it.
