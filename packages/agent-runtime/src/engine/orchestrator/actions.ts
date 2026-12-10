@@ -509,16 +509,16 @@ export async function approveStory(
       "Wait for its turn to end.",
     );
   const facts = outcomeFacts(status.lastOutcome);
-  // Its finish was accepted, but no check passed on the work: the same as
-  // failing checks for a merge, whatever the agent says it ran.
-  if (facts.unverified)
+  // Its finish was accepted, but no check passed on the work (none covers
+  // it, or none can run here): it merges into the epic's branch, never the
+  // target, and the person sees it named when they review the epic.
+  // A test suite that failed on it is a failing check, whatever accepted it.
+  const unchecked = /^The test suite did not pass/u.test(facts.unverified ?? "")
+    ? undefined
+    : facts.unverified;
+  if (!facts.verified && !unchecked) {
     throw refused(
-      `${storyDisplayId(story)} is not merged: the harness did not verify its work. Its last turn finished unverified: ${facts.unverified}`,
-      "Ask for changes when its agent can run a check that would count and pass it, or reject it. When none can run here, ask the person: only they can merge it, with Approve & Merge on the story. Never offer to merge it on their word, for you cannot.",
-    );
-  if (!facts.verified) {
-    throw refused(
-      `${storyDisplayId(story)} is not merged: the harness did not verify its work (its last turn ended ${status.lastOutcome?.status ?? "with no turn"}${facts.failingChecks ? `: ${facts.failingChecks.join(", ")} still ${facts.failingChecks.length === 1 ? "fails" : "fail"}` : ""}).`,
+      `${storyDisplayId(story)} is not merged: the harness did not verify its work (its last turn ended ${status.lastOutcome?.status ?? "with no turn"}${facts.unverified ? `: ${facts.unverified}` : ""}${facts.failingChecks ? `: ${facts.failingChecks.join(", ")} still ${facts.failingChecks.length === 1 ? "fails" : "fail"}` : ""}).`,
       "Ask for changes, or reject it.",
     );
   }
@@ -575,11 +575,19 @@ export async function approveStory(
   // So does its preview, when the person opened it.
   // In the background: its dependency refresh may take minutes.
   void desk.orchestrator.previews.move(desk.epicId).catch(() => undefined);
+  if (unchecked)
+    await desk.state.change(desk.epicId, (entry) => {
+      entry.unchecked = [
+        ...(entry.unchecked ?? []).filter((item) => item.storyId !== story.id),
+        { storyId: story.id, number: storyDisplayId(story), reason: unchecked },
+      ];
+    });
   return {
     merged: true,
     number: storyDisplayId(story),
     into: outcome.merge.targetBranch,
     mergeCommit: outcome.merge.mergeCommit,
+    ...(unchecked ? { unverified: unchecked } : {}),
   };
 }
 

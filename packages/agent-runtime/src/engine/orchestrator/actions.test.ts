@@ -857,31 +857,45 @@ describe("judging stories", () => {
     });
   });
 
-  it("refuses to approve a story whose finish was accepted but whose checks never ran, like failing checks", async () => {
-    const unverified = {
-      lastOutcome: {
-        status: "completed",
-        unverified: {
-          reason:
-            "No project check passed on the final source. Could not run (the environment, not the code): typecheck.",
-        },
+  it("merges a story no check passed on, says so and keeps it for the epic's review, but never one whose suite failed", async () => {
+    const unverified = (reason: string) =>
+      ({
+        lastOutcome: { status: "completed", unverified: { reason } },
+        lastReply: "Done.",
+      }) as never;
+    const why =
+      "No project check passed on the final source. The project declares no build, lint or test that covers these changes.";
+    const { run, report, api, orchestrator } = await desk({
+      rows: [inReview("s1"), inReview("s2", { storyNumber: 2 })],
+      owned: { s1: "session-s1", s2: "session-s2" },
+      statuses: {
+        "session-s1": unverified(why),
+        "session-s2": unverified(
+          "The test suite did not pass on the final source: test.",
+        ),
       },
-      lastReply: "Done, but pnpm typecheck could not run here.",
-    } as never;
-    const { run, report, api } = await desk({
-      rows: [inReview("s1")],
-      owned: { s1: "session-s1" },
-      statuses: { "session-s1": unverified },
     });
     const answer = await report("story_report", { storyId: "US-001" });
-    assert.equal(answer.outcome, "completed");
     assert.equal(answer.verified, false);
-    assert.match(String(answer.unverified), /Could not run .*typecheck/);
-    await assert.rejects(
-      run("approve_story", { reason: "Harness-verified.", storyId: "s1" }),
-      /is not merged: the harness did not verify its work\. Its last turn finished unverified: No project check passed on the final source\./,
+    assert.equal(answer.unverified, why);
+    const merged = (await run("approve_story", {
+      reason: "The notes are right.",
+      storyId: "s1",
+    })) as { merged: boolean; unverified?: string };
+    assert.equal(merged.merged, true);
+    assert.equal(merged.unverified, why);
+    assert.equal(api.stories.get("s1")!.status, "done");
+    assert.deepEqual(
+      (orchestrator as unknown as { state: OrchestratorState }).state.peek(
+        epicId,
+      )?.unchecked,
+      [{ storyId: "s1", number: "US-001", reason: why }],
     );
-    assert.equal(api.stories.get("s1")!.status, "in-review");
+    await assert.rejects(
+      run("approve_story", { reason: "r", storyId: "s2" }),
+      /US-002 is not merged: the harness did not verify its work \(its last turn ended completed: The test suite did not pass/,
+    );
+    assert.equal(api.stories.get("s2")!.status, "in-review");
   });
 
   it("never merges anywhere but the epic's branch as this host made it, nor a story that ran Direct", async () => {

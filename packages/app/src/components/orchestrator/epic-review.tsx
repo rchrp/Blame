@@ -5,6 +5,7 @@ import {
   GitMergeIcon,
   GitPullRequestIcon,
   Loader2Icon,
+  ShieldAlertIcon,
 } from "lucide-react"
 import { toast } from "sonner"
 
@@ -27,11 +28,14 @@ export function EpicReview({
   epic,
   groups,
   state,
+  unchecked = [],
   onReviewed,
 }: {
   epic: Epic
   groups: readonly EpicBoardGroup[]
   state: EpicState | undefined
+  /** Stories merged into the epic's branch though no check passed on them. */
+  unchecked?: ReadonlyArray<{ number: string; reason: string }>
   onReviewed: () => Promise<unknown>
 }) {
   const platform = usePlatform()
@@ -106,6 +110,22 @@ export function EpicReview({
           <code className="text-foreground">{epic.branch}</code>. Review it,
           then merge it into {target} or open a pull request.
         </p>
+        {unchecked.length > 0 && (
+          <div className="grid gap-1 text-xs text-amber-700 dark:text-amber-300">
+            <p className="flex items-center gap-1.5 font-medium">
+              <ShieldAlertIcon className="size-3.5 shrink-0" />
+              Merged without a passing check
+            </p>
+            <ul className="grid gap-0.5 pl-5">
+              {unchecked.map((item, index) => (
+                <li key={index} className="break-words">
+                  <span className="font-medium">{item.number}</span>:{" "}
+                  {item.reason}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
           <Button
             size="sm"

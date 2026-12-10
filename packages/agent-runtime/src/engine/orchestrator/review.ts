@@ -94,7 +94,11 @@ export async function reviewEpic(
     throw new Error(
       "Choose the orchestrator's model first: it writes the merge's messages.",
     );
-  const summary = state.summary ?? epic.goal ?? epic.title;
+  // What the merge's messages must not hide: work no check passed on.
+  const unchecked = (entry.unchecked ?? [])
+    .map((item) => `- ${item.number}: ${item.reason}`)
+    .join("\n");
+  const summary = `${state.summary ?? epic.goal ?? epic.title}${unchecked ? `\n\nMerged into the epic without a passing check:\n${unchecked}` : ""}`;
   const checkout = await epicCheckout(git, root, branch);
   try {
     const flow = {

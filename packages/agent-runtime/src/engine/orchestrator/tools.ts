@@ -222,7 +222,7 @@ export function orchestratorTools(desk: EpicDesk): ClientTool<never>[] {
     defineTool<Inputs["approve_story"]>({
       name: "approve_story",
       description:
-        "Approve & Merge: merges a story in review whose last turn the harness verified into the epic's branch. Stories that start after it start at once: update their briefs before, not after.",
+        "Approve & Merge: merges a story in review into the epic's branch once its last turn ended completed. Failing checks are refused. A finish the harness accepted unverified (no check covers the work, or none could run here) merges too, after you read its report: the person sees it named as merged without a check when they review the epic. Stories that start after it start at once: update their briefs before, not after.",
       inputSchema: {
         type: "object",
         properties: { reason, storyId },

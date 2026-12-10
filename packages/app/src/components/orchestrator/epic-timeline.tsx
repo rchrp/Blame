@@ -30,6 +30,7 @@ import type { Epic } from "@/components/orchestrator/data/epic-data"
 import { modelIntentLabels } from "@/components/orchestrator/data/epic-model-range"
 import {
   decisionStories,
+  uncheckedReason,
   personSentence,
   type EpicEntry,
 } from "@/components/orchestrator/data/epic-transcript"
@@ -387,9 +388,10 @@ function decisionTitle(decision: Decision, epic: Epic) {
         ? `${done ? "Asked" : "Ask"} for changes${input.escalate ? " on a smarter model" : input.cheaper ? " on a cheaper model" : ""}`
         : `${done ? "Answered" : "Answer"} the agent`
     case "approve_story": {
-      const result = decision.result as { into?: string } | undefined
+      const result = decision.result as
+        { into?: string; unverified?: string } | undefined
       return done
-        ? `Approved and merged into ${result?.into ?? branch}`
+        ? `Approved and merged into ${result?.into ?? branch}${result?.unverified ? " without a passing check" : ""}`
         : `Approve and merge into ${branch}`
     }
     case "reject_story":
@@ -439,6 +441,14 @@ function DecisionDetail({ decision }: { decision: Decision }) {
       </ul>
     )
   }
+  const unchecked = uncheckedReason(decision)
+  if (unchecked)
+    return (
+      <p className="flex items-start gap-1.5 text-amber-700 dark:text-amber-300">
+        <ShieldAlertIcon className="mt-0.5 size-3.5 shrink-0" />
+        <span className="break-words">No check passed on it: {unchecked}</span>
+      </p>
+    )
   if (decision.tool === "message_story" && typeof input.message === "string")
     return (
       <blockquote className="border-l-2 pl-2 whitespace-pre-wrap text-muted-foreground">

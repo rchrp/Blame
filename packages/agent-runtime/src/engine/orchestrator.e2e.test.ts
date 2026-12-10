@@ -1030,7 +1030,7 @@ describe("the orchestrator's loop", { skip }, () => {
     assert.equal(git(build.path, "show", "main:build.js"), "process.exit(1);");
   });
 
-  it("refuses to approve a story whose finish no check passed on, sends it back, then approves it", async () => {
+  it("sends a finish no check ran on back once, then approves it and says no check passed", async () => {
     const unchecked = await newProject("unchecked");
     await open(host);
     model.stories.set("Write the guide", [
@@ -1040,9 +1040,6 @@ describe("the orchestrator's loop", { skip }, () => {
       write("guide.txt", "guide\n"),
       finish("Wrote guide.txt."),
       finish("Wrote guide.txt."),
-      // Asked for changes: it runs the build first.
-      check,
-      finish("Wrote guide.txt; the build passes."),
     ]);
     model.orchestrator.push(
       tool("create_stories", {
@@ -1057,26 +1054,21 @@ describe("the orchestrator's loop", { skip }, () => {
         ],
       }),
       tool("end_turn", { action: "wait", reason: "Writing." }),
-      tool("approve_story", { reason: "Harness-verified.", storyId: "US-001" }),
+      tool("approve_story", {
+        reason: "The guide is right.",
+        storyId: "US-001",
+      }),
       (body) => {
         assert.match(
           textOf(body.messages.at(-1)!.content),
-          /is not merged: the harness did not verify its work\. Its last turn finished unverified: No project check passed on the final source\./,
+          /"merged":\s*true[\s\S]*"unverified":\s*"No project check passed on the final source\./,
         );
-        return tool("message_story", {
-          reason: "No check ran.",
-          storyId: "US-001",
-          kind: "changes",
-          message: "Run the build before you finish.",
+        return tool("end_turn", {
+          action: "finish",
+          reason: "Written.",
+          summary: "The guide is written.",
         });
       },
-      tool("end_turn", { action: "wait", reason: "It checks." }),
-      tool("approve_story", { reason: "Verified now.", storyId: "US-001" }),
-      tool("end_turn", {
-        action: "finish",
-        reason: "Written.",
-        summary: "The guide is written.",
-      }),
     );
     const { epicId, session } = await startEpic(
       unchecked,
@@ -1119,7 +1111,6 @@ describe("the orchestrator's loop", { skip }, () => {
             "No project check passed on the final source. Checks that would count, each run whole with run_task kind project: build.",
           ],
         ],
-        [["completed", true, null]],
       ],
     );
     assert.equal(git(unchecked.path, "show", "epic/guide:guide.txt"), "guide");

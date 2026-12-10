@@ -231,6 +231,25 @@ export function openQuestion(entries: readonly EpicEntry[]) {
   return last?.kind === "end" && last.action === "ask" ? last : undefined
 }
 
+/** Why no check passed on a story the orchestrator merged anyway. */
+export function uncheckedReason(
+  entry: Extract<EpicEntry, { kind: "decision" }>
+) {
+  return entry.tool === "approve_story" && entry.state === "completed"
+    ? text(record(entry.result).unverified)
+    : undefined
+}
+
+/** The stories merged into the epic's branch without a passing check. */
+export function uncheckedMerges(entries: readonly EpicEntry[]) {
+  return entries.flatMap((entry) => {
+    if (entry.kind !== "decision") return []
+    const reason = uncheckedReason(entry)
+    const result = record(entry.result)
+    return reason ? [{ number: text(result.number) ?? "A story", reason }] : []
+  })
+}
+
 /** Story ids and numbers a decision names (its input, or what it created). */
 export function decisionStories(
   entry: Extract<EpicEntry, { kind: "decision" }>

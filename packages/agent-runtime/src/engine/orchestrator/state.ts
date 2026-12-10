@@ -90,6 +90,8 @@ export type EpicEntry = {
    * 48): the ones its reply may show, merged stories' included.
    */
   shownImages?: string[];
+  /** Stories merged into the epic's branch though no check passed on them, and why. */
+  unchecked?: Array<{ storyId: string; number: string; reason: string }>;
 };
 
 export class OrchestratorState {

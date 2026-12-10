@@ -19,7 +19,10 @@ import { openProjectPath } from "@/pages/chat/quick-chat-helpers"
 import { EngineApprovalProvider } from "@/components/chat/engine/engine-approvals"
 import type { Epic } from "@/components/orchestrator/data/epic-data"
 import { epicProblems } from "@/components/orchestrator/data/epic-problems"
-import { openQuestion } from "@/components/orchestrator/data/epic-transcript"
+import {
+  openQuestion,
+  uncheckedMerges,
+} from "@/components/orchestrator/data/epic-transcript"
 import type { useEpicConversation } from "@/components/orchestrator/data/use-epic-conversation"
 import type { EpicBoardGroup } from "./data/epic-board"
 import { EpicQuestion } from "./epic-question"
@@ -154,6 +157,7 @@ export function EpicConversation({
             epic={epic}
             groups={groups}
             state={chat.state}
+            unchecked={uncheckedMerges(chat.entries)}
             onReviewed={() => epics.reload(epic.id)}
           />
         </ConversationSurface>

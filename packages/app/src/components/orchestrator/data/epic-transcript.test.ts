@@ -9,6 +9,8 @@ import {
   epicTranscript,
   openQuestion,
   personSentence,
+  uncheckedMerges,
+  uncheckedReason,
 } from "./epic-transcript.ts"
 
 const model = { provider: "anthropic", model: "claude-sonnet-5-5" }
@@ -213,6 +215,37 @@ test("a refused approval carries the host's sentence", () => {
   assert.equal(decision?.kind === "decision" && decision.refusal, refusal)
   if (decision?.kind === "decision")
     assert.deepEqual(decisionStories(decision), [{ ref: "US-005" }])
+})
+
+test("a merge no check passed on names the story and why", () => {
+  seq = 0
+  const why = "No project check passed on the final source."
+  const result = entries([
+    ...open("t1", [{ type: "text", text: "go" }]),
+    ...call(
+      "t1",
+      "c1",
+      "approve_story",
+      { reason: "Right", storyId: "US-001" },
+      "completed",
+      JSON.stringify({ merged: true, number: "US-001", unverified: why })
+    ),
+    ...call(
+      "t1",
+      "c2",
+      "approve_story",
+      { reason: "Right", storyId: "US-002" },
+      "completed",
+      JSON.stringify({ merged: true, number: "US-002" })
+    ),
+  ])
+  const [first, second] = result.filter((entry) => entry.kind === "decision")
+  assert.equal(first?.kind === "decision" && uncheckedReason(first), why)
+  assert.equal(
+    second?.kind === "decision" && uncheckedReason(second),
+    undefined
+  )
+  assert.deepEqual(uncheckedMerges(result), [{ number: "US-001", reason: why }])
 })
 
 test("a call waiting for Allow, and one the person denied", () => {
