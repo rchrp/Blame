@@ -228,6 +228,11 @@ impl TaskRunner {
                 "Symbolic analysis requires workspace symbol resolution.",
             ),
             Some("inspect") => self.inspect(input, &context.signal),
+            // Waits on a detached job: never takes a command's turn.
+            Some("wait") => match super::wait::request(input, &self.root) {
+                Ok(request) => super::wait::wait(&request, &context.signal),
+                Err(message) => blocked("input", message),
+            },
             Some("dependency") => self.dependency(input, context),
             Some("project") => self.project(input, context),
             _ => self.command(input, context, replace_files),

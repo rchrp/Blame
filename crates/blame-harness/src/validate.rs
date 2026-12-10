@@ -849,6 +849,38 @@ fn default_run_task_schema() -> Schema {
         ],
         refine: None,
     };
+    let wait = Schema::Object {
+        fields: vec![
+            ("kind", Schema::Literal("wait"), false),
+            (
+                "pid",
+                Schema::Int {
+                    min: Some((1, true)),
+                    max: Some(i64::from(u32::MAX)),
+                },
+                true,
+            ),
+            ("file", Schema::Str { min: 1, max: 4_096 }, true),
+            ("match", Schema::Str { min: 1, max: 1_000 }, true),
+            (
+                "from",
+                Schema::Pattern {
+                    pattern: r"^\d+$",
+                    display: r"/^\d+$/u",
+                },
+                true,
+            ),
+            (
+                "minutes",
+                Schema::Int {
+                    min: Some((1, true)),
+                    max: Some(30),
+                },
+                true,
+            ),
+        ],
+        refine: None,
+    };
     let project = Schema::Object {
         fields: vec![
             ("kind", Schema::Literal("project"), false),
@@ -899,6 +931,7 @@ fn default_run_task_schema() -> Schema {
         key: "kind",
         options: vec![
             ("inspect", inspect),
+            ("wait", wait),
             ("project", project),
             ("command", command),
             ("dependency", dependency),

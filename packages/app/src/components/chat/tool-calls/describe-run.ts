@@ -47,6 +47,34 @@ export function describeCommand(source: ToolCallSource): ToolCallView {
     }
   }
 
+  if (kind === "wait") {
+    // A detached job followed without spending turns: what it waited on,
+    // why it stopped, and the end of the job's log.
+    const file = record(data.file)
+    const reason = str(data.reason)
+    const pid = num(input.pid)
+    const path = str(input.file)
+    const target = [path, str(input.match) ? `for “${str(input.match)}”` : undefined, pid ? `process ${pid}` : undefined]
+      .filter(Boolean)
+      .join(" · ")
+    const reasonChip: ToolCallChip | undefined =
+      reason === "matched"
+        ? { label: "Line found", tone: "success" }
+        : reason === "exited"
+          ? { label: "Process ended" }
+          : reason === "timeout"
+            ? { label: "Still running" }
+            : undefined
+    return {
+      family: "command",
+      verb: source.running ? "Waiting on" : "Waited on",
+      target: { text: target || "a job", mono: true },
+      chips: [...(reasonChip ? [reasonChip] : []), ...statusChips(harness, undefined, duration)],
+      bodies: withError(harness, terminal(undefined, str(file.tail) ? { text: str(file.tail)!, truncated: false } : undefined, undefined)),
+      failed: Boolean(harness?.failed),
+    }
+  }
+
   if (kind === "inspect") {
     // An ended run reads as its result: the output and exit code are the command's.
     const ended = harnessResult(data.completed)

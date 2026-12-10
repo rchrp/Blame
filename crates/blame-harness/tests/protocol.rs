@@ -462,6 +462,50 @@ fn drops_workspaces_idle_past_the_limit_and_keeps_one_serving_a_request() {
     assert!(run_known(&harness, &root, "busy"));
 }
 
+/// A job detached by a command is followed by a wait on its pid and log,
+/// which returns when the job writes its end marker and leaves the log's end.
+#[cfg(unix)]
+#[test]
+fn a_wait_follows_a_detached_job_to_its_end() {
+    let workspace = Workspace::new("wait-detached", &[("a.txt", b"a")]);
+    let root = workspace.root();
+    let harness = Harness::default();
+    let started = command(
+        &harness,
+        &root,
+        "wait",
+        "nohup sh -c 'echo working; sleep 3; echo JOB EXIT 0' > job.log 2>&1 & echo $!",
+    );
+    let output = started
+        .get("data")
+        .and_then(|data| data.get("output"))
+        .and_then(Json::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let pid: f64 = output.trim().parse().expect("the job's pid");
+    let begun = std::time::Instant::now();
+    let request = obj! {
+        "tool" => "run_task", "workspaceRoot" => root.as_str(),
+        "input" => obj! { "kind" => "wait", "pid" => pid, "file" => "job.log", "match" => "^JOB EXIT", "minutes" => 1.0 },
+        "taskContract" => obj! { "session_id" => "wait", "environment" => obj! { "isolated" => true, "managedPreview" => false } },
+    };
+    let result = harness.execute(&request, &Signal::default()).unwrap();
+    let data = result.get("data").expect("data");
+    let field = |value: &Json, key: &str| value.get(key).and_then(Json::as_str).map(str::to_string);
+    assert_eq!(
+        field(data, "reason").as_deref(),
+        Some("matched"),
+        "{}",
+        result.stringify()
+    );
+    let file = data.get("file").expect("file");
+    assert_eq!(field(file, "matchedLine").as_deref(), Some("JOB EXIT 0"));
+    assert!(field(file, "tail").unwrap_or_default().contains("working"));
+    let waited = begun.elapsed();
+    assert!(waited >= std::time::Duration::from_secs(1), "{waited:?}");
+    assert!(waited < std::time::Duration::from_secs(20), "{waited:?}");
+}
+
 #[cfg(unix)]
 #[test]
 fn keeps_the_most_recently_used_workspaces_up_to_the_limit() {

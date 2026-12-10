@@ -175,6 +175,26 @@ test("an ended run reads as its command's result", () => {
   assert.match(String((failed.bodies[0] as { output?: string }).output), /1 failing/)
 })
 
+test("a wait on a detached job says what ended it and shows the log's end", () => {
+  const matched = view(
+    "run_task",
+    { kind: "wait", file: "/tmp/p9/stages.log", match: "HEVC EXIT", pid: 4242 },
+    {
+      status: "ok",
+      data: {
+        reason: "matched",
+        waitedSeconds: 1260,
+        process: { pid: 4242, running: false },
+        file: { path: "/tmp/p9/stages.log", matchedLine: "HEVC EXIT 0", tail: "60/60 done\nHEVC EXIT 0", cursor: "9120" },
+      },
+    }
+  )
+  assert.equal(row(matched), "Waited on /tmp/p9/stages.log · for “HEVC EXIT” · process 4242 Line found 1.3 s")
+  assert.deepEqual(matched.bodies[0], { type: "terminal", command: undefined, cwd: undefined, output: "60/60 done\nHEVC EXIT 0", exitCode: undefined, truncated: false })
+  const running = view("run_task", { kind: "wait", pid: 4242 }, undefined, true)
+  assert.equal(row(running), "Waiting on process 4242")
+})
+
 test("a check that waited for a turn says how long", () => {
   const result = view(
     "run_task",

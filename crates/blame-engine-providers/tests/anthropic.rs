@@ -667,7 +667,7 @@ async fn a_tool_schema_with_a_top_level_union_reaches_anthropic_as_one_object() 
     assert_eq!(sent["required"], json!(["kind"]));
     assert_eq!(
         sent["properties"]["kind"]["enum"],
-        json!(["inspect", "project", "command", "dependency"])
+        json!(["inspect", "wait", "project", "command", "dependency"])
     );
     // A schema without one goes as it is.
     assert_eq!(

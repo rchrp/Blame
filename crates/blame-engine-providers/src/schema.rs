@@ -294,9 +294,14 @@ mod tests {
                 "command",
                 "cursor",
                 "cwd",
+                "file",
+                "from",
                 "kind",
+                "match",
+                "minutes",
                 "packagePath",
                 "packages",
+                "pid",
                 "run",
                 "task",
                 "until",
@@ -308,19 +313,20 @@ mod tests {
         assert_eq!(kind["type"], "string");
         assert_eq!(
             kind["enum"],
-            json!(["inspect", "project", "command", "dependency"])
+            json!(["inspect", "wait", "project", "command", "dependency"])
         );
         assert_eq!(kind.get("const"), None);
         assert_eq!(
             kind["description"],
             "inspect: Waits on a command run_task started; it does not run a new command.\n\
+             wait: Waits, running nothing, on a job you detached (nohup … &) until its process ends, a new line of its log matches, or the minutes run out; use it instead of sleep commands to follow a long job.\n\
              dependency: Node package.json dependencies only; use command for other package managers."
         );
 
         // A property two branches give the same schema keeps it as is.
         assert_eq!(
             flat["properties"]["packagePath"],
-            original["oneOf"][1]["properties"]["packagePath"]
+            original["oneOf"][2]["properties"]["packagePath"]
         );
         assert_eq!(
             flat["properties"]["run"],
@@ -336,7 +342,14 @@ mod tests {
         assert_eq!(flat["additionalProperties"], json!(false));
         assert_eq!(
             flat["properties"]["kind"]["enum"],
-            json!(["analyze", "inspect", "project", "command", "dependency"])
+            json!([
+                "analyze",
+                "inspect",
+                "wait",
+                "project",
+                "command",
+                "dependency"
+            ])
         );
         // The analyze branch's nested `anyOf` stays below the top.
         assert!(
