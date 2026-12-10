@@ -35,7 +35,7 @@ export const settingsNavGroups: SettingsNavGroup[] = [
   {
     sections: [
       {
-        description: "Appearance, windows and notifications.",
+        description: "Appearance, windows, notifications and power.",
         icon: Settings2Icon,
         id: "general",
         title: "General",
@@ -161,6 +161,12 @@ export const settingsSearchEntries: SettingsSearchEntry[] = [
     "system-notifications",
     "System notifications",
     "alerts notify desktop attention"
+  ),
+  entry(
+    "general",
+    "keep-awake",
+    "Keep computer awake",
+    "sleep standby caffeinate power battery mac agents working"
   ),
   entry(
     "account",

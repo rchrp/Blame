@@ -338,7 +338,7 @@ export type SystemNotificationsClient = {
 // The app's presence outside its window: title, dock/taskbar badge and
 // attention requests.
 export type AppStatusClient = {
-  setActivity(input: { running: number }): Promise<void>
+  setActivity(input: { running: number; keepAwake?: boolean }): Promise<void>
   requestAttention(): Promise<void>
 }
 

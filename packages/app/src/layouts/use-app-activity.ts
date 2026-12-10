@@ -6,11 +6,13 @@ import { quickChatSelectedEvent } from "@/components/chat/data/quick-chat-data"
 import { useQuickChatStore } from "@/components/chat/data/quick-chat-store"
 import { navigate } from "@/components/navigation/navigation"
 import { usePlatform, type NotificationTarget } from "@/context/platform"
+import { useKeepAwake } from "@/lib/keep-awake"
 
 // Keeps Blame's presence outside its window in step with the agents: a live
 // window title, a dock/taskbar badge while agents work, an attention request
-// when one finishes in the background, and notifications that open the
-// right story or chat when clicked.
+// when one finishes in the background, notifications that open the right
+// story or chat when clicked, and, when the person asked for it, a computer
+// that does not go to sleep while agents work.
 export function useAppActivity() {
   const platform = usePlatform()
   const runningStories = useBacklogSelector((backlog) =>
@@ -18,6 +20,7 @@ export function useAppActivity() {
   )
   const quickChats = useQuickChatStore()
   const running = runningStories + quickChats.runningCount
+  const [keepAwake] = useKeepAwake()
   const previousRunning = React.useRef(running)
   const setActiveChat = quickChats.setActiveId
 
@@ -25,11 +28,13 @@ export function useAppActivity() {
     const previous = previousRunning.current
     previousRunning.current = running
     document.title = running ? `● Blame — ${agentsLabel(running)}` : "Blame"
-    void platform.appStatus?.setActivity({ running }).catch(() => undefined)
+    void platform.appStatus
+      ?.setActivity({ running, keepAwake })
+      .catch(() => undefined)
     if (running < previous && !document.hasFocus()) {
       void platform.appStatus?.requestAttention().catch(() => undefined)
     }
-  }, [platform.appStatus, running])
+  }, [keepAwake, platform.appStatus, running])
 
   React.useEffect(() => {
     return platform.systemNotifications?.onClick?.((target) =>

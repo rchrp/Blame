@@ -2,6 +2,7 @@ import { BellIcon, BellOffIcon, SlidersVerticalIcon } from "lucide-react"
 
 import { PersonalizationSlider } from "@/components/personalization/personalization-slider"
 import { Button } from "@/components/ui/button"
+import { Switch } from "@/components/ui/switch"
 import {
   Popover,
   PopoverContent,
@@ -17,6 +18,7 @@ import {
   personalizationOrder,
   type Ambition,
 } from "@/lib/personalization"
+import { useKeepAwake } from "@/lib/keep-awake"
 import { useSystemNotificationsEnabled } from "@/lib/system-notifications"
 import { usePersonalization } from "@/lib/use-personalization"
 import { useConversationAmbition } from "@/lib/use-conversation-ambition"
@@ -28,7 +30,8 @@ export type AmbitionScope = {
 }
 
 // The floating menu of the composer: the four settings, with the ambition
-// of this story or conversation, and the notifications bell on the desktop.
+// of this story or conversation, and on the desktop the notifications bell
+// and the switch that keeps the computer awake.
 export function PersonalizationMenu({ ambition }: { ambition: AmbitionScope }) {
   return (
     <Popover>
@@ -107,7 +110,28 @@ function PersonalizationMenuBody({ ambition }: { ambition: AmbitionScope }) {
           />
         )
       )}
+      <KeepAwakeSwitch />
     </>
+  )
+}
+
+// The same setting as the one in Settings, shown where the desktop has it.
+function KeepAwakeSwitch() {
+  const platform = usePlatform()
+  const [enabled, setEnabled] = useKeepAwake()
+  if (!platform.appStatus) return null
+  return (
+    <label className="grid cursor-pointer grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 border-t pt-3">
+      <span className="text-sm font-medium">Keep computer awake</span>
+      <Switch
+        aria-label="Keep the computer awake while agents work"
+        checked={enabled}
+        onCheckedChange={setEnabled}
+      />
+      <span className="col-span-2 text-xs text-pretty text-muted-foreground">
+        While agents work, the computer does not go to sleep.
+      </span>
+    </label>
   )
 }
 

@@ -262,7 +262,7 @@ export type SystemNotifications = {
 };
 
 export type AppStatus = {
-  setActivity(input: { running: number }): Promise<void>;
+  setActivity(input: { running: number; keepAwake?: boolean }): Promise<void>;
   requestAttention(): Promise<void>;
 };
 

@@ -3,12 +3,14 @@ import {
   BrowserWindow,
   ipcMain,
   Notification,
+  powerSaveBlocker,
   type WebContents,
 } from "electron";
 
 // Keeps the app's presence outside its window in sync with what the agents
 // do: window title, dock/taskbar badge, attention requests, and system
-// notifications that open the right place when clicked.
+// notifications that open the right place when clicked, and a computer kept
+// awake while agents work when the person turned that on.
 
 export type NotificationTarget = {
   pathname: string;
@@ -25,6 +27,10 @@ type AppActivityOptions = {
 // Agents running per window: each window shows its own count in its title,
 // the dock badge shows them all.
 const runningByWindow = new Map<number, number>();
+// Windows whose agents should keep the computer awake: those with agents
+// running and the setting on.
+const awakeWindows = new Set<number>();
+let sleepBlocker: number | undefined;
 
 export function registerAppActivityIpc(options: AppActivityOptions) {
   ipcMain.handle("notifications:show", (event, input) =>
@@ -81,10 +87,15 @@ function setActivity(
   if (!runningByWindow.has(sender.id)) {
     sender.once("destroyed", () => {
       runningByWindow.delete(sender.id);
+      awakeWindows.delete(sender.id);
       app.setBadgeCount(totalRunning());
+      updateSleepBlocker();
     });
   }
   runningByWindow.set(sender.id, running);
+  if (running && record.keepAwake === true) awakeWindows.add(sender.id);
+  else awakeWindows.delete(sender.id);
+  updateSleepBlocker();
   // Dock badge on macOS, launcher badge on supported Linux desktops.
   if (process.platform !== "win32") app.setBadgeCount(totalRunning());
   // Windows has no numeric badge: an indeterminate taskbar progress shows
@@ -93,6 +104,20 @@ function setActivity(
     window?.setProgressBar(running ? 2 : -1, {
       mode: running ? "indeterminate" : "none",
     });
+}
+
+// Stops the system from sleeping when idle; the display may still turn off.
+// A closed lid on battery still puts a Mac to sleep.
+function updateSleepBlocker() {
+  const wanted = awakeWindows.size > 0;
+  const holding =
+    sleepBlocker !== undefined && powerSaveBlocker.isStarted(sleepBlocker);
+  if (wanted && !holding) {
+    sleepBlocker = powerSaveBlocker.start("prevent-app-suspension");
+  } else if (!wanted && sleepBlocker !== undefined) {
+    if (holding) powerSaveBlocker.stop(sleepBlocker);
+    sleepBlocker = undefined;
+  }
 }
 
 function requestAttention(window: BrowserWindow | undefined) {
