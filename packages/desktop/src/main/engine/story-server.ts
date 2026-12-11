@@ -4,6 +4,7 @@
 
 import type {
   EngineHostMethod,
+  StoryServerMachine,
   StoryStartStep,
 } from "@blame/agent-runtime/engine-protocol";
 import { BlameServerClient } from "../../server/server-client.ts";
@@ -35,6 +36,8 @@ export type ServerInfo = {
   version: string;
   /** A Cloud Sandbox's: the path its story's agent works in. */
   workspace?: string;
+  /** Its system and hardware; a server of before does not say. */
+  machine?: StoryServerMachine;
 };
 
 export class StoryServer {

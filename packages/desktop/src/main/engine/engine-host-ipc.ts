@@ -15,6 +15,8 @@ import {
   type EngineHostEvent,
   type EngineHostInput,
   type EngineHostResult,
+  engineErrorFrom,
+  engineErrorPayload,
   isEngineHostMessage,
   type EngineHostMessage,
   type EngineHostMethod,
@@ -188,7 +190,7 @@ class EngineHostProcess {
     if (message.kind === "response") {
       const pending = this.pending.get(message.id);
       this.pending.delete(message.id);
-      if (message.error) pending?.reject(new Error(message.error.message));
+      if (message.error) pending?.reject(engineErrorFrom(message.error));
       else pending?.resolve(message.result);
       return;
     }
@@ -219,9 +221,7 @@ class EngineHostProcess {
       child.postMessage({
         kind: "desktop-response",
         id: message.id,
-        error: {
-          message: error instanceof Error ? error.message : String(error),
-        },
+        error: engineErrorPayload(error),
       } satisfies EngineHostMessage);
     } finally {
       this.desktopRequests.delete(message.id);

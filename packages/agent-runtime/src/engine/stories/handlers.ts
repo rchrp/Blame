@@ -3,6 +3,7 @@
 
 import type { EngineStoryMethods } from "../story-protocol.js";
 import type { StoryService } from "./service.js";
+import { readStoryGit } from "./story-git.js";
 
 type StoryHandlers = {
   [M in keyof EngineStoryMethods]: (
@@ -80,5 +81,6 @@ export function storyHandlers(
     storyRewind: person(({ storyId, to, restoreWorkspace }) =>
       service().rewind(storyId, to, restoreWorkspace),
     ),
+    storyGit: ({ storyId, args }) => readStoryGit(service(), storyId, args),
   };
 }

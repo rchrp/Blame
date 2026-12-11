@@ -11,9 +11,12 @@ import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
 import type { EngineClient } from "@blame/engine-client";
 import {
+  engineErrorFrom,
+  engineErrorPayload,
   orchestratorWakeText,
   type Epic,
   type OrchestratorSettings,
+  type StoryServerSummary,
 } from "../protocol.js";
 import {
   fakeApi,
@@ -27,6 +30,7 @@ import {
   type Status,
 } from "../stories/stories-fakes.test.js";
 import { idleSignature, idleTold } from "./board.js";
+import { epicHold } from "./gate.js";
 import { parseEpic } from "./epics.js";
 import { launchApproval } from "./placement.js";
 import { Orchestrator } from "./service.js";
@@ -2435,5 +2439,273 @@ describe("what holds when things go wrong", () => {
     await stories.refresh("a");
     await orchestrator.epicState(epicId);
     assert.deepEqual(Object.values(await heard()), ["s2"]);
+  });
+});
+
+describe("stories on the person's servers", () => {
+  const rtx: StoryServerSummary = {
+    runnerId: "server:rtx",
+    name: "rtx-box",
+    state: "connected",
+    machine: {
+      os: "Ubuntu 24.04",
+      arch: "x64",
+      memoryGb: 64,
+      gpus: [{ name: "NVIDIA GeForce RTX 5070 Ti", memoryMb: 16_303 }],
+    },
+  };
+  const away: StoryServerSummary = {
+    runnerId: "server:away",
+    name: "old-box",
+    state: "unreachable",
+    reason: "SSH timed out",
+  };
+  type Relayed = { runnerId: string; method: string; input: unknown };
+  // The app's relay to the servers' engine hosts: each call is noted and
+  // answered by `answers`, a method it has none for fails the test.
+  function servers(
+    fake: Awaited<ReturnType<typeof desk>>["fake"],
+    answers: Record<string, (input: never) => unknown> = {},
+  ) {
+    const calls: Relayed[] = [];
+    Object.assign(fake.host.desktop, {
+      storyServers: async () => [rtx, away],
+      storyServerCall: async (call: Relayed) => {
+        calls.push(call);
+        const answer = answers[call.method];
+        if (!answer) throw new Error(`unexpected ${call.method} on a server`);
+        return answer(call.input as never);
+      },
+    });
+    return calls;
+  }
+  const onServer = (fields: Record<string, unknown> = {}) =>
+    inReview("s1", {
+      runnerId: "server:rtx",
+      runMode: "local-container",
+      workspaceMode: "local-container",
+      worktree: "/srv/blame/w/s1",
+      ...fields,
+    });
+  const serverStatus = (fields: Record<string, unknown> = {}) => [
+    {
+      session: "session-s1",
+      exists: true,
+      running: false,
+      turnRunning: false,
+      turns: 1,
+      models: [],
+      lastOutcome: { status: "completed" },
+      lastReply: "Trained on the GPU.",
+      endedTurns: [{ turn: "g1", outcome: { status: "completed" } }],
+      ...fields,
+    },
+  ];
+  const serverGit = (input: { args: string[] }) => {
+    const [command] = input.args;
+    if (command === "diff" && input.args.includes("--name-status"))
+      return "M\tsrc/train.py\n";
+    if (command === "diff")
+      return "diff --git a/src/train.py b/src/train.py\n+cuda()\n";
+    return "";
+  };
+
+  it("places a story on a connected server the board lists, only with a reason, and has it start there now", async () => {
+    // Cloud Sandbox, where no epic story starts: a server is still a place.
+    const { run, report, api, fake } = await desk({
+      runMode: "vercel-compose",
+    });
+    const calls = servers(fake, { storyRefresh: () => null });
+    const board = await report("epic_board", {});
+    const environments = board.environments as {
+      servers: Array<{ name: string; state: string; machine: string }>;
+    };
+    assert.deepEqual(
+      environments.servers.map((server) => [server.name, server.state]),
+      [
+        ["rtx-box", "connected"],
+        ["old-box", "unreachable"],
+      ],
+    );
+    assert.match(environments.servers[0]!.machine, /RTX 5070 Ti \(16 GB\)/);
+    const gpu = newStory({
+      key: "gpu",
+      placement: "server",
+      server: "rtx-box",
+    });
+    await assert.rejects(
+      run("create_stories", { reason: "r", stories: [gpu] }),
+      /one of the person's servers without saying why/,
+    );
+    await assert.rejects(
+      run("create_stories", {
+        reason: "r",
+        stories: [{ ...gpu, server: "nope", placementReason: "CUDA." }],
+      }),
+      /names no server of the person's \(nope\)\. Use a name epic_board lists in environments\.servers: rtx-box, old-box\./,
+    );
+    await assert.rejects(
+      run("create_stories", {
+        reason: "r",
+        stories: [{ ...gpu, server: "old-box", placementReason: "CUDA." }],
+      }),
+      /old-box is not connected now \(SSH timed out\)/,
+    );
+    const answer = (await run("create_stories", {
+      reason: "r",
+      stories: [{ ...gpu, placementReason: "Needs CUDA." }],
+    })) as {
+      created: Array<{ id: string; placement?: string; server?: string }>;
+    };
+    assert.equal(answer.created[0]!.placement, "server");
+    assert.equal(answer.created[0]!.server, "rtx-box");
+    const stored = api.stories.get(answer.created[0]!.id)!;
+    assert.equal(stored.runnerId, "server:rtx");
+    assert.equal(stored.runMode, "local-container");
+    // Its server reads the project now, and starts it: this computer never.
+    assert.deepEqual(calls, [
+      {
+        runnerId: "server:rtx",
+        method: "storyRefresh",
+        input: { projectId: "a" },
+      },
+    ]);
+    assert.equal(
+      launchApproval(
+        "create_stories",
+        { stories: [{ key: "gpu", placement: "server" }] },
+        false,
+      ),
+      undefined,
+    );
+  });
+
+  it("reads a server's story there, wakes on its ended turn, and merges it here", async () => {
+    const { run, report, orchestrator, fake } = await desk({
+      rows: [onServer()],
+    });
+    let approved: unknown;
+    const calls = servers(fake, {
+      status: () => serverStatus(),
+      storyGit: serverGit,
+      storyApprove: (input) => {
+        approved = input;
+        return {
+          story: { ...onServer(), status: "done" },
+          merge: { targetBranch: epicBranch, mergeCommit: "m1" },
+          repositoryRoot: "/a",
+        };
+      },
+    });
+    // Its ended turn is found on the server: the orchestrator wakes for it.
+    assert.equal((await orchestrator.epicState(epicId)).unreported, 1);
+    const answer = await report("story_report", { storyId: "s1" });
+    assert.equal(answer.reply, "Trained on the GPU.");
+    assert.deepEqual(answer.files, [
+      { path: "src/train.py", change: "modified" },
+    ]);
+    assert.match(
+      (await run("story_diff", { storyId: "s1" })) as string,
+      /\+cuda\(\)/,
+    );
+    const status = calls.find((call) => call.method === "status")!;
+    assert.deepEqual(status, {
+      runnerId: "server:rtx",
+      method: "status",
+      input: { sessions: ["session-s1"], location: "host" },
+    });
+    const merged = await run("approve_story", { reason: "r", storyId: "s1" });
+    assert.equal((merged as { mergeCommit: string }).mergeCommit, "m1");
+    assert.equal((approved as { storyId: string }).storyId, "s1");
+    // Nothing of it was read on this computer's engine: that would end its turn there.
+    assert.equal(
+      fake.calls.some(
+        ({ method, input }) =>
+          method === "status" && JSON.stringify(input).includes("session-s1"),
+      ),
+      false,
+    );
+  });
+
+  it("sends the orchestrator's messages to the server, and reads a conflict of its merge as one", async () => {
+    const { run, fake } = await desk({ rows: [onServer()] });
+    const conflict = new Error("Merging conflicts in src/train.py.");
+    conflict.name = "StoryMergeConflictError";
+    Object.assign(conflict, {
+      files: ["src/train.py"],
+      code: "story-merge-conflict",
+    });
+    const calls = servers(fake, {
+      status: () => serverStatus(),
+      storySend: () => ({ ...onServer(), status: "in-progress" }),
+      // As it crosses from the app's main process to the engine host.
+      storyApprove: () => {
+        throw engineErrorFrom(engineErrorPayload(conflict));
+      },
+    });
+    await assert.rejects(
+      run("approve_story", { reason: "r", storyId: "s1" }),
+      /conflict with what the epic's branch epic\/checkout-flow already has \(src\/train\.py\)/,
+    );
+    await run("message_story", {
+      reason: "r",
+      storyId: "s1",
+      kind: "changes",
+      message: "Merge the epic's branch.",
+    });
+    const send = calls.find((call) => call.method === "storySend")!;
+    assert.equal(send.runnerId, "server:rtx");
+    assert.deepEqual(
+      {
+        storyId: (send.input as { storyId: string }).storyId,
+        origin: (send.input as { origin: string }).origin,
+        text: (send.input as { message: { text: string } }).message.text,
+      },
+      {
+        storyId: "s1",
+        origin: "orchestrator",
+        text: "Merge the epic's branch.",
+      },
+    );
+  });
+
+  it("starts a story placed on a server while its epic is active, holds it while paused, and holds any other one elsewhere", () => {
+    const epic = (status: Epic["status"]) =>
+      ({ id: epicId, status }) as unknown as Epic;
+    const story = { epicId };
+    assert.equal(
+      epicHold({
+        story,
+        ready: true,
+        entry: undefined,
+        epic: epic("active"),
+        runner: "server:rtx",
+      }),
+      undefined,
+    );
+    assert.deepEqual(
+      epicHold({
+        story,
+        ready: true,
+        entry: undefined,
+        epic: epic("paused"),
+        runner: "server:rtx",
+      }),
+      { kind: "epic", epicId, hold: "paused" },
+    );
+    assert.deepEqual(
+      epicHold({
+        story,
+        ready: true,
+        entry: undefined,
+        epic: undefined,
+        runner: "server:rtx",
+      }),
+      { kind: "epic", epicId, hold: "unknown" },
+    );
+    assert.deepEqual(
+      epicHold({ story, ready: true, entry: undefined, epic: epic("active") }),
+      { kind: "epic", epicId, hold: "elsewhere" },
+    );
   });
 });

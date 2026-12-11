@@ -17,11 +17,9 @@ import type {
   EpicSpend,
   OrchestratorToolInputs,
   StoryRequestedModel,
-  StoryRunMode,
   StoryWaitReason,
 } from "../protocol.js";
-import { storyApi } from "../stories/api.js";
-import { hostStoryWorking, initializationDecision } from "../stories/queue.js";
+import { hostStoryWorking } from "../stories/queue.js";
 import type { StoryService } from "../stories/service.js";
 import {
   storyDisplayId,
@@ -36,7 +34,13 @@ import {
   replyImages,
   reportOutput,
 } from "./images.js";
-import { storyEnvironments } from "./placement.js";
+import {
+  isolatedRunMode,
+  placementOf,
+  serverPlacements,
+  storyEnvironments,
+} from "./placement.js";
+import { personServers, runnerOf, storyGit } from "./server-stories.js";
 import { diffOfStory, filesOfStory } from "./story-diff.js";
 import { waitNow, waitWords } from "./gate.js";
 import type { EpicReading } from "./reading.js";
@@ -77,6 +81,8 @@ export async function epicBoard(desk: EpicDesk) {
   );
   const spend = await look.spend();
   const entry = await desk.state.get(desk.epicId);
+  const servers = await personServers(desk.stories.context().desktop);
+  const runner = runnerOf(desk.stories);
   const shown: Array<{ storyId: string; session: string; turn: string }> = [];
   const rows = await Promise.all(
     stories.map(async (story) => {
@@ -107,7 +113,7 @@ export async function epicBoard(desk: EpicDesk) {
             }
           : {}),
         ...(story.modelIntent ? { intent: story.modelIntent } : {}),
-        ...(story.runMode === "host" ? { placement: "host" } : {}),
+        ...placementOf(story, servers, runner),
         model: modelName(story),
         turns: status?.turns ?? turnCount(story),
         ...(status?.lastOutcome
@@ -139,7 +145,7 @@ export async function epicBoard(desk: EpicDesk) {
     stories: rows,
     counts: epicCounts(stories, starting),
     spend: spendFacts(spend),
-    environments: storyEnvironments(),
+    environments: storyEnvironments(servers),
   };
 }
 
@@ -181,15 +187,25 @@ export async function createStories(
         `Story ${story.key} has no title or no brief.`,
         "Give both.",
       );
-    if (story.placement === "host" && !story.placementReason?.trim())
+    const where =
+      story.placement === "server"
+        ? "one of the person's servers"
+        : "the person's computer";
+    if (
+      (story.placement === "host" || story.placement === "server") &&
+      !story.placementReason?.trim()
+    )
       throw refused(
-        `Story ${story.key} would run on the person's computer without saying why.`,
+        `Story ${story.key} would run on ${where} without saying why.`,
         "Give placementReason: the hardware or system it needs.",
       );
-    if (story.placement === "host" && story.hold)
+    if (
+      (story.placement === "host" || story.placement === "server") &&
+      story.hold
+    )
       throw refused(
-        `Story ${story.key} would wait on the person's computer.`,
-        "Create a host story queued, when it can start, so the person approves it then.",
+        `Story ${story.key} would wait on ${where}.`,
+        `Create a ${story.placement} story queued, when it can start, so the person approves it then.`,
       );
   }
   for (const story of batch)
@@ -208,11 +224,21 @@ export async function createStories(
         );
     }
   const order = dependencyOrder(batch);
+  const onServers = batch.some((story) => story.placement === "server")
+    ? serverPlacements(
+        batch,
+        await personServers(desk.stories.context().desktop),
+      )
+    : new Map<string, string>();
   // A host story needs no preview environment: only the isolated ones ask.
-  const isolated = batch.filter((story) => story.placement !== "host");
+  const isolated = batch.filter(
+    (story) => !story.placement || story.placement === "isolated",
+  );
   const runMode = isolated.some((story) => !story.hold)
     ? await isolatedRunMode(desk, epic)
     : await isolatedRunMode(desk, epic).catch(() => undefined);
+  // A server's Docker runs its stories, whatever the person's run mode.
+  if (onServers.size) await isolatedRunMode(desk, epic, true);
   await epicBranchReady(desk, look);
   const pool = await modelPool(desk, epic);
   const created = new Map<string, HostStory>();
@@ -233,9 +259,14 @@ export async function createStories(
       targetBranch: epic.branch,
       ...(story.placement === "host"
         ? { runMode: "host" as const }
-        : runMode
-          ? { runMode }
-          : {}),
+        : onServers.has(story.key)
+          ? {
+              runMode: "local-container" as const,
+              runnerId: onServers.get(story.key),
+            }
+          : runMode
+            ? { runMode }
+            : {}),
     });
     created.set(story.key, record);
     answers.push({
@@ -249,6 +280,9 @@ export async function createStories(
         : {}),
       status: story.hold ? "held" : "queued",
       ...(story.placement === "host" ? { placement: "host" } : {}),
+      ...(onServers.has(story.key)
+        ? { placement: "server", server: story.server }
+        : {}),
     });
   }
   return { created: answers };
@@ -346,7 +380,9 @@ export async function storyReport(
         : { outcome: null }),
       ...(story.agentLastError ? { lastError: story.agentLastError } : {}),
       reply: status?.lastReply ?? null,
-      files: await filesOfStory(desk.git, story, () => workspaceRoot(desk)),
+      files: await filesOfStory(gitOfStory(desk, story), story, () =>
+        workspaceRoot(desk),
+      ),
       turns: status?.turns ?? turnCount(story),
       model: modelName(story),
       costMicroUsd:
@@ -374,7 +410,15 @@ export async function storyReport(
 export async function storyDiff(desk: EpicDesk, input: Inputs["story_diff"]) {
   const story = epicStory(await fresh(desk), input.storyId);
   const root = story.worktree ? undefined : await workspaceRoot(desk);
-  return diffOfStory(requiredGit(desk), story, input.path, root);
+  const git = gitOfStory(desk, story);
+  if (!git) throw new Error("Git is not available to the orchestrator here.");
+  return diffOfStory(git, story, input.path, root);
+}
+
+/** Git where the story's work is: its server's, while it runs on one. */
+function gitOfStory(desk: EpicDesk, story: HostStory) {
+  const context = desk.stories.context();
+  return storyGit(story, desk.git, context.desktop, context.runner);
 }
 
 // --------------------------------------------------------------- message
@@ -781,46 +825,6 @@ function dependencyOrder<T extends { key: string; startsAfter?: string[] }>(
   };
   for (const story of batch) visit(story, []);
   return ordered;
-}
-
-/**
- * How the epic's stories run: in a worktree of the epic's branch, never
- * Direct (in the project folder, on its current branch). A project whose
- * stories would run Direct (no working preview environment, or Direct as
- * the person's default) is refused: its stories would not land on the
- * epic's branch.
- */
-async function isolatedRunMode(
-  desk: EpicDesk,
-  epic: Epic,
-): Promise<StoryRunMode> {
-  const preferences = desk.stories.preferences();
-  const mode: StoryRunMode =
-    preferences?.runMode && preferences.runMode !== "direct"
-      ? preferences.runMode
-      : "local-container";
-  // A Cloud Sandbox story is its own sandbox's to run, and the server there
-  // has no conversation of the epic: it holds the story as run elsewhere,
-  // for ever, and nothing tells the orchestrator.
-  if (mode === "vercel-compose")
-    throw refused(
-      "The person's run mode is Cloud Sandbox, and an epic's stories cannot run there yet: they would never start.",
-      "Ask the person to choose Local Container on any story (new stories take the last run mode chosen).",
-    );
-  const { connection } = desk.stories.context();
-  const snapshot = await storyApi(connection).initialization(epic.projectId);
-  const decision = initializationDecision(
-    snapshot.initialization,
-    mode,
-    Date.now(),
-    preferences?.initializingProjects?.includes(epic.projectId) ?? false,
-  );
-  if (decision === "run-direct")
-    throw refused(
-      "This project has no working preview environment, so its stories would run in the person's project folder on its own branch, not on the epic's branch.",
-      "Ask the person to set up the preview environment first.",
-    );
-  return mode;
 }
 
 async function modelPool(desk: EpicDesk, epic: Epic): Promise<ModelPool> {

@@ -63,6 +63,7 @@ import {
   storyLocation,
   storyResumeMessage,
   type HostStory,
+  type NewStory,
   type StoryBriefUpdate,
   type StoryUpdate,
 } from "./story.js";
@@ -216,18 +217,7 @@ export class StoryService {
   }
 
   /** A story the host's own code adds to a project (the orchestrator). */
-  async create(input: {
-    projectId: string;
-    title: string;
-    summary: string;
-    status?: "backlog" | "ready";
-    startsAfter?: string[];
-    requestedModel?: HostStory["requestedModel"];
-    runMode?: HostStory["runMode"];
-    targetBranch?: string | null;
-    epicId?: string | null;
-    modelIntent?: HostStory["modelIntent"];
-  }): Promise<HostStory> {
+  async create(input: NewStory): Promise<HostStory> {
     const record = await this.api().create({
       ...input,
       status: input.status ?? "backlog",

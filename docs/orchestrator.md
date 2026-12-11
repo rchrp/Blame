@@ -190,7 +190,9 @@ store is listed, followed and deleted like any other.
 - **Where it runs**: on the computer that created its session (the host
   keeps the epics it runs in `<userData>/orchestrator-epics.json`, each with
   the API it was created through). The epic's queued stories start only
-  there: the computer that runs a story is the one told of its turns.
+  there: the computer that runs a story is the one told of its turns. A
+  story placed on one of the person's Blame servers is the exception (see
+  "A story on a server").
 - **What is kept is never dropped because the API does not show the
   epic** (a 404: another account, another deployment): the pending turns,
   what was heard, the counts, the merged stories' cost, the settings and
@@ -226,7 +228,8 @@ store is listed, followed and deleted like any other.
   waits with the reason `{ kind: "epic", epicId, hold }`, `hold` being
   `paused` (paused or over), `budget` (spent, from the spend kept on disk,
   so from the first start after a launch), `elsewhere` (its conversation
-  runs on another computer), `direct` (no working preview environment),
+  runs on another computer; never on the Blame server a story was placed
+  on, see "A story on a server"), `direct` (no working preview environment),
   `branch` (its branch is gone, see below) or `unknown` (not read yet). Its
   card says so. Only the epic's own stories are looked at again, and only
   when its gate changed: no other story's backoff is touched.
@@ -257,6 +260,48 @@ store is listed, followed and deleted like any other.
   computer's OS, CPU, memory and GPU. A story's place in the app reads
   "this computer". Not on a Blame server (it runs there as the server's
   stories do).
+- **A story on a server (`placement: "server"`, `server`)**: for work that
+  needs one of the person's machines they added as a Blame server (over
+  SSH): its GPU, Linux, memory. The orchestrator stays on this computer;
+  the story's worktree, agent, checks and preview are on the server, on
+  the epic's branch, which the app pushes there before the start
+  (`app.syncProject`). It is created with `runnerId: "server:<id>"` and
+  run mode Local Container whatever the person's (a server is Linux: its
+  agent's commands run on the server itself, seeing its GPU), after the
+  same preview environment check. It needs a `placementReason`, cannot be
+  held, and `create_stories` always waits for the person's Allow; the
+  server must be one `epic_board` lists in `environments.servers` (name,
+  state, OS, CPU, memory, NVIDIA GPUs from `nvidia-smi`; a server of
+  before says none) and connected now, else the call is refused. Its
+  server reads the project at once (`storyRefresh`), so the story starts
+  without waiting for its minute.
+  - What the orchestrator asks of it goes to the server's engine host
+    through the app (`storyServerCall`, `orchestrator/server-stories.ts`,
+    `story-server-epics.ts`): its session's status (never read on this
+    computer's engine: that would end its turn there), messages (with the
+    orchestrator as their origin), pause, discard, queue, and its work
+    with Git (`storyGit`: `diff`, `ls-files` and `grep` only, in its
+    worktree). `approve_story` merges it here, as a window's Approve &
+    Merge does (`approveHere`): its work committed there, its branch
+    fetched here, merged into the epic's branch in the project folder with
+    conflicts refused, then the story done on the server. A merge
+    conflict crosses the app with its name and files
+    (`engineErrorPayload`), so it is refused as any other.
+  - Waking: when the server tells the app a story of an epic moved (its
+    status or its agent's), the app has this computer's engine host read
+    the project again and look at the epic (`storyRefresh`, then
+    `epicChanged`, once for a burst of 1.5 s); each look reads the
+    server's sessions for ended turns, so a telling the app missed is
+    found at the next minute's look.
+  - The server's queue starts it while the epic is `active` and holds it
+    (`paused`) otherwise, reading the epic from the API every 30 s at
+    most; it knows nothing of the budget or the branch, which this
+    computer minds before it creates or queues a story.
+  - Not covered: the queue's waits on the server are not on this
+    computer's board (`epic_board` shows the story queued, without why);
+    the person's own acts on it from a window do not mark it theirs
+    through the epic's pause; a server that is unreachable leaves its
+    stories as they were, and every call to them fails until it is back.
 
 ### Tools
 
@@ -271,13 +316,13 @@ or none is refused by every tool. The inputs are `OrchestratorToolInputs`
 
 | tool | input | does | the host refuses when |
 | --- | --- | --- | --- |
-| `epic_board` | none | The epic (title, status, branch, target), each story (id, number, title, status or `working`, `paused`, what a queued one waits for in words and `needsPerson` when only the person can start it, intent, model, turns, last turn's outcome and verdict, cost, changes requested), the board's counts and the spend. Its last ended turn counts as heard. | |
-| `create_stories` | `reason`, `stories: [{ key, title, brief, startsAfter?, intent, hold?, placement?, placementReason? }]` | Creates the stories with the epic's id, its branch as their target, `modelIntent`, the `requestedModel` its intent resolves to (`resolveModelIntent` with the epic's range, providers and hidden models, the account's agent model as fallback) and the person's run mode (Local Container when it is Direct); queued unless `hold`. Ordered so a story comes after those of the call it starts after. Answers each story's key, id, number, model and whether it is queued or held. | the budget is spent; a key is missing or repeated; a dependency is neither a key of the call nor a story of the epic, or is rejected; the keys close a cycle; the project has no working preview environment (its stories would run Direct, in the project folder on its branch, not on the epic's branch) unless every story is held or on the person's computer; a host story has no `placementReason` or is held; the person's run mode is Cloud Sandbox (the server in a story's sandbox has no conversation of the epic, so it would hold the story for ever) unless every story is held; no model can be chosen; nothing ranks in the epic's range and the account's agent model is on a provider the epic does not allow, or hidden |
+| `epic_board` | none | The epic (title, status, branch, target), each story (id, number, title, status or `working`, `paused`, what a queued one waits for in words and `needsPerson` when only the person can start it, intent, its `placement` and `server` when not in the VM, model, turns, last turn's outcome and verdict, cost, changes requested), the board's counts, the spend, and where a story can run (`environments`: the VM, this computer, the person's servers). Its last ended turn counts as heard. | |
+| `create_stories` | `reason`, `stories: [{ key, title, brief, startsAfter?, intent, hold?, placement?, placementReason?, server? }]` | Creates the stories with the epic's id, its branch as their target, `modelIntent`, the `requestedModel` its intent resolves to (`resolveModelIntent` with the epic's range, providers and hidden models, the account's agent model as fallback) and the person's run mode (Local Container when it is Direct); queued unless `hold`. Ordered so a story comes after those of the call it starts after. Answers each story's key, id, number, model and whether it is queued or held. | the budget is spent; a key is missing or repeated; a dependency is neither a key of the call nor a story of the epic, or is rejected; the keys close a cycle; the project has no working preview environment (its stories would run Direct, in the project folder on its branch, not on the epic's branch) unless every story is held or on the person's computer; a host or server story has no `placementReason` or is held; a server story names no server of the person's, or one not connected; the person's run mode is Cloud Sandbox (the server in a story's sandbox has no conversation of the epic, so it would hold the story for ever) unless every story is held or on the person's computer or a server; no model can be chosen; nothing ranks in the epic's range and the account's agent model is on a provider the epic does not allow, or hidden |
 | `update_story` | `reason`, `storyId`, `title?`, `brief?`, `startsAfter?` (ids, replaces the list), `intent?`, `queue?` | Changes a story not started (in the backlog or queued); a new intent resolves its model again; `queue` queues a held one. | the story started; a dependency is not another story of the epic; `queue` with the budget spent, no working preview environment, or Cloud Sandbox as the run mode |
-| `story_report` | `storyId` | The last turn's outcome, `verified` (its `finish_task` was accepted and a check passed on the final work), the `failingChecks`, or `unverified` (its `finish_task` was accepted but no check passed on the work, in the harness's words), the error, the agent's whole reply and the screenshots it attached to it (`images`, at most 4, `screenshot:<sha256>` refs, also sent as image blocks so the model sees them: `lastReplyImages` of the session status, each with the blob its tools returned, a preview's screenshot or an image file `read_code` read (the engine names one no text named as `screenshot:<sha256>`, so a host story without a preview can show what it rendered); a story on the VM's engine sends the bytes read from the account instead, and one not readable yet is left out), the files changed against its base (`git diff --name-status` in its worktree plus untracked files, or base to merge once merged), turns, model, cost, changes requested. A story this computer does not run says its outcome is unknown here. The turn it shows counts as heard. | |
+| `story_report` | `storyId` | The last turn's outcome, `verified` (its `finish_task` was accepted and a check passed on the final work), the `failingChecks`, or `unverified` (its `finish_task` was accepted but no check passed on the work, in the harness's words), the error, the agent's whole reply and the screenshots it attached to it (`images`, at most 4, `screenshot:<sha256>` refs, also sent as image blocks so the model sees them: `lastReplyImages` of the session status, each with the blob its tools returned, a preview's screenshot or an image file `read_code` read (the engine names one no text named as `screenshot:<sha256>`, so a host story without a preview can show what it rendered); a story on the VM's engine sends the bytes read from the account instead, and one not readable yet is left out), the files changed against its base (`git diff --name-status` in its worktree plus untracked files, or base to merge once merged), turns, model, cost, changes requested. A story this computer does not run says its outcome is unknown here; one placed on a server is read there. The turn it shows counts as heard. | |
 | `story_diff` | `storyId`, `path?` | The story's changes as a unified diff against its base: in its worktree (untracked files shown whole), else base to merge. Run leftovers (`.blame`, `.blame-preview`, `.pnpm-store`, `node_modules`) are left out, here and in `story_report`'s files. Cut at 40,000 characters; `path` narrows it. | the story has no base commit, or neither a worktree nor a merge here; the path leaves the project |
 | `message_story` | `reason`, `storyId`, `kind: "answer" \| "changes"`, `message`, `escalate?`, `cheaper?`, `afterTurn?` | Sends the agent the message (a paused or reviewed story works again). To an agent at work it joins the running turn (a steer, read at its next request) unless `afterTurn`, which queues it behind that turn; `escalate` always opens a turn of its own. The answer says which (`delivery`). A message to a story in review is a request for changes whatever its `kind`. `escalate` runs the turn on the next model up (`escalateModel` from its last model, in the epic's range), `cheaper` on the next one down (`cheaperModel`), for a mechanical follow-up; the story keeps it. Answers the requests and messages left. | the budget is spent; a fourth request for changes on the story; a seventh message of any kind to it (the counts are kept on this computer, counted before the message goes); `escalate` when it already runs on the top of the range, `cheaper` on its bottom, both at once |
-| `approve_story` | `reason`, `storyId` | Approve & Merge into the epic's branch, with the orchestrator's model for the commit message; the stories that start after it can start. A story that ended `completed` with `unverified` (the harness accepted the finish but no check passed on the work: none covers it, or none could run here) merges too: the result carries `unverified`, the timeline says « without a passing check », and the epic's state keeps it in `unchecked`, listed in the epic's review and in the summary its merge and pull request messages are written from. | the story is not in review; its agent works; this computer has not its records; its last turn did not end `completed` (the harness did not accept its `finish_task`, or a check failed), or ended `unverified` because a test suite failed on it, whatever the prompt says; its target is not the epic's branch as this host made and kept it, or that branch is the target branch, or the API names another; it ran Direct; the merge of the epic's branch into it conflicts (aborted, never resolved by the merge agent: ask for changes, its agent merges the epic's branch in and passes its checks again) |
+| `approve_story` | `reason`, `storyId` | Approve & Merge into the epic's branch, with the orchestrator's model for the commit message; the stories that start after it can start. A story that ended `completed` with `unverified` (the harness accepted the finish but no check passed on the work: none covers it, or none could run here) merges too: the result carries `unverified`, the timeline says « without a passing check », and the epic's state keeps it in `unchecked`, listed in the epic's review and in the summary its merge and pull request messages are written from. | the story is not in review; its agent works; neither this computer nor the server it was placed on has its records; its last turn did not end `completed` (the harness did not accept its `finish_task`, or a check failed), or ended `unverified` because a test suite failed on it, whatever the prompt says; its target is not the epic's branch as this host made and kept it, or that branch is the target branch, or the API names another; it ran Direct; the merge of the epic's branch into it conflicts (aborted, never resolved by the merge agent: ask for changes, its agent merges the epic's branch in and passes its checks again) |
 | `reject_story` | `reason`, `storyId` | Discards the story; its worktree goes. | the story is merged |
 | `end_turn` | `action: "wait" \| "reply" \| "ask" \| "finish"`, `reason`, `question?` and `options?` (ask), `summary?` (finish), `images?` | Ends the turn, whoever wrote last. `images` (at most 6, `{ ref, caption? }`) are screenshots `story_report` showed the orchestrator in this epic (kept with the epic as `shownImages`, so a story merged since still counts), shown above its message like a story's `finish_task` images (`turnReplyImages` reads both), and under the question or the summary of an `ask` or a `finish`; any other ref is refused. It carries no message: what the person reads is the text the orchestrator wrote before it, as in a chat. `wait` sleeps until woken (also after answering the person mid-epic while stories work); `reply` hands the turn back to the person after its message, with no card (chatting before any story, a plan to show first, an answer, a report); `ask` does the same and adds a card, a short `question` with `options` the person clicks, for a decision or an action only they can take; `finish` gives the epic's summary for the person's review. | `wait` while no story of the epic works or will start by itself (a queued story waiting for a story in review, paused, held or rejected, held by the epic, waiting for the person (no model, a missing tool, Git without a name, the runtime to install), or whose start has kept failing for 90 s); `reply` while a story of the epic works or will start by itself, or while the epic is paused with stories not merged or rejected (nothing would wake it: it ends with `wait`); `ask` without a question; `finish` while a story is neither merged (`done`) nor rejected, or without a summary |
 

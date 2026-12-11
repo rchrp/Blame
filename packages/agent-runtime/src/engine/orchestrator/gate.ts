@@ -45,6 +45,8 @@ export function epicHold(input: {
   ready: boolean;
   entry: EpicEntry | undefined;
   epic: Epic | undefined;
+  /** The Blame server this host is, if it is one: it only runs its own stories. */
+  runner?: string | null;
 }): StoryWaitReason | undefined {
   const epicId = input.story.epicId;
   if (!epicId) return undefined;
@@ -54,12 +56,39 @@ export function epicHold(input: {
     hold: why,
   });
   if (!input.ready) return hold("unknown");
+  // A story placed on this server: its epic's conversation runs on the
+  // person's computer, which minds the budget and the branch and starts
+  // nothing once they hold; here only the epic's pause holds it.
+  if (!input.entry && input.runner)
+    return !input.epic
+      ? hold("unknown")
+      : input.epic.status === "active"
+        ? undefined
+        : hold("paused");
   if (!input.entry) return hold("elsewhere");
   if (!input.epic) return hold("unknown");
   if (input.epic.status !== "active") return hold("paused");
   if (input.entry.branchGone) return hold("branch");
   if (budgetSpent(input.epic, input.entry)) return hold("budget");
   return undefined;
+}
+
+/**
+ * The epic's stories being started that will run. A blocked story's
+ * attempt (its wait needs the person, or its start keeps failing) keeps its
+ * wait and ends with it: it is not work, and nothing it does wakes.
+ */
+export function startingStories(
+  stories: readonly HostStory[],
+  starting: readonly string[],
+  blocked: (story: HostStory) => boolean,
+) {
+  const held = new Set(
+    stories
+      .filter((story) => story.status === "ready" && blocked(story))
+      .map((story) => story.id),
+  );
+  return new Set(starting.filter((id) => !held.has(id)));
 }
 
 /**

@@ -59,6 +59,7 @@ import {
 } from "./server-cloud.ts";
 import { ClientApiRelay } from "./client-api-relay.ts";
 import { projectMirrors } from "./project-mirrors.ts";
+import { readServerMachine } from "./server-machine.ts";
 
 const serverVersion = process.env.BLAME_SERVER_VERSION?.trim() || "development";
 const execFileAsync = promisify(execFile);
@@ -106,6 +107,8 @@ export async function serve(paths: ServerPaths = serverPaths()) {
   // The stories an app places on this server name it; their project's copy
   // lives here, and the app's API is reached through a relay.
   const id = serverIdentity(paths.dataDirectory);
+  // What an orchestrator placing a story here reads (its GPU…).
+  const machine = readServerMachine().catch(() => undefined);
   const mirrors = projectMirrors(paths.dataDirectory);
   const clientApi = await new ClientApiRelay(
     join(paths.dataDirectory, "client-api.json"),
@@ -335,12 +338,13 @@ export async function serve(paths: ServerPaths = serverPaths()) {
       terminals.stop((value ?? {}) as Parameters<typeof terminals.stop>[0]),
     );
   }
-  gateway.serve("server.status", () => ({
+  gateway.serve("server.status", async () => ({
     version: serverVersion,
     pid: process.pid,
     clients: gateway.attached,
     id,
     projectsDirectory: mirrors.directory,
+    ...(cloud ? {} : { machine: await machine }),
     // A story's cloud sandbox: the path its agent works in.
     ...(cloud ? { workspace: cloudStoryPath(cloud.runner) } : {}),
   }));

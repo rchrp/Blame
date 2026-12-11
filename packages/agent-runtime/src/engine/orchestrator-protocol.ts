@@ -215,10 +215,14 @@ export type OrchestratorNewStory = {
    * Runtime's VM; `host`, a worktree on the person's computer itself, for
    * work that needs its hardware or system (a GPU, macOS or Windows APIs, a
    * device). A host story needs `placementReason` and the person's approval,
-   * runs one at a time, and has no managed preview.
+   * runs one at a time, and has no managed preview. `server`: all of it on
+   * one of the person's Blame servers (`server`, as `epic_board` names it),
+   * with the same reason and approval.
    */
-  placement?: "isolated" | "host";
+  placement?: "isolated" | "host" | "server";
   placementReason?: string;
+  /** With `server` placement: the server's name or runner id in `epic_board`. */
+  server?: string;
 };
 
 /** Each tool's input, as the model sends it and the transcript keeps it. */

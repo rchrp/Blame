@@ -6,6 +6,8 @@ import { dirname, join } from "node:path";
 import {
   EngineHost,
   desktopServices,
+  engineErrorFrom,
+  engineErrorPayload,
   harnessEnvironment,
   harnessServeArgs,
   isEngineHostMessage,
@@ -125,7 +127,7 @@ parentPort.on("message", ({ data }) => {
   if (data.kind === "desktop-response") {
     const pending = desktopPending.get(data.id);
     desktopPending.delete(data.id);
-    if (data.error) pending?.reject(new Error(data.error.message));
+    if (data.error) pending?.reject(engineErrorFrom(data.error));
     else pending?.resolve(data.result);
     return;
   }
@@ -138,9 +140,7 @@ parentPort.on("message", ({ data }) => {
         post({
           kind: "response",
           id: data.id,
-          error: {
-            message: error instanceof Error ? error.message : String(error),
-          },
+          error: engineErrorPayload(error),
         }),
     )
     .finally(() => {

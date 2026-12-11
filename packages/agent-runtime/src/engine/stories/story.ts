@@ -74,6 +74,21 @@ export type HostStory = {
   mergeCommit?: string | null;
 };
 
+/** A story the orchestrator creates; `runnerId` places it on a Blame server. */
+export type NewStory = {
+  projectId: string;
+  title: string;
+  summary: string;
+  status?: "backlog" | "ready";
+  startsAfter?: string[];
+  requestedModel?: HostStory["requestedModel"];
+  runMode?: HostStory["runMode"];
+  runnerId?: string | null;
+  targetBranch?: string | null;
+  epicId?: string | null;
+  modelIntent?: HostStory["modelIntent"];
+};
+
 /** What the orchestrator may change of a story that has not started. */
 export type StoryBriefUpdate = Partial<
   Pick<

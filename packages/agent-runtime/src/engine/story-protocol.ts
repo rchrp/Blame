@@ -204,9 +204,16 @@ export type EngineStoryMethods = {
       /** While the agent works: into the running turn now. */
       steer?: boolean;
       turn?: StoryTurnChoice;
+      /** Who wrote it, when not the person (an epic's orchestrator on another computer). */
+      origin?: "orchestrator" | "blame";
     };
     result: unknown;
   };
+  /**
+   * A Git command that only reads, in the worktree of a story this computer
+   * runs: an orchestrator on another computer reads its work so.
+   */
+  storyGit: { input: { storyId: string; args: string[] }; result: string };
   /** Stops the running turn; the story waits, paused, where it was. */
   storyPause: { input: { storyId: string }; result: unknown };
   /** A paused agent picks its conversation back up. */
@@ -276,6 +283,27 @@ export type StoryHostEvent =
       error?: string;
     }
   | { type: "story-queue"; queue: StoryQueueState };
+
+/** What a Blame server says of its machine, for an orchestrator placing work. */
+export type StoryServerMachine = {
+  os: string;
+  arch: string;
+  cpu?: string;
+  memoryGb?: number;
+  /** Its NVIDIA GPUs (`nvidia-smi`); empty when it has none or no driver. */
+  gpus: Array<{ name: string; memoryMb?: number }>;
+};
+
+/** One of the person's Blame servers, as the app knows it now. */
+export type StoryServerSummary = {
+  /** `server:<id>`: what a story placed there names. */
+  runnerId: string;
+  name: string;
+  state: "connecting" | "connected" | "unreachable";
+  reason?: string;
+  /** Absent from a server of before that does not say. */
+  machine?: StoryServerMachine;
+};
 
 /** One turn of a story's agent ended (for the host's own listeners). */
 export type StoryTurnEnded = {

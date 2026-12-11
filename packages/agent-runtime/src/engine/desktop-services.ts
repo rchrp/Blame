@@ -15,6 +15,7 @@ import type {
   ProviderCredentialSummary,
 } from "../types.js";
 import type { RenderWebPage } from "../web-research-types.js";
+import type { StoryServerSummary } from "./story-protocol.js";
 import type { BlameAppRequest } from "./tools/blame-types.js";
 import type {
   ComponentPreviewHostInput,
@@ -207,6 +208,15 @@ export type DesktopServices = {
     input: DeviceCredentialInput,
   ): Promise<ProviderCredentialSummary>;
   deviceCredentialRemove?(input: { id: string }): Promise<null>;
+  // The person's Blame servers, for an epic's story placed on one.
+  storyServers?(input: Record<string, never>): Promise<StoryServerSummary[]>;
+  // A call to the engine host of the server that runs a story: the app
+  // reaches it, and merges its approval here as a window's is.
+  storyServerCall?(input: {
+    runnerId: string;
+    method: string;
+    input: unknown;
+  }): Promise<unknown>;
 };
 
 export type CreateStoryWorktreeInput = {
@@ -287,6 +297,8 @@ export const desktopServiceNames = [
   "deviceCredentialResolve",
   "deviceCredentialSave",
   "deviceCredentialRemove",
+  "storyServers",
+  "storyServerCall",
 ] as const satisfies readonly DesktopServiceName[];
 
 export type DesktopRequest = (

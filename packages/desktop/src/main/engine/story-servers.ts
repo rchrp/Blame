@@ -22,6 +22,11 @@ import {
   type StoryServerView,
 } from "./story-server.ts";
 import {
+  EpicServerWakes,
+  orchestratorServerCall,
+  serverSummaries,
+} from "./story-server-epics.ts";
+import {
   mergeQueues,
   ServerTerminalHub,
   splitStatus,
@@ -127,9 +132,11 @@ export class StoryServers {
   private closedSyncs: StorySync[] = [];
   private closedApi: string | undefined;
   private readonly waitingForPlacements: Array<() => void> = [];
+  private readonly epicWakes: EpicServerWakes;
 
   constructor(deps: StoryServersDeps) {
     this.deps = deps;
+    this.epicWakes = new EpicServerWakes(deps.localCall);
   }
 
   /** Reads the servers the person added and connects to each. */
@@ -149,7 +156,24 @@ export class StoryServers {
   }
 
   close() {
+    this.epicWakes.close();
     for (const server of this.servers.values()) server.client.close();
+  }
+
+  /** The servers an epic's orchestrator may place a story on. */
+  summaries() {
+    return serverSummaries([...this.servers.values()]);
+  }
+
+  /** An epic's orchestrator's call to a story on a server. */
+  orchestratorCall(call: { runnerId: string; method: string; input: unknown }) {
+    const server = this.byRunner(call.runnerId);
+    return orchestratorServerCall(
+      server,
+      (each) => this.git(each),
+      this.here(),
+      call,
+    );
   }
 
   /** A server the person added: kept, then connected. */
@@ -744,6 +768,7 @@ export class StoryServers {
   private serverEvent(server: StoryServer, event: EngineHostEvent) {
     const runnerId = server.runnerId;
     if (runnerId) this.learn(runnerId, event);
+    if (!server.entry.cloud) this.epicWakes.heard(event);
     if (event.type === "story-queue") {
       server.heard = true;
       server.told = "";

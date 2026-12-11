@@ -70,6 +70,7 @@ import {
   FailingStarts,
   blockedStories,
   epicHold,
+  startingStories,
   stuckStartMs,
 } from "./gate.js";
 import {
@@ -85,6 +86,7 @@ import { launchApproval } from "./placement.js";
 import { epicPreviews, type EpicPreviewDesktop } from "./preview.js";
 import { EpicReading } from "./reading.js";
 import { reviewEpic, type EpicReviewInput } from "./review.js";
+import { runnerOf, serverAwareStories } from "./server-stories.js";
 import { OrchestratorState, sameApi, type EpicEntry } from "./state.js";
 import { orchestratorTools } from "./tools.js";
 
@@ -172,7 +174,7 @@ export class Orchestrator {
   private stopped = false;
 
   constructor(host: OrchestratorHost, options: OrchestratorOptions = {}) {
-    this.host = host;
+    this.host = { ...host, stories: serverAwareStories(host.stories) };
     this.failing = new FailingStarts(options.stuckStartMs ?? stuckStartMs);
     this.state = new OrchestratorState(options.stateFile);
     this.models = new EpicModels(host);
@@ -375,7 +377,8 @@ export class Orchestrator {
     const epicId = story.epicId;
     if (!epicId) return undefined;
     const epic = this.epics.get(epicId);
-    if (!epic && this.state.peek(epicId)) this.readLater(epicId);
+    const runner = runnerOf(this.host.stories);
+    if (!epic && (this.state.peek(epicId) || runner)) this.readLater(epicId);
     // Not kept here: its conversation may still be this computer's.
     if (this.state.ready() && !this.state.peek(epicId)) this.adoptLater(epicId);
     return epicHold({
@@ -383,6 +386,7 @@ export class Orchestrator {
       ready: this.state.ready(),
       entry: this.state.peek(epicId),
       epic,
+      runner,
     });
   }
 
@@ -486,6 +490,10 @@ export class Orchestrator {
 
   private async checkAll() {
     if (this.stopped || !this.host.api()) return;
+    // A server's stories wait while their epic is paused: read each minute.
+    if (runnerOf(this.host.stories))
+      for (const epicId of this.epics.keys())
+        await this.epic(epicId, true).catch(report);
     for (const [epicId] of await this.state.all())
       await this.schedule(epicId).catch(report);
   }
@@ -926,19 +934,12 @@ export class Orchestrator {
     void this.adopt(epicId).catch(() => undefined);
   }
 
-  /**
-   * The epic's stories being started that will run. A blocked story's
-   * attempt (its wait needs the person, or its start keeps failing) keeps
-   * its wait and ends with it: it is not work, and nothing it does wakes.
-   */
+  /** The epic's stories being started that will run (`startingStories`). */
   private starting(stories: readonly HostStory[]) {
-    const blocked = new Set(
-      stories
-        .filter((story) => story.status === "ready" && this.blocked(story))
-        .map((story) => story.id),
-    );
-    return new Set(
-      this.host.stories.queueState().starting.filter((id) => !blocked.has(id)),
+    return startingStories(
+      stories,
+      this.host.stories.queueState().starting,
+      (story) => this.blocked(story),
     );
   }
 

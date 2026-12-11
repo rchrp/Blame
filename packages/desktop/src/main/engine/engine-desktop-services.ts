@@ -139,6 +139,14 @@ export function engineDesktopServices(
     },
     ...deviceCredentialServices,
     ...engineStoryServices(previews),
+    // An epic's stories on the person's Blame servers (story-server-epics.ts).
+    storyServers: async () =>
+      (await import("./engine-host-ipc.ts")).storyServers()?.summaries() ?? [],
+    storyServerCall: async (input) => {
+      const servers = (await import("./engine-host-ipc.ts")).storyServers();
+      if (!servers) throw new Error("This app reaches no Blame server.");
+      return servers.orchestratorCall(input);
+    },
     refreshPreviewDependencies: (input, signal) =>
       refreshPreviewDependencies(input, signal, harness, previews),
   };

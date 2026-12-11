@@ -92,14 +92,19 @@ export function orchestratorTools(desk: EpicDesk): ClientTool<never>[] {
                 },
                 placement: {
                   type: "string",
-                  enum: ["isolated", "host"],
+                  enum: ["isolated", "host", "server"],
                   description:
-                    "isolated (default): a worktree in Blame Runtime's Linux VM, no GPU. host: a worktree on the person's computer itself (epic_board's environments), only when the work needs its hardware or system; the person approves it, one runs at a time, no managed preview.",
+                    "isolated (default): a worktree in Blame Runtime's Linux VM, no GPU. host: a worktree on the person's computer itself (epic_board's environments), only when the work needs its hardware or system; the person approves it, one runs at a time, no managed preview. server: on one of the person's Blame servers (environments.servers, connected), when the work needs that machine (its GPU, Linux, memory); the person approves it.",
                 },
                 placementReason: {
                   type: "string",
                   description:
-                    "Why it must run on the person's computer (required with host).",
+                    "Why it must run on the person's computer or server (required with host and server).",
+                },
+                server: {
+                  type: "string",
+                  description:
+                    "With server: the server's name as environments.servers gives it.",
                 },
               },
               required: ["key", "title", "brief", "intent"],

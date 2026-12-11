@@ -173,6 +173,7 @@ test("a client works in a project through the server, hears its events, and leav
     const status = await client.request<{
       id: string;
       projectsDirectory: string;
+      machine: { os: string; arch: string; gpus: unknown[] };
     }>("server.status", undefined);
     assert.deepEqual(status, {
       version: "development",
@@ -181,7 +182,11 @@ test("a client works in a project through the server, hears its events, and leav
       // The name the stories it runs give it, kept across restarts.
       id: status.id,
       projectsDirectory: status.projectsDirectory,
+      // What an epic's orchestrator placing a story here reads.
+      machine: status.machine,
     });
+    assert.equal(status.machine.arch, process.arch);
+    assert.ok(Array.isArray(status.machine.gpus));
     assert.match(status.id, /^[a-z0-9]{12}$/);
     assert.ok(status.projectsDirectory.endsWith("/projects"));
   } finally {

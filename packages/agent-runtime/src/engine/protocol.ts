@@ -390,6 +390,7 @@ export const engineStoryMethods = [
   "storyDiscard",
   "storyDelete",
   "storyError",
+  "storyGit",
 ] as const satisfies readonly (keyof EngineStoryMethods)[];
 
 /** Skill installs: only the main process, which names the folders, makes them. */
@@ -469,6 +470,45 @@ export type EngineDesktopMethods = DesktopServiceMethods;
 
 export type EngineDesktopMethod = keyof EngineDesktopMethods;
 
+/**
+ * An error as it crosses the port: its message, and the name and plain
+ * fields an error class gives it (a merge conflict's files), so the
+ * caller on the other side can read them as the thrower set them.
+ */
+export type EngineErrorPayload = {
+  message: string;
+  name?: string;
+  data?: Record<string, unknown>;
+};
+
+export function engineErrorPayload(error: unknown): EngineErrorPayload {
+  if (!(error instanceof Error)) return { message: String(error) };
+  const data = Object.fromEntries(
+    Object.entries(error).filter(
+      ([key, value]) =>
+        key !== "cause" &&
+        key !== "stack" &&
+        (value === null ||
+          ["string", "number", "boolean"].includes(typeof value) ||
+          (Array.isArray(value) &&
+            value.every((item) => typeof item === "string"))),
+    ),
+  );
+  return {
+    message: error.message,
+    ...(error.name && error.name !== "Error" ? { name: error.name } : {}),
+    ...(Object.keys(data).length ? { data } : {}),
+  };
+}
+
+export function engineErrorFrom(payload: EngineErrorPayload) {
+  const error = new Error(payload.message);
+  if (payload.name) error.name = payload.name;
+  for (const [key, value] of Object.entries(payload.data ?? {}))
+    if (!(key in error)) Object.assign(error, { [key]: value });
+  return error;
+}
+
 /** Messages on the port between the main process and the engine host. */
 export type EngineHostMessage =
   | { kind: "request"; id: number; method: EngineHostMethod; input: unknown }
@@ -476,7 +516,7 @@ export type EngineHostMessage =
       kind: "response";
       id: number;
       result?: unknown;
-      error?: { message: string };
+      error?: EngineErrorPayload;
     }
   | { kind: "event"; event: EngineHostEvent }
   | {
@@ -489,7 +529,7 @@ export type EngineHostMessage =
       kind: "desktop-response";
       id: number;
       result?: unknown;
-      error?: { message: string };
+      error?: EngineErrorPayload;
     }
   /** The host no longer waits for this desktop request: stop its work. */
   | { kind: "desktop-cancel"; id: number }
