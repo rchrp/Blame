@@ -514,7 +514,24 @@ on, and the orchestrator is woken (`idle`) to wrap up.
   messages, before, between and after its tool calls, and its last one is
   its answer: no card is needed to say something. Each created story appears
   as a link to its session. Open the work log to inspect tool calls and
-  decisions. Story updates are grouped by report.
+  lookups (`story_report`, `story_diff`, `epic_board`, the code and web
+  searches); `end_turn` is not a step there. Story updates are grouped by
+  report: each says how the story's turn ended ("checks pass" when the
+  harness accepted its finish and no check failed, which a turn that changed
+  nothing also gets) and the first sentence of the story's reply.
+- Under each finished turn stay what its folded work decided: the
+  orchestrator's last message before its last decision when the turn has no
+  reply of its own, then a **Decisions** list with story chips (merged,
+  created, updated, asked for changes, sent a message or answered, refused,
+  denied, a refused `end_turn` such as "Tried to wait: refused, nothing would
+  wake it"), then how it ended. A call Blame stopped in reads "Outcome
+  unknown", never "Refused", and a cut turn has no answer of its own. A wait
+  after the orchestrator's words drops its reason; a finish after a reply
+  shows the review branch without the summary.
+- When an epic of the open project starts waiting for the person (a call
+  to approve, a question, the epic finished), a system notification says so
+  once per change while Blame is in the background; its click opens the
+  epic.
 - A card appears only when the orchestrator needs an action from the person
   (`ask`): its short question with the options it offers, under the
   messages. The options and the composer both answer it. Press Command+Enter
