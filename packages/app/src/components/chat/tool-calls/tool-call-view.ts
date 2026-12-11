@@ -143,4 +143,7 @@ export type ToolCallSource = {
   detail: string
   // An accepted finish whose summary is the turn's reply, shown under it.
   replyShown?: boolean
+  // The engine recorded the call as failed (blocked, refused, cancelled),
+  // whether or not its result says so in a shape a view reads.
+  failed?: boolean
 }

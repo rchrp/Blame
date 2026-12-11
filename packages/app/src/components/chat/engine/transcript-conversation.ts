@@ -13,6 +13,7 @@ import type {
   UserItem,
 } from "@blame/engine-client/transcript"
 import type { ErrorInfo, ErrorKind } from "@blame/engine-client"
+import { unwrapFeedbackEnvelope } from "@blame/agent-runtime/tool-result-envelope"
 
 import type {
   UserStoryAgentActivity,
@@ -450,9 +451,13 @@ function toolActivity(
 }
 
 // A client tool answers JSON as text (the web research results); the views
-// read it as the value it was. Harness results stay the text the model read.
+// read it as the value it was. A harness result in several parts (the
+// blame_tool_result_v2 envelope: metadata, then one part per long text
+// field) is decoded back to the one record the views read, with its status.
 function toolOutput(item: ToolCallItem) {
   if (!item.result) return item.endedWithoutResult ? "The call ended without a result." : undefined
+  const decoded = unwrapFeedbackEnvelope(item.result)
+  if (decoded !== item.result) return decoded
   const text = item.result
     .filter((block) => block.type === "text")
     .map((block) => block.text)

@@ -210,11 +210,12 @@ export function editChanges(source: ToolCallSource) {
     (symbol): symbol is string => typeof symbol === "string"
   )
   return {
-    failed: Boolean(harness?.failed),
+    failed: Boolean(harness?.failed || source.failed),
     files,
     harness,
-    // Edits are applied once the tool finished without failing.
-    applied: !source.running && source.output !== undefined && !harness?.failed,
+    // Edits are applied once the tool finished without failing: by its
+    // result, or by the engine when the result is one a view cannot read.
+    applied: !source.running && source.output !== undefined && !harness?.failed && !source.failed,
     symbols,
   }
 }
@@ -240,6 +241,9 @@ export function describeEdit(source: ToolCallSource): ToolCallView {
   const bodies: ToolCallBody[] = []
   if (harness?.failed) {
     bodies.push({ type: "error", message: harness.message ?? "The edit was not applied.", recovery: harness.recovery })
+  } else if (failed) {
+    const reason = typeof source.output === "string" ? source.output.trim() : ""
+    bodies.push({ type: "error", message: reason || "The edit was not applied." })
   }
   const symbolBodies = symbolOperations(source.input).flatMap((operation): ToolCallBody[] =>
     operation.content && operation.action !== "rename"

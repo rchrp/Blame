@@ -1,6 +1,7 @@
 import { describeOpenPlanRefusal } from "./describe-plan.ts"
 import { describeRead, describeSearch, withError } from "./describe-code.ts"
 import {
+  cancelledByPerson,
   firstLine,
   formatDuration,
   harnessResult,
@@ -211,13 +212,36 @@ export function describeFinish(source: ToolCallSource): ToolCallView {
   // Accepted, its summary is the turn's reply: shown there, not twice.
   const summary = source.replyShown ? undefined : textOf(input.summary)
   const harness = harnessResult(source.output)
+  // Refused, the engine's reason leads: the agent did not wrap up.
+  const reason =
+    harness?.failed
+      ? (harness.message ?? "The finish was refused.")
+      : source.failed && typeof source.output === "string" && !cancelledByPerson(source.output)
+        ? source.output.trim() || undefined
+        : undefined
+  if (reason) {
+    return {
+      family: "finish",
+      verb: "Finish refused",
+      // Its first sentence: "Current validation is still failing: typecheck."
+      target: { text: firstLine(reason.split(/(?<=\.)\s/u, 1)[0]!, 100), title: reason },
+      chips: [],
+      bodies: [
+        { type: "error", message: reason, recovery: harness?.recovery },
+        ...(summary
+          ? [{ type: "text" as const, label: "Summary", text: summary.text, truncated: summary.truncated }]
+          : []),
+      ],
+      failed: true,
+    }
+  }
   return {
     family: "finish",
     verb: source.running ? "Wrapping up" : "Wrapped up",
     target: { text: "the task" },
-    chips: input.verified === true ? [{ label: "Verified", tone: "success" }] : [],
-    bodies: withError(harness, summary ? [{ type: "text", text: summary.text, truncated: summary.truncated }] : []),
-    failed: Boolean(harness?.failed),
+    chips: [],
+    bodies: summary ? [{ type: "text", text: summary.text, truncated: summary.truncated }] : [],
+    failed: false,
   }
 }
 
