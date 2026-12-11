@@ -1,6 +1,7 @@
 import { describeOpenPlanRefusal } from "./describe-plan.ts"
 import { describeRead, describeSearch, withError } from "./describe-code.ts"
 import {
+  cancelledByPerson,
   firstLine,
   formatDuration,
   harnessResult,
@@ -215,7 +216,7 @@ export function describeFinish(source: ToolCallSource): ToolCallView {
   const reason =
     harness?.failed
       ? (harness.message ?? "The finish was refused.")
-      : source.failed && typeof source.output === "string"
+      : source.failed && typeof source.output === "string" && !cancelledByPerson(source.output)
         ? source.output.trim() || undefined
         : undefined
   if (reason) {

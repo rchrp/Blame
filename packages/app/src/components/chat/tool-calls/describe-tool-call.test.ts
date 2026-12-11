@@ -834,3 +834,47 @@ test("failed calls from the engine's records are drawn failed, with their reason
   assert.equal(changes.commands, 1)
   assert.equal(changes.failedCommands, 1)
 })
+
+test("a call cancelled because the person stopped the turn is grey, not failed", () => {
+  const cancelled = (toolName: string, input: unknown) =>
+    describeToolCall(
+      toolCallSource(
+        {
+          kind: "tool",
+          title: toolName,
+          toolName,
+          status: "failed",
+          detail: JSON.stringify({ toolName, input, output: "Cancelled: the user interrupted the turn." }),
+        },
+        false
+      )
+    )
+  for (const result of [
+    cancelled("run_task", { command: "pnpm test" }),
+    cancelled("finish_task", { summary: "Done." }),
+    cancelled("search_web", { query: "fans" }),
+  ]) {
+    assert.equal(result.failed, false)
+    assert.deepEqual(result.chips[0], { label: "Cancelled", tone: "neutral" })
+    assert.ok(!result.bodies.some((body) => body.type === "error"))
+  }
+  assert.notEqual(cancelled("finish_task", { summary: "Done." }).verb, "Finish refused")
+  // The engine stopping under a call is still a failure.
+  const stopped = describeToolCall(
+    toolCallSource(
+      {
+        kind: "tool",
+        title: "run_task",
+        toolName: "run_task",
+        status: "failed",
+        detail: JSON.stringify({
+          toolName: "run_task",
+          input: { command: "pnpm test" },
+          output: "The engine stopped while this tool was running, so whether it took effect is unknown.",
+        }),
+      },
+      false
+    )
+  )
+  assert.equal(stopped.failed, true)
+})

@@ -109,6 +109,12 @@ export function lineCount(text: string) {
   return trimmed.split("\n").length
 }
 
+// A call the engine cancelled because the person stopped the turn: its
+// result starts with the engine's "Cancelled:" (ToolOutcome::Cancelled).
+export function cancelledByPerson(output: unknown) {
+  return typeof output === "string" && /^Cancelled:/u.test(output.trim())
+}
+
 // Results from the Blame harness: { status: "ok", data } or a blocked/failed
 // record with a message. Older harness versions used "success" / "error".
 export type HarnessResult = {

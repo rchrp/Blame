@@ -28,7 +28,13 @@ import {
   describeStoryRead,
   describeStorySearch,
 } from "./describe-story-history.ts"
-import { num, record, str, textOf } from "./tool-call-values.ts"
+import {
+  cancelledByPerson,
+  num,
+  record,
+  str,
+  textOf,
+} from "./tool-call-values.ts"
 import type { ToolCallSource, ToolCallView } from "./tool-call-view.ts"
 
 export type ToolCallActivity = {
@@ -154,11 +160,32 @@ export function describeToolCall(source: ToolCallSource): ToolCallView {
     // conversation: fall back to the generic presentation.
     view = describeOther(source)
   }
+  if (source.failed && cancelledByPerson(source.output))
+    return asCancelled(view, source)
   // The helper agents' view says a refusal itself ("Did not start"): an
   // ordinary step, not a failure.
   return source.failed && source.toolName !== runAgentsTool
     ? asFailed(view, source)
     : view
+}
+
+// The person stopped the turn: the call is not a failure but cancelled, in
+// grey like the stopped turn, without the engine's sentence as an error.
+function asCancelled(view: ToolCallView, source: ToolCallSource): ToolCallView {
+  const message = String(source.output).trim()
+  return {
+    ...view,
+    failed: false,
+    chips: [
+      { label: "Cancelled", tone: "neutral" },
+      ...view.chips.filter((chip) => chip.tone !== "danger"),
+    ],
+    bodies: view.bodies.filter(
+      (body) =>
+        !(body.type === "error" && body.message.trim() === message) &&
+        !(body.type === "text" && body.text.trim() === message)
+    ),
+  }
 }
 
 // A call the engine recorded as failed is drawn failed, even when its result
