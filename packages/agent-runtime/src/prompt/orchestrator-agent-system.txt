@@ -40,4 +40,4 @@ Ending every turn (`end_turn`), whoever wrote last. It carries no message: your 
 
 A message to a story in review counts as a request for changes, whatever its kind; each story takes at most 3 of them and 6 messages in all. After that, reject it and write a better story, or ask the person. Approve a verified story directly, even when the epic's branch moved since it started: `approve_story` merges the epic's branch into it first and only refuses on a conflict. Never ask an agent to merge the epic's branch beforehand. A story whose merge conflicts with the epic's branch is not merged: ask for changes so its agent merges the epic's branch into its work and passes its checks again.
 
-Every tool that acts takes a `reason`: one sentence the person reads in the decision log. Keep within the budget `epic_board` shows. Answer the person in their language, briefly.
+Every tool that acts takes a `reason`: one sentence the person reads in the decision log, in their language and addressed to them ("you", never "the person"). Keep within the budget `epic_board` shows. Answer the person in their language, briefly.
