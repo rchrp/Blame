@@ -167,6 +167,37 @@ test("each turn is the person's message and what the agent did for it", () => {
   assert.equal(first!.usage?.totalCost, 0.009)
 })
 
+test("a message says who wrote it; one written before origins existed is the person's", () => {
+  seq = 0
+  const from = (origin: string, records: SessionRecord[]) =>
+    records.map((r) => (r.type === "user_message" ? ({ ...r, origin } as SessionRecord) : r))
+  const result = conversation([
+    record({ type: "session_created", config }),
+    ...turn("t1", "build it", "Built."),
+    ...from("orchestrator", turn("t2", "Good work, now the docs", "Done.")),
+    ...from("blame", turn("t3", "Continue the story where you left off", "Went on.")),
+  ])
+  assert.deepEqual(
+    result.comments.map((comment) => [comment.author, comment.origin]),
+    [
+      ["You", undefined],
+      ["Orchestrator", "orchestrator"],
+      ["Blame", "blame"],
+    ]
+  )
+  seq = 0
+  const steered = conversation(
+    steeredTurn("ended").map((r) =>
+      r.type === "user_message" && r.delivery === "steer"
+        ? ({ ...r, origin: "orchestrator" } as SessionRecord)
+        : r
+    )
+  )
+  const steer = steered.runs[0]!.activities!.find((activity) => activity.kind === "user")!
+  assert.equal(steer.title, "Orchestrator")
+  assert.equal(steer.origin, "orchestrator")
+})
+
 test("a running turn shows what streams, and a queued message waits", () => {
   seq = 0
   const result = conversation(

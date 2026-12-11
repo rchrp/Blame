@@ -707,6 +707,7 @@ export class EngineHost {
     location,
     message,
     delivery,
+    origin,
     settings,
   }: EngineHostInput<"send">) {
     const engine = this.engineFor({ session, location, settings });
@@ -718,7 +719,8 @@ export class EngineHost {
       ? await decorate(first.settings, message, this.firstMessageServices)
       : message;
     const input = await this.userInput(client, text);
-    const accepted = await client.sendMessage({ session, input, delivery });
+    const sent = { session, input, delivery, origin };
+    const accepted = await client.sendMessage(sent);
     this.awaitingFirst.delete(session);
     engine.hub.watch(session, accepted.turn);
     return { turn: accepted.turn, started: accepted.started };

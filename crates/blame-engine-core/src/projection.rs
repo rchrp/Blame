@@ -361,6 +361,7 @@ impl<'a> View<'a> {
                     turn,
                     input,
                     delivery,
+                    ..
                 } => match delivery {
                     blame_engine_protocol::Delivery::Turn => {
                         if open.contains(&turn) {
@@ -623,6 +624,7 @@ impl<'a> View<'a> {
                     turn: t,
                     delivery,
                     input,
+                    ..
                 } if t == turn => {
                     state.ultra |= input.iter().any(|block| matches!(block, UserBlock::Ultra));
                     match delivery {

@@ -1,6 +1,7 @@
 // A turn the person (or the orchestrator) starts on a story that already
 // has its agent: a message, a request for changes, a resume, and a pause.
 
+import type { MessageOrigin } from "@blame/engine-client";
 import { helperAgentsAvailable } from "../protocol.js";
 import type { StoryMessageInput, StoryTurnChoice } from "../story-protocol.js";
 import {
@@ -29,6 +30,8 @@ export async function sendStoryMessage(
     message: StoryMessageInput;
     steer?: boolean;
     turn?: StoryTurnChoice;
+    /** Who wrote it, when not the person. */
+    origin?: MessageOrigin;
   },
 ): Promise<HostStory> {
   const session = story.engineSessionId;
@@ -91,6 +94,7 @@ export async function sendStoryMessage(
       session,
       message: { ...message, ...(ultra ? { ultra } : {}) },
       delivery: running && input.steer ? "steer" : "turn",
+      ...(input.origin ? { origin: input.origin } : {}),
       settings,
     });
   } catch (error) {

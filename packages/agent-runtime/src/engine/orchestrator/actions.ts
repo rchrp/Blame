@@ -450,6 +450,7 @@ export async function messageStory(
   try {
     await desk.stories.send(story.id, {
       message: { text: input.message.trim() },
+      origin: "orchestrator",
       ...(steer ? { steer: true } : {}),
       ...(model ? { turn: { model: model.model } } : {}),
     });

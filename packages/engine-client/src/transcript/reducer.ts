@@ -564,6 +564,7 @@ export class TranscriptReducer {
       atMs: record.at_ms,
       turn: body.turn,
       blocks: body.input,
+      origin: body.origin ?? "person",
     };
     if (body.delivery === "steer") {
       const index = this.append({

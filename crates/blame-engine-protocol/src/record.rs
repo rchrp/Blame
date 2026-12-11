@@ -46,6 +46,11 @@ pub enum RecordBody {
         turn: TurnId,
         input: Vec<UserBlock>,
         delivery: Delivery,
+        /// Who wrote it. Absent for the person, and in every record written
+        /// before the field existed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        origin: Option<MessageOrigin>,
     },
     /// The workspace as it was when `turn` opened.
     CheckpointCreated {
@@ -355,6 +360,21 @@ pub enum Delivery {
     Turn,
     /// Joins the turn already running.
     Steer,
+}
+
+/// Who wrote a user message. The model reads them all the same; clients
+/// show who is speaking.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum MessageOrigin {
+    /// The person using the client.
+    #[default]
+    Person,
+    /// An orchestrating agent that drives this session for the person.
+    Orchestrator,
+    /// The client itself, on its own (a turn resumed after a restart).
+    Blame,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

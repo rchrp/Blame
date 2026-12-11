@@ -24,8 +24,8 @@ use crate::ports::{
 use crate::projection::View;
 use blame_engine_protocol::rpc::{MessageAccepted, Rewound};
 use blame_engine_protocol::{
-    Delivery, Delta, NoticeLevel, Record, RecordBody, Seq, SessionActivity, SessionConfig,
-    SessionId, ToolSpec, TurnId, TurnOutcome, UserBlock,
+    Delivery, Delta, MessageOrigin, NoticeLevel, Record, RecordBody, Seq, SessionActivity,
+    SessionConfig, SessionId, ToolSpec, TurnId, TurnOutcome, UserBlock,
 };
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::{broadcast, watch};
@@ -196,6 +196,7 @@ impl Session {
                         turn,
                         input: instruction,
                         delivery: Delivery::Turn,
+                        origin: None,
                     },
                 ],
             )
@@ -322,6 +323,18 @@ impl Session {
         input: Vec<UserBlock>,
         delivery: Delivery,
     ) -> Result<MessageAccepted, EngineError> {
+        self.send_from(input, delivery, None).await
+    }
+
+    /// [`Self::send`] for a message someone other than the person wrote
+    /// (`origin`, absent for the person).
+    pub async fn send_from(
+        &self,
+        input: Vec<UserBlock>,
+        delivery: Delivery,
+        origin: Option<MessageOrigin>,
+    ) -> Result<MessageAccepted, EngineError> {
+        let origin = origin.filter(|origin| *origin != MessageOrigin::Person);
         let _control = self.inner.control.lock().await;
         let mut core = self.inner.core.lock().await;
         core.usable()?;
@@ -343,6 +356,7 @@ impl Session {
                     turn: turn.clone(),
                     input,
                     delivery,
+                    origin,
                 }],
             )
             .await?;
@@ -379,7 +393,7 @@ impl Session {
         let _control = self.inner.control.lock().await;
         let mut core = self.inner.core.lock().await;
         core.usable()?;
-        let (running, input) = waiting_input(&core, &turn)?;
+        let (running, input, origin) = waiting_input(&core, &turn)?;
         let Some(running) = running else {
             let first = View::new(&core.records).open_turns()[0].clone();
             self.inner.ensure_driver(&mut core);
@@ -400,6 +414,7 @@ impl Session {
                         turn: running.clone(),
                         input,
                         delivery: Delivery::Steer,
+                        origin,
                     },
                 ],
             )
@@ -829,7 +844,7 @@ fn running_turn(core: &Core) -> Option<TurnId> {
 fn waiting_input(
     core: &Core,
     turn: &TurnId,
-) -> Result<(Option<TurnId>, Vec<UserBlock>), EngineError> {
+) -> Result<(Option<TurnId>, Vec<UserBlock>, Option<MessageOrigin>), EngineError> {
     let running = running_turn(core);
     let view = View::new(&core.records);
     if !view.open_turns().contains(&turn)
@@ -838,7 +853,7 @@ fn waiting_input(
     {
         return Err(EngineError::NotQueued(turn.clone()));
     }
-    let input = core
+    let (input, origin) = core
         .records
         .iter()
         .rev()
@@ -847,9 +862,10 @@ fn waiting_input(
                 turn: t,
                 input,
                 delivery: Delivery::Turn,
-            } if t == turn => Some(input.clone()),
+                origin,
+            } if t == turn => Some((input.clone(), *origin)),
             _ => None,
         })
         .ok_or_else(|| EngineError::NotQueued(turn.clone()))?;
-    Ok((running, input))
+    Ok((running, input, origin))
 }

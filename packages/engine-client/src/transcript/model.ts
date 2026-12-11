@@ -6,6 +6,7 @@ import type {
   CheckpointId,
   ErrorInfo,
   JsonValue,
+  MessageOrigin,
   ModelRef,
   NoticeLevel,
   ReasoningEffort,
@@ -92,6 +93,8 @@ export interface UserItem extends ItemBase {
   readonly deliveredSeq?: Seq;
   /** Opening messages only. */
   readonly rewind: RewindTarget | undefined;
+  /** Who wrote it. Records written before the field existed are the person's. */
+  readonly origin: MessageOrigin;
 }
 
 export interface TextItem extends ItemBase {

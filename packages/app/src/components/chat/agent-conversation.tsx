@@ -11,6 +11,7 @@ import {
   ThumbsDownIcon,
   ThumbsUpIcon,
   Trash2Icon,
+  WorkflowIcon,
 } from "lucide-react"
 import * as React from "react"
 import { toast } from "sonner"
@@ -18,6 +19,7 @@ import { toast } from "sonner"
 import { ApprovalDecision } from "@/components/chat/engine/engine-approvals"
 import { ToolScreenshotStrip } from "./screenshots/screenshot-tool-call"
 import type {
+  MessageAuthor,
   UserStoryAgentActivity,
   UserStoryAgentRunKind,
   UserStoryAgentRunStatus,
@@ -53,6 +55,7 @@ import {
   AgentTurnEnding,
   AgentTurnLiveStatus,
   AgentTurnNote,
+  AgentTurnResumed,
   AgentTurnUnverified,
 } from "@/components/chat/agent-turn-notes"
 import type {
@@ -150,6 +153,8 @@ export type AgentConversationComment = {
   updatedAt?: string | null
   // Ultra mode was on when it was sent: the agent could start helper agents.
   ultra?: boolean
+  // Not the person's: the orchestrator's message, or Blame's own resume.
+  origin?: MessageAuthor
 }
 
 export type AgentConversationRun = {
@@ -752,6 +757,9 @@ function RunCommentItem({
   // sent into it later is the person's own and shows where it joined.
   if (run?.kind === "initial" && !steer) return null
   if (!comment) return null
+  // Blame's own words (a resume) are a line of the conversation, not a message.
+  if (comment.origin === "blame" && !queued)
+    return <AgentTurnResumed at={comment.createdAt} text={comment.body} />
   const editing = Boolean(queued?.onEdit) && draft !== undefined
   const saveDraft = () => {
     if (draft?.trim()) queued?.onEdit?.(draft)
@@ -848,6 +856,11 @@ function RunCommentItem({
               </span>
             ) : null}
             {comment.ultra ? <UltraMark /> : null}
+            {comment.origin === "orchestrator" ? (
+              <span className="text-xs font-medium text-muted-foreground">
+                {comment.author}
+              </span>
+            ) : null}
             <span className="text-xs text-muted-foreground">
               {commentDateLabel(comment.createdAt)}
             </span>
@@ -861,7 +874,11 @@ function RunCommentItem({
         )}
       </div>
       <div className="absolute top-0 -right-10">
-        <UserMessageAvatar author={comment.author} />
+        {comment.origin === "orchestrator" ? (
+          <OrchestratorAvatar />
+        ) : (
+          <UserMessageAvatar author={comment.author} />
+        )}
       </div>
     </div>
   )
@@ -1758,6 +1775,18 @@ function UserMessageAvatar({ author }: { author: string }) {
   return <CurrentUserAvatar fallbackName={author} />
 }
 
+// The orchestrator's messages to a story's agent: its own mark, not the person's face.
+function OrchestratorAvatar() {
+  return (
+    <span
+      aria-label="Orchestrator"
+      className="flex size-8 shrink-0 items-center justify-center rounded-full border bg-background text-muted-foreground"
+    >
+      <WorkflowIcon className="size-4" aria-hidden />
+    </span>
+  )
+}
+
 function AgentResponseAvatar({
   responseHeader,
 }: {
@@ -2079,6 +2108,7 @@ function steerComment(
     createdAt: activity.createdAt,
     fileAttachments: activity.fileAttachments,
     id: activity.id,
+    ...(activity.origin ? { origin: activity.origin } : {}),
   }
 }
 

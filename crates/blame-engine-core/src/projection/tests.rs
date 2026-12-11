@@ -48,6 +48,7 @@ fn user(turn: &str, text: &str) -> RecordBody {
         turn: t(turn),
         input: vec![UserBlock::Text { text: text.into() }],
         delivery: Delivery::Turn,
+        origin: None,
     }
 }
 
@@ -56,6 +57,7 @@ fn steer(turn: &str, text: &str) -> RecordBody {
         turn: t(turn),
         input: vec![UserBlock::Text { text: text.into() }],
         delivery: Delivery::Steer,
+        origin: None,
     }
 }
 
@@ -752,6 +754,7 @@ fn the_context_part_of_a_message_stays_with_it_through_a_rewind_and_its_undo() {
             },
         ],
         delivery: Delivery::Turn,
+        origin: None,
     };
     let message = ModelMessage::User(vec![
         UserBlock::Text {
@@ -790,6 +793,7 @@ fn a_turn_is_ultra_when_a_message_of_it_says_so() {
         turn: t(turn),
         input: vec![UserBlock::Text { text: "go".into() }, UserBlock::Ultra],
         delivery,
+        origin: None,
     };
     let records = log(vec![
         user("t1", "plain"),                        // 2
@@ -817,6 +821,7 @@ fn the_model_reads_the_notice_of_ultra_mode_where_the_message_has_the_block() {
         turn: t("t1"),
         input: vec![UserBlock::Text { text: "go".into() }, UserBlock::Ultra],
         delivery: Delivery::Turn,
+        origin: None,
     }]);
     // The block itself is the same bytes on every request; each provider
     // turns it into `ULTRA_NOTICE`.

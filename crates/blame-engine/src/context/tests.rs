@@ -32,6 +32,7 @@ impl Log {
             turn: TurnId::from("t1"),
             input: vec![UserBlock::Text { text: "go".into() }],
             delivery: Delivery::Turn,
+            origin: None,
         });
         log
     }

@@ -47,7 +47,11 @@ export type ClientRequest = { "method": "initialize", "params": { protocol_versi
  * The client answers `host/log/*` and `host/blob/*`: sessions are
  * then copied to Blame's database and can be reopened from it.
  */
-remote_log: boolean, } } | { "method": "session/create", "params": { session?: SessionId, config: SessionConfig, } } | { "method": "session/open", "params": { session: SessionId, } } | { "method": "session/list", "params": Record<symbol, never> } | { "method": "session/read", "params": { session: SessionId, after: number, limit: number, } } | { "method": "session/subscribe", "params": { session: SessionId, after: number, } } | { "method": "session/unsubscribe", "params": { session: SessionId, } } | { "method": "session/send", "params": { session: SessionId, input: Array<UserBlock>, delivery: Delivery, } } | { "method": "session/withdraw", "params": { session: SessionId, turn: TurnId, } } | { "method": "session/promote", "params": { session: SessionId, turn: TurnId, } } | { "method": "session/interrupt", "params": { session: SessionId, } } | { "method": "session/rewind", "params": { session: SessionId, to: number, restore_workspace: boolean, } } | { "method": "session/undo_rewind", "params": { session: SessionId, } } | { "method": "session/fork", "params": { session: SessionId, at: number, workspace_root: string, } } | { "method": "session/compact", "params": { session: SessionId, } } | { "method": "session/configure", "params": { session: SessionId, config: SessionConfig, } } | { "method": "session/close", "params": { session: SessionId, } } | { "method": "session/delete", "params": { session: SessionId, } } | { "method": "task/run", "params": { session?: SessionId, config: SessionConfig, instruction: Array<UserBlock>, } } | { "method": "blob/put", "params": { media_type: string, 
+remote_log: boolean, } } | { "method": "session/create", "params": { session?: SessionId, config: SessionConfig, } } | { "method": "session/open", "params": { session: SessionId, } } | { "method": "session/list", "params": Record<symbol, never> } | { "method": "session/read", "params": { session: SessionId, after: number, limit: number, } } | { "method": "session/subscribe", "params": { session: SessionId, after: number, } } | { "method": "session/unsubscribe", "params": { session: SessionId, } } | { "method": "session/send", "params": { session: SessionId, input: Array<UserBlock>, delivery: Delivery, 
+/**
+ * Who wrote it; absent for the person.
+ */
+origin?: MessageOrigin, } } | { "method": "session/withdraw", "params": { session: SessionId, turn: TurnId, } } | { "method": "session/promote", "params": { session: SessionId, turn: TurnId, } } | { "method": "session/interrupt", "params": { session: SessionId, } } | { "method": "session/rewind", "params": { session: SessionId, to: number, restore_workspace: boolean, } } | { "method": "session/undo_rewind", "params": { session: SessionId, } } | { "method": "session/fork", "params": { session: SessionId, at: number, workspace_root: string, } } | { "method": "session/compact", "params": { session: SessionId, } } | { "method": "session/configure", "params": { session: SessionId, config: SessionConfig, } } | { "method": "session/close", "params": { session: SessionId, } } | { "method": "session/delete", "params": { session: SessionId, } } | { "method": "task/run", "params": { session?: SessionId, config: SessionConfig, instruction: Array<UserBlock>, } } | { "method": "blob/put", "params": { media_type: string, 
 /**
  * The bytes, base64-encoded.
  */
@@ -177,6 +181,9 @@ export type MessageAccepted = { turn: TurnId,
 started: boolean, };
 
 // prettier-ignore
+export type MessageOrigin = "person" | "orchestrator" | "blame";
+
+// prettier-ignore
 export type ModelCatalog = { 
 /**
  * Every provider the engine serves, in the order to show them.
@@ -293,7 +300,12 @@ efforts: Array<ReasoningEffort>,
 can_disable: boolean, default?: ReasoningEffort, };
 
 // prettier-ignore
-export type RecordBody = { "type": "session_created", config: SessionConfig, } | { "type": "config_changed", config: SessionConfig, } | { "type": "user_message", turn: TurnId, input: Array<UserBlock>, delivery: Delivery, } | { "type": "checkpoint_created", turn: TurnId, checkpoint: CheckpointId, 
+export type RecordBody = { "type": "session_created", config: SessionConfig, } | { "type": "config_changed", config: SessionConfig, } | { "type": "user_message", turn: TurnId, input: Array<UserBlock>, delivery: Delivery, 
+/**
+ * Who wrote it. Absent for the person, and in every record written
+ * before the field existed.
+ */
+origin?: MessageOrigin, } | { "type": "checkpoint_created", turn: TurnId, checkpoint: CheckpointId, 
 /**
  * Opaque to everything but the checkpointer that wrote it.
  */
@@ -466,7 +478,12 @@ export type SessionRecord = { seq: number,
 /**
  * Milliseconds since the Unix epoch, stamped by the store.
  */
-at_ms: number, } & ({ "type": "session_created", config: SessionConfig, } | { "type": "config_changed", config: SessionConfig, } | { "type": "user_message", turn: TurnId, input: Array<UserBlock>, delivery: Delivery, } | { "type": "checkpoint_created", turn: TurnId, checkpoint: CheckpointId, 
+at_ms: number, } & ({ "type": "session_created", config: SessionConfig, } | { "type": "config_changed", config: SessionConfig, } | { "type": "user_message", turn: TurnId, input: Array<UserBlock>, delivery: Delivery, 
+/**
+ * Who wrote it. Absent for the person, and in every record written
+ * before the field existed.
+ */
+origin?: MessageOrigin, } | { "type": "checkpoint_created", turn: TurnId, checkpoint: CheckpointId, 
 /**
  * Opaque to everything but the checkpointer that wrote it.
  */

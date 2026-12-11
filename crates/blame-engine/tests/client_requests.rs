@@ -47,6 +47,7 @@ async fn a_put_blob_goes_to_the_model_with_the_message_that_uses_it() {
                 UserBlock::Image { blob: blob.clone() },
             ],
             delivery: Delivery::Turn,
+            origin: None,
         })
         .await;
     let records = records_of(&engine.until_turn_ended().await);

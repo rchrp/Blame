@@ -4,8 +4,8 @@ use blame_engine_protocol::rpc::{
     ClientRequest, EngineNotification, Message, Outcome, RpcError, Version,
 };
 use blame_engine_protocol::{
-    AssistantBlock, Delivery, ModelRef, NativeItem, Record, RecordBody, SessionId, ToolCallId,
-    TurnId, UserBlock,
+    AssistantBlock, Delivery, MessageOrigin, ModelRef, NativeItem, Record, RecordBody, SessionId,
+    ToolCallId, TurnId, UserBlock,
 };
 use serde_json::{Value, json};
 
@@ -30,6 +30,7 @@ fn a_record_is_one_flat_object() {
                 text: "hello".into(),
             }],
             delivery: Delivery::Turn,
+            origin: None,
         },
     };
     assert_eq!(
@@ -43,6 +44,36 @@ fn a_record_is_one_flat_object() {
             "delivery": "turn",
         })
     );
+}
+
+#[test]
+fn a_message_names_who_wrote_it_and_an_old_one_reads_as_the_persons() {
+    let old: RecordBody = serde_json::from_value(json!({
+        "type": "user_message",
+        "turn": "turn-1",
+        "input": [{ "type": "text", "text": "hello" }],
+        "delivery": "turn",
+    }))
+    .expect("a record written before `origin` still reads");
+    assert!(matches!(old, RecordBody::UserMessage { origin: None, .. }));
+
+    let from_orchestrator = RecordBody::UserMessage {
+        turn: TurnId::from("turn-2"),
+        input: vec![],
+        delivery: Delivery::Steer,
+        origin: Some(MessageOrigin::Orchestrator),
+    };
+    assert_eq!(round_trip(&from_orchestrator)["origin"], "orchestrator");
+
+    let old_request: ClientRequest = serde_json::from_value(json!({
+        "method": "session/send",
+        "params": { "session": "s", "input": [], "delivery": "turn" },
+    }))
+    .expect("an old client's send still parses");
+    assert!(matches!(
+        old_request,
+        ClientRequest::Send { origin: None, .. }
+    ));
 }
 
 #[test]

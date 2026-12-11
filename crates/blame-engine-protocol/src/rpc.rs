@@ -14,7 +14,8 @@ use crate::content::{BlobRef, ToolResultBlock, UserBlock};
 use crate::delta::{Delta, SessionActivity};
 use crate::ids::{Seq, SessionId, ToolCallId, TurnId};
 use crate::record::{
-    ApprovalDecision, Delivery, ErrorKind, Record, SessionConfig, ToolOutcome, ToolSpec,
+    ApprovalDecision, Delivery, ErrorKind, MessageOrigin, Record, SessionConfig, ToolOutcome,
+    ToolSpec,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -130,6 +131,10 @@ pub enum ClientRequest {
         session: SessionId,
         input: Vec<UserBlock>,
         delivery: Delivery,
+        /// Who wrote it; absent for the person.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        origin: Option<MessageOrigin>,
     },
     /// Takes back a queued message before its turn runs: the turn ends as
     /// `Withdrawn` and the model never reads it. Result: `null`. Fails when

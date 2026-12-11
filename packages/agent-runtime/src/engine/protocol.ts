@@ -6,6 +6,7 @@
 import type {
   BlobRef,
   FollowEvent,
+  MessageOrigin,
   PlanProgress,
   ReasoningEffort,
   Seq,
@@ -224,6 +225,8 @@ export type EngineHostMethods = {
     input: EngineSessionRef & {
       message: EngineMessage;
       delivery: "turn" | "steer";
+      /** Who wrote it, when not the person: the orchestrator, or Blame itself. */
+      origin?: MessageOrigin;
       /**
        * The settings picked when the message was sent: applied first, as
        * `configure` does, so the turn runs with them.
