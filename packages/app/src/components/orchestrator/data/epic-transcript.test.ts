@@ -7,10 +7,14 @@ import { orchestratorWakeText } from "@blame/agent-runtime/engine-protocol"
 import {
   decisionStories,
   epicTranscript,
+  epicTurn,
   openQuestion,
   personSentence,
+  replySentence,
+  triedEnding,
   uncheckedMerges,
   uncheckedReason,
+  wakeOutcome,
 } from "./epic-transcript.ts"
 
 const model = { provider: "anthropic", model: "claude-sonnet-5-5" }
@@ -44,7 +48,7 @@ function call(
   id: string,
   name: string,
   input: unknown,
-  outcome: "completed" | "failed" | "denied" | undefined,
+  outcome: "completed" | "failed" | "denied" | "interrupted" | undefined,
   output = "{}",
   approval?: "approved" | "denied" | "pending"
 ) {
@@ -400,4 +404,109 @@ test("a refusal's first sentence is the person's", () => {
     "It costs $3.20 more."
   )
   assert.equal(personSentence("No full stop here"), "No full stop here")
+})
+
+test("a finished turn keeps its decisions and the words before them", () => {
+  seq = 0
+  const result = entries([
+    ...open("t1", [{ type: "text", text: "go" }]),
+    record({
+      type: "assistant_message",
+      turn: "t1",
+      request: "r-t1",
+      blocks: [{ type: "text", text: "US-004 passes: I merge it." }],
+      stop: "tool_use",
+      usage,
+    }),
+    ...call("t1", "c0", "story_report", { storyId: "US-004" }, "completed"),
+    ...call(
+      "t1",
+      "c1",
+      "approve_story",
+      { storyId: "US-004", reason: "r" },
+      "completed",
+      JSON.stringify({ merged: true, into: "epic/x" }),
+      "approved"
+    ),
+    ...call(
+      "t1",
+      "c2",
+      "end_turn",
+      { action: "wait" },
+      "failed",
+      "The orchestrator cannot sleep: nothing of the epic is working or will start by itself, so nothing would wake it. Approve or finish."
+    ),
+    ...call(
+      "t1",
+      "c3",
+      "end_turn",
+      { action: "wait", reason: "US-005 runs" },
+      "completed",
+      "Waiting"
+    ),
+    record({
+      type: "turn_ended",
+      turn: "t1",
+      outcome: { status: "completed" },
+    }),
+  ])
+  const byKey = new Map(result.map((entry) => [entry.key, entry]))
+  const turn = epicTurn(
+    result.map((entry) => entry.key),
+    byKey,
+    false
+  )
+  assert.equal(turn.narration, "US-004 passes: I merge it.")
+  assert.deepEqual(
+    turn.decisions.map((entry) => entry.kind),
+    ["decision", "problem"]
+  )
+  const tried = turn.decisions[1]
+  assert.equal(
+    tried?.kind === "problem" && triedEnding(tried),
+    "Tried to wait: refused, nothing would wake it."
+  )
+  assert.equal(turn.end?.action, "wait")
+  assert.equal(turn.end?.narrated, true)
+  // With a reply of its own, the words before its decisions stay folded.
+  assert.equal(
+    epicTurn(
+      result.map((e) => e.key),
+      byKey,
+      true
+    ).narration,
+    undefined
+  )
+})
+
+test("a call Blame stopped in is cut, not refused", () => {
+  seq = 0
+  const result = entries([
+    ...open("t1", [{ type: "text", text: "go" }]),
+    ...call(
+      "t1",
+      "c1",
+      "approve_story",
+      { storyId: "US-003", reason: "r" },
+      "interrupted",
+      "The engine stopped while this tool was running, so whether it took effect is unknown.",
+      "approved"
+    ),
+  ])
+  const decision = result.at(-1)
+  assert.equal(decision?.kind, "decision")
+  if (decision?.kind !== "decision") return
+  assert.equal(decision.cut, true)
+  assert.equal(decision.refusal, undefined)
+})
+
+test("a wake line says checks pass, and the story's first sentence", () => {
+  assert.equal(wakeOutcome(wake.stories[0]!), "checks pass")
+  assert.equal(
+    replySentence(
+      "**I stopped at step 0. The install is blocked.** More.\n\n## What I tried"
+    ),
+    "I stopped at step 0."
+  )
+  assert.equal(replySentence("  "), undefined)
 })
