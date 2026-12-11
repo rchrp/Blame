@@ -849,3 +849,25 @@ test("each turn keeps the model and reasoning it was sent with", () => {
     ]
   )
 })
+
+test("checks on a job running apart fold into one line", () => {
+  seq = 0
+  const records = [
+    record({ type: "session_created", config }),
+    record({ type: "user_message", turn: "t", delivery: "turn", input: [{ type: "text", text: "Render" }] }),
+    record({ type: "request_started", turn: "t", request: "r", model, attempt: 1, prefix_digest: "d" }),
+  ]
+  const poll = (call: string, input: Record<string, unknown>, result: unknown) => [
+    record({ type: "assistant_message", turn: "t", request: "r", stop: "tool_use", usage, blocks: [{ type: "tool_call", call, name: "run_task", input }] }),
+    record({ type: "tool_call_started", turn: "t", call, name: "run_task", effect: "read_only" }),
+    record({ type: "tool_call_finished", turn: "t", call, outcome: "completed", content: [{ type: "text", text: JSON.stringify(result) }] }),
+  ]
+  for (const run of ["r1", "r2"])
+    records.push(
+      ...poll(`${run}-sleep`, { kind: "command", command: "sleep 118; tail -1 log" }, { status: "ok", data: { run, process: "running" } }),
+      ...poll(`${run}-check`, { kind: "inspect", run }, { status: "ok", data: { run, process: "exited", completed: { status: "ok", data: { output: "[24/72] s01\n" } } } })
+    )
+  const activities = conversation(records).runs[0]!.activities!
+  assert.equal(activities.length, 1)
+  assert.match(activities[0]!.detail, /^Watched `tail -1 log` · 2 checks · \d+ s · last: \[24\/72\] s01$/)
+})

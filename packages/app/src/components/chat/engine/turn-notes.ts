@@ -360,3 +360,123 @@ function clock(ms: number) {
     minute: "2-digit",
   })
 }
+
+type ToolDetail = {
+  input?: { kind?: unknown; run?: unknown; command?: unknown }
+  output?: unknown
+  durationMs?: number
+}
+
+/** A step that only checks on a job running apart, or sleeps before it does. */
+function pollOf(activity: UserStoryAgentActivity) {
+  if (activity.kind !== "tool" || activity.toolName !== "run_task") return
+  if (activity.status === "running") return
+  let detail: ToolDetail
+  try {
+    detail = JSON.parse(activity.detail) as ToolDetail
+  } catch {
+    return
+  }
+  const input = detail.input ?? {}
+  const command = typeof input.command === "string" ? input.command : ""
+  const inspect = input.kind === "inspect"
+  if (!inspect && !(input.kind === "command" && /^\s*sleep \d+/u.test(command)))
+    return
+  return {
+    detail,
+    inspect,
+    // What is watched: the job, or the command run after the sleep.
+    watched: inspect
+      ? typeof input.run === "string"
+        ? input.run
+        : undefined
+      : command.replace(/^\s*sleep \d+\s*(?:;|&&)?\s*/u, "").trim() ||
+        undefined,
+  }
+}
+
+/**
+ * Checks on a job running apart, one after the other (with the sleeps
+ * between them), folded into one line: what was watched, how many checks,
+ * for how long, and what the last one saw.
+ */
+export function foldPolling(
+  activities: UserStoryAgentActivity[]
+): UserStoryAgentActivity[] {
+  const folded: UserStoryAgentActivity[] = []
+  for (let index = 0; index < activities.length; index++) {
+    const polls = []
+    for (let next = index; next < activities.length; next++) {
+      const poll = pollOf(activities[next]!)
+      if (!poll) break
+      polls.push({ activity: activities[next]!, ...poll })
+    }
+    if (polls.length < 2) {
+      folded.push(activities[index]!)
+      continue
+    }
+    const first = polls[0]!
+    const last = polls.at(-1)!
+    const commands = new Set(
+      polls.filter((poll) => !poll.inspect).map((poll) => poll.watched)
+    )
+    const runs = new Set(
+      polls.filter((poll) => poll.inspect).map((poll) => poll.watched)
+    )
+    const watched =
+      commands.size === 1 && [...commands][0]
+        ? `\`${shortCommand([...commands][0]!)}\``
+        : !commands.size && runs.size === 1 && [...runs][0]
+          ? [...runs][0]
+          : "a running job"
+    const checks = polls.filter((poll) => poll.inspect).length || polls.length
+    const span =
+      Date.parse(last.activity.createdAt) +
+      (last.detail.durationMs ?? 0) -
+      Date.parse(first.activity.createdAt)
+    const seen = lastSeen(polls.findLast((poll) => poll.inspect)?.detail.output)
+    folded.push({
+      id: `${first.activity.id}:watched`,
+      createdAt: first.activity.createdAt,
+      kind: "notice",
+      title: "Watched",
+      detail: [
+        `Watched ${watched}`,
+        `${checks} ${checks === 1 ? "check" : "checks"}`,
+        spanLabel(span),
+        ...(seen ? [`last: ${seen}`] : []),
+      ].join(" · "),
+      status: last.activity.status === "failed" ? "failed" : "completed",
+    })
+    index += polls.length - 1
+  }
+  return folded
+}
+
+function shortCommand(command: string) {
+  const line = command.split("\n")[0]!.trim()
+  return line.length > 60 ? `${line.slice(0, 59)}…` : line
+}
+
+/** What the last check saw: the job's last line of output, else its state. */
+function lastSeen(output: unknown) {
+  const data =
+    output && typeof output === "object"
+      ? (output as { data?: Record<string, unknown> }).data
+      : undefined
+  const completed = data?.completed as
+    { data?: { output?: unknown } } | undefined
+  const text = completed?.data?.output
+  if (typeof text === "string") {
+    const line = text
+      .split("\n")
+      .map((part) => part.trim())
+      .filter((part) => part && !part.startsWith("```"))
+      .at(-1)
+    if (line) return line.length > 60 ? `${line.slice(0, 59)}…` : line
+  }
+  if (typeof data?.process === "string") return data.process.replace("_", " ")
+  if (typeof output === "string")
+    return /"process"\s*:\s*"(\w+)"/u.exec(output)?.[1]?.replace("_", " ")
+  return undefined
+}

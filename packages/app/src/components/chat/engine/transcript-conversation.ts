@@ -26,6 +26,7 @@ import type {
 } from "@/components/chat/agent-conversation"
 import { modelLimitOfError, modelLimitText } from "../../../lib/model-limit.ts"
 import {
+  foldPolling,
   foldRetries,
   historyActivity,
   itemsByTurn,
@@ -220,6 +221,8 @@ function turnActivities(
       continue
     if (activity) activities.push(activity)
   }
+  // Checks on a job running apart read as one line, not one per check.
+  activities.splice(0, activities.length, ...foldPolling(activities))
   if (transcript.live && transcript.runningTurn === turn.turn)
     activities.push(...liveActivities(transcript))
   // Messages the model has not read yet stay under all its work so far;
