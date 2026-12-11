@@ -25,7 +25,7 @@ import type {
   AgentConversationRun,
 } from "@/components/chat/agent-conversation"
 import { modelLimitOfError, modelLimitText } from "../../../lib/model-limit.ts"
-import { unverifiedNote } from "./turn-notes.ts"
+import { turnAnswered, turnEnding, unverifiedNote } from "./turn-notes.ts"
 
 /** A message queued behind the running turn: shown with its controls, not as a turn. */
 export type QueuedMessage = {
@@ -131,8 +131,11 @@ export function transcriptConversation(
           (item.kind === "tool_call" && item !== structuredEnd)
       )
     // Unchecked work keeps its reply; the note says why apart from it.
+    // A turn cut short has no reply: its last words were mid-work.
     const reply =
-      lastWork?.kind === "tool_call" ? undefined : turnReplyText(turn, items)
+      lastWork?.kind === "tool_call" || !turnAnswered(turn)
+        ? undefined
+        : turnReplyText(turn, items)
     const activities = turnActivities(transcript, turn, items, author, reply)
     // The screenshots finish_task attached go above the final reply.
     const images = turnReplyImages(turn, items)
@@ -152,6 +155,7 @@ export function transcriptConversation(
       createdAt: iso(turn.startedAtMs),
       diffStartRef: snapshots.get(turn.turn) ?? null,
       diffEndRef: ran.slice(index + 1).map((next) => snapshots.get(next.turn)).find(Boolean) ?? null,
+      ending: turnEnding(turn, items) ?? null,
       finalResponse: reply ?? null,
       id: turn.turn,
       kind: brief ? "initial" : "change-request",
@@ -318,7 +322,8 @@ function itemActivity(
         fileAttachments: userFiles(item.blocks, item.key),
       }
     case "request_failed":
-      if (item.retried) return undefined
+      // A stop is the person's own: the turn's last line says it, not an error.
+      if (item.retried || item.error.kind === "cancelled") return undefined
       return errorActivity(base, item.error, item.atMs)
     case "turn_ended":
       if (item.outcome.status === "failed")

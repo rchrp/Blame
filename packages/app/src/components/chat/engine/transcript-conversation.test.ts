@@ -736,3 +736,22 @@ test("a turn that left its plan open says which steps", () => {
     "The agent stopped with 2 steps of its plan still open: Wire the form; Write tests."
   )
 })
+
+test("a stopped turn closes on a line, not on its last words as a reply", () => {
+  seq = 0
+  const records = [
+    record({ type: "session_created", config }),
+    record({ type: "user_message", turn: "t", delivery: "turn", input: [{ type: "text", text: "Shrink the folder" }] }),
+    record({ type: "request_started", turn: "t", request: "r", model, attempt: 1, prefix_digest: "d" }),
+    record({ type: "assistant_message", turn: "t", request: "r", stop: "end_turn", usage, blocks: [{ type: "text", text: "Now I replace the originals." }] }),
+    record({ type: "request_started", turn: "t", request: "r2", model, attempt: 1, prefix_digest: "d" }),
+    record({ type: "request_failed", turn: "t", request: "r2", error: { kind: "cancelled", message: "Interrupted by the user." } }),
+    record({ type: "turn_ended", turn: "t", outcome: { status: "interrupted" } }),
+  ]
+  const run = conversation(records).runs[0]!
+  assert.equal(run.status, "cancelled")
+  assert.equal(run.finalResponse, null)
+  assert.equal(run.ending?.kind, "stopped")
+  assert.ok(!run.activities?.some((activity) => activity.kind === "error"))
+  assert.ok(!run.activities?.some((activity) => activity.messageKind === "final"))
+})

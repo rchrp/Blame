@@ -1,7 +1,9 @@
 // One-line notes of a turn, apart from its steps: why its work is not
 // verified, how a stopped turn ended, what the engine did in between.
 
-import { CircleAlertIcon } from "lucide-react"
+import { CircleAlertIcon, SquareIcon } from "lucide-react"
+
+import type { TurnEnding } from "@/components/chat/engine/turn-notes"
 
 /** The work ended, but no check covers it: under the reply, in amber. */
 export function AgentTurnUnverified({ reason }: { reason: string }) {
@@ -30,4 +32,28 @@ function InlineMarkdown({ text }: { text: string }) {
       part
     )
   )
+}
+
+/** Closes a turn that stopped before it finished, where its reply would be. */
+export function AgentTurnEnding({ ending }: { ending: TurnEnding }) {
+  return (
+    <div
+      className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground"
+      role="note"
+    >
+      <SquareIcon className="size-3 shrink-0" aria-hidden />
+      <span>
+        {ending.kind === "cut"
+          ? `Cut short at ${clockTime(ending.at)}: Blame stopped while it ran`
+          : `Stopped by you at ${clockTime(ending.at)}`}
+      </span>
+    </div>
+  )
+}
+
+export function clockTime(iso: string) {
+  return new Date(iso).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  })
 }

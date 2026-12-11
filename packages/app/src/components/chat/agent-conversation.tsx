@@ -49,7 +49,11 @@ import {
 import type { AgentConversationResponseHeader } from "@/components/chat/agent-conversation-header"
 import { checkpointRunTargets } from "@/components/chat/agent-run-checkpoints"
 import { agentTurnLayout } from "@/components/chat/agent-run-segments"
-import { AgentTurnUnverified } from "@/components/chat/agent-turn-notes"
+import {
+  AgentTurnEnding,
+  AgentTurnUnverified,
+} from "@/components/chat/agent-turn-notes"
+import type { TurnEnding } from "@/components/chat/engine/turn-notes"
 import type { AgentTurnMetrics } from "@/components/chat/agent-turn-metrics"
 import { getVariantLabel } from "@/components/model/model-selection"
 import { ProviderMark } from "@/components/model/model-selector"
@@ -153,6 +157,8 @@ export type AgentConversationRun = {
   diffStartRef?: string | null
   diffEndRef?: string | null
   createdAt: string
+  // A turn stopped before it finished: the line that closes it.
+  ending?: TurnEnding | null
   executionId?: string | null
   finalResponse?: string | null
   id: string
@@ -469,6 +475,7 @@ const AgentConversationTurn = React.memo(function AgentConversationTurn({
         {run.unverified && run.status === "completed" ? (
           <AgentTurnUnverified reason={run.unverified} />
         ) : null}
+        {run.ending ? <AgentTurnEnding ending={run.ending} /> : null}
         {approvals.length ? (
           <PendingApprovals
             activities={approvals}
@@ -1970,15 +1977,16 @@ function finalResponseActivities(
 function failedRunResponse(
   run: AgentConversationRun
 ): UserStoryAgentActivity | undefined {
-  if (run.status !== "failed" && run.status !== "cancelled") return undefined
+  // A stopped turn ends on its own line (run.ending), not an error.
+  if (run.status !== "failed") return undefined
   const response = (run.finalResponse ?? "").trim()
   return {
     createdAt: run.completedAt ?? run.updatedAt ?? run.createdAt,
-    detail: response || "Agent session failed.",
+    detail: response || "The turn ended without an answer.",
     id: `${run.id}-failed-response`,
     kind: "error",
     status: "failed",
-    title: "Agent error",
+    title: "Failed",
   }
 }
 

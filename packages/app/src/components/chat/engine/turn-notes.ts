@@ -61,3 +61,38 @@ function checkNotRun(items: readonly TranscriptItem[], turn: string) {
   }
   return undefined
 }
+
+/** How a stopped turn ended, for the line that closes it. */
+export type TurnEnding = {
+  /** Stopped by the person, or cut short when Blame (its engine) stopped. */
+  kind: "stopped" | "cut"
+  at: string
+}
+
+/**
+ * A turn that stopped before it finished ends on a line that says so, not
+ * on its last words: those stay in its work log. A failed turn ends on its
+ * error already.
+ */
+export function turnEnding(
+  turn: TurnView,
+  items: readonly TranscriptItem[]
+): TurnEnding | undefined {
+  if (turn.status !== "interrupted") return undefined
+  const recovered = items.some(
+    (item) => item.kind === "notice" && item.code === "recovered"
+  )
+  return {
+    kind: recovered ? "cut" : "stopped",
+    at: new Date(turn.endedAtMs ?? turn.startedAtMs).toISOString(),
+  }
+}
+
+/**
+ * Whether the turn's last words are its reply: not when it was stopped or
+ * an error ended it first. An agent that stopped without finishing still
+ * spoke last (the turn says it is not finished).
+ */
+export function turnAnswered(turn: TurnView) {
+  return turn.status !== "interrupted" && turn.outcome?.status !== "failed"
+}
