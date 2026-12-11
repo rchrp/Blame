@@ -37,6 +37,7 @@ export type ToolCallActivity = {
   title: string
   detail: string
   toolName?: string
+  status?: string
 }
 
 const describers: Record<string, (source: ToolCallSource) => ToolCallView> = {
@@ -107,6 +108,7 @@ export function toolCallSource(
     kind: activity.kind,
     detail: activity.detail,
     replyShown: parsed.replyShown === true,
+    failed: !running && activity.status === "failed",
   }
 }
 
@@ -144,12 +146,38 @@ export function describeToolCall(source: ToolCallSource): ToolCallView {
     (isPreviewDevtoolsTool(source.toolName)
       ? describePreviewDevtools
       : describeOther)
+  let view: ToolCallView
   try {
-    return describe(source)
+    view = describe(source)
   } catch {
     // A payload this view does not understand should never break the
     // conversation: fall back to the generic presentation.
-    return describeOther(source)
+    view = describeOther(source)
+  }
+  // The helper agents' view says a refusal itself ("Did not start"): an
+  // ordinary step, not a failure.
+  return source.failed && source.toolName !== runAgentsTool
+    ? asFailed(view, source)
+    : view
+}
+
+// A call the engine recorded as failed is drawn failed, even when its result
+// is plain text the view does not read ("Web search is busy…"): that text
+// becomes the error, in place of the same text shown as output.
+function asFailed(view: ToolCallView, source: ToolCallSource): ToolCallView {
+  const message =
+    typeof source.output === "string" ? source.output.trim() : undefined
+  if (!message || view.bodies.some((body) => body.type === "error"))
+    return { ...view, failed: true }
+  return {
+    ...view,
+    failed: true,
+    bodies: [
+      { type: "error", message },
+      ...view.bodies.filter(
+        (body) => body.type !== "text" || body.text.trim() !== message
+      ),
+    ],
   }
 }
 

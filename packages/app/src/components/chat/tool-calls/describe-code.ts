@@ -210,11 +210,12 @@ export function editChanges(source: ToolCallSource) {
     (symbol): symbol is string => typeof symbol === "string"
   )
   return {
-    failed: Boolean(harness?.failed),
+    failed: Boolean(harness?.failed || source.failed),
     files,
     harness,
-    // Edits are applied once the tool finished without failing.
-    applied: !source.running && source.output !== undefined && !harness?.failed,
+    // Edits are applied once the tool finished without failing: by its
+    // result, or by the engine when the result is one a view cannot read.
+    applied: !source.running && source.output !== undefined && !harness?.failed && !source.failed,
     symbols,
   }
 }
