@@ -261,7 +261,8 @@ store is listed, followed and deleted like any other.
 ### Tools
 
 Every tool that acts takes a `reason`, one sentence the screen shows as the
-decision log. A refusal is the call's error, read by both: its first
+decision log: in the person's language, addressed to them ("you", never "the
+person"). A refusal is the call's error, read by both: its first
 sentence says what happened in plain words for the person (the screen shows
 it as "Refused: …"), and what the orchestrator should do comes after. A
 story is named by its id or its number (`US-004`); a story of another epic
