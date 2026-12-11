@@ -13,9 +13,10 @@
 // discards or sends back by hand in between is the person's from then on
 // (`Orchestrator.touched`): the resume leaves it as it is.
 
+import type { OrchestratorWakeStory } from "../orchestrator-protocol.js";
 import type { HostStory } from "../stories/story.js";
 import type { StoryService } from "../stories/service.js";
-import type { ConversationView } from "./conversation.js";
+import { turnKey, type ConversationView } from "./conversation.js";
 import type { EpicReading } from "./reading.js";
 import type { EpicEntry, EpicPause, OrchestratorState } from "./state.js";
 
@@ -157,6 +158,36 @@ export async function resumeEpic(
       });
   }
   return { turn: pause.turn, done };
+}
+
+/**
+ * A story's ended turn, kept for the next wake, unless the epic's own pause
+ * cut it: that is not news, so it is heard at once rather than at the
+ * resume. A look that still read the epic as active (an answer from before
+ * the pause took) would otherwise wake the orchestrator about it, and the
+ * pause would then cut that turn too.
+ */
+export function noteEnded(entry: EpicEntry, story: OrchestratorWakeStory) {
+  const key = turnKey(story.session, story.turn);
+  const pause = entry.pause;
+  if (
+    story.outcome === "interrupted" &&
+    pause &&
+    pause.phase !== "resuming" &&
+    pause.stories.includes(story.storyId)
+  ) {
+    entry.heard = { ...entry.heard, [key]: story.storyId };
+    entry.pending = entry.pending.filter(
+      (item) => turnKey(item.story.session, item.story.turn) !== key,
+    );
+    return;
+  }
+  if (
+    !entry.pending.some(
+      (item) => turnKey(item.story.session, item.story.turn) === key,
+    )
+  )
+    entry.pending.push({ story });
 }
 
 function message(error: unknown) {

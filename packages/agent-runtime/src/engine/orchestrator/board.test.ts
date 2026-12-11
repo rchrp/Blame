@@ -8,6 +8,7 @@ import {
   orchestratorWakeText,
   parseOrchestratorWake,
   type OrchestratorWake,
+  type OrchestratorWakeStory,
 } from "../protocol.js";
 import {
   epicCounts,
@@ -18,6 +19,8 @@ import {
   wakeStory,
 } from "./board.js";
 import { epicSlug } from "./branch.js";
+import { noteEnded } from "./pause.js";
+import type { EpicEntry } from "./state.js";
 import { conversationState, type ConversationView } from "./conversation.js";
 import { epicStateOf } from "./epic-state.js";
 
@@ -425,5 +428,69 @@ describe("the orchestrator's rules", () => {
     );
     assert.equal(epicSlug("Épopée", "0193abcd"), "epopee");
     assert.equal(epicSlug("???", "0193ABCD-1"), "epic-0193abcd");
+  });
+});
+
+const endedStory = (
+  storyId: string,
+  outcome: OrchestratorWakeStory["outcome"],
+): OrchestratorWakeStory => ({
+  storyId,
+  number: "US-001",
+  title: "Scene",
+  session: `s-${storyId}`,
+  turn: "t1",
+  outcome,
+  verified: false,
+  status: "in-progress",
+});
+
+const pausedEntry = (pause?: EpicEntry["pause"]): EpicEntry =>
+  ({
+    projectId: "p",
+    session: "o",
+    pending: [],
+    spend: {},
+    changes: {},
+    ...(pause ? { pause } : {}),
+  }) as EpicEntry;
+
+// What the epic's pause does to the wakes: a story turn it cut is heard
+// at once, never told.
+describe("a story turn that ended", () => {
+  it("is kept for the next wake, once", () => {
+    const kept = pausedEntry();
+    noteEnded(kept, endedStory("a", "completed"));
+    noteEnded(kept, endedStory("a", "completed"));
+    assert.equal(kept.pending.length, 1);
+  });
+
+  it("is heard at once when the epic's own pause cut it", () => {
+    const paused = pausedEntry({
+      phase: "pausing",
+      stories: ["a"],
+      turn: false,
+    });
+    noteEnded(paused, endedStory("a", "interrupted"));
+    assert.deepEqual(paused.pending, []);
+    assert.deepEqual(paused.heard, { "s-a\nt1": "a" });
+  });
+
+  it("is news when the pause did not stop it, or it ended otherwise", () => {
+    const paused = pausedEntry({
+      phase: "paused",
+      stories: ["a"],
+      turn: false,
+    });
+    noteEnded(paused, endedStory("b", "interrupted"));
+    noteEnded(paused, endedStory("a", "failed"));
+    assert.equal(paused.pending.length, 2);
+    const resuming = pausedEntry({
+      phase: "resuming",
+      stories: ["a"],
+      turn: false,
+    });
+    noteEnded(resuming, endedStory("a", "interrupted"));
+    assert.equal(resuming.pending.length, 1);
   });
 });
