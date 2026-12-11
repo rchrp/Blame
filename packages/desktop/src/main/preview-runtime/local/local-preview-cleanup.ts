@@ -72,8 +72,11 @@ export async function runningPreviewWorktrees(
   ];
 }
 
+// Without Docker on this machine (a Blame server that has none) no preview
+// was ever made: nothing to remove. A Docker that does not answer still fails.
 const removeProjectScript = `
 set -eu
+command -v docker >/dev/null 2>&1 || exit 0
 project="$1"
 label="label=com.docker.compose.project=$project"
 containers="$(docker ps -aq --filter "$label")"

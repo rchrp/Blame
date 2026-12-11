@@ -76,6 +76,27 @@ docker() {
 }
 
 test(
+  "a machine without Docker has no preview to remove",
+  { skip: process.platform === "win32" },
+  async () => {
+    const empty = await mkdtemp(join(tmpdir(), "blame-no-docker-"));
+    const host: DockerHost = {
+      readFile: async () => undefined,
+      writeFile: async () => undefined,
+      async run(_command, args) {
+        const { stdout, stderr } = await promisify(execFile)(
+          "/bin/sh",
+          ["-c", args[1], ...args.slice(2)],
+          { env: { PATH: empty } },
+        );
+        return { stdout, stderr, exitCode: 0 };
+      },
+    };
+    assert.equal(await removePreviewProject("blame_0123456789ab", host), true);
+  },
+);
+
+test(
   "compile cache snapshots go with the last node_modules volume of their key",
   { skip: process.platform === "win32" },
   async () => {
