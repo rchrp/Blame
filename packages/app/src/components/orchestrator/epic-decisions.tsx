@@ -8,6 +8,7 @@ import {
   MessageSquareIcon,
   PencilIcon,
   PlusIcon,
+  ServerIcon,
   ShieldAlertIcon,
   XIcon,
 } from "lucide-react"
@@ -439,6 +440,21 @@ function DecisionDetail({ decision }: { decision: Decision }) {
                   <LaptopIcon className="mt-0.5 size-3.5 shrink-0" />
                   <span>
                     Runs on this computer, outside Blame Runtime
+                    {typeof story.placementReason === "string" &&
+                    story.placementReason.trim()
+                      ? `: ${story.placementReason.trim()}`
+                      : ""}
+                  </span>
+                </span>
+              )}
+              {story.placement === "server" && (
+                <span className="mt-0.5 flex items-start gap-1.5 text-amber-700 dark:text-amber-300">
+                  <ServerIcon className="mt-0.5 size-3.5 shrink-0" />
+                  <span>
+                    Runs on your server{" "}
+                    {typeof story.server === "string" && story.server.trim()
+                      ? story.server.trim()
+                      : ""}
                     {typeof story.placementReason === "string" &&
                     story.placementReason.trim()
                       ? `: ${story.placementReason.trim()}`

@@ -608,7 +608,12 @@ on, and the orchestrator is woken (`idle`) to wrap up.
    local API, Git worktrees and a scripted model. Verified scenarios include
    two dependent stories merging, failed checks, questions, allowing and
    denying approvals, pausing and resuming an epic, a blocked story, and
-   resolving a conflict before retrying the merge.
+   resolving a conflict before retrying the merge. Its `server` scenario
+   (`--server <host> --ssh-config <file>`, a throwaway Linux machine that
+   runs this checkout's Blame server) places a story on that server, runs
+   it there, wakes the orchestrator from the server's event, reads its
+   report and diff there and merges it into the epic's branch on the Mac
+   (driven 2026-12-11 against an Ubuntu 24.04 Lima VM).
    Quitting while a story runs can leave it paused after relaunch. Actual
    Local Container and Cloud Preview execution and two computers sharing an
    epic still need a separate run.

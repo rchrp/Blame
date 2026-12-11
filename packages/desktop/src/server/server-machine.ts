@@ -12,7 +12,10 @@ import type { StoryServerMachine } from "@blame/agent-runtime/engine-protocol";
 const execFileAsync = promisify(execFile);
 
 export async function readServerMachine(): Promise<StoryServerMachine> {
-  const cpu = cpus()[0]?.model.trim();
+  // Linux on ARM names no model: Node says "unknown", which tells nothing.
+  const cpu = cpus()[0]
+    ?.model.trim()
+    .replace(/^unknown$/iu, "");
   return {
     os: await systemName(),
     arch: arch(),

@@ -28,6 +28,13 @@
 //   runtime), under Needs you, in the epic switcher, the statistics panel and the wake.
 // - conflict: two stories change one line; the second merge is refused by
 //   the host and sent back to its agent, which merges the epic's branch in.
+// - server (only with --server <host> [--ssh-config file], after preview):
+//   the board lists that Linux computer, added as a Blame server, with its
+//   machine; a story placed there waits for Allow, runs there (worktree,
+//   agent, check), wakes the orchestrator when it ends, is read (report,
+//   diff) and merged into the epic's branch here. The server must run the
+//   Blame server of this checkout (install-server.mjs); the scripted model
+//   reaches it through a reverse SSH tunnel. Use a throwaway server.
 //
 //   pnpm --filter @blame/desktop exec electron-vite build
 //   pnpm --filter @blame/api build
@@ -107,7 +114,8 @@ class ScriptedModel {
         }
         const { who, step } = this.route(body);
         const cwd = who.startsWith("story:") && workspaceOf(body);
-        this.requests.push({ who, model: body.model, body, cwd: cwd && existsSync(cwd) ? realpathSync(cwd) : undefined, at: Date.now() });
+        // `workspace` as the agent's machine names it (a server's path too).
+        this.requests.push({ who, model: body.model, body, cwd: cwd && existsSync(cwd) ? realpathSync(cwd) : undefined, workspace: cwd || undefined, at: Date.now() });
         void Promise.resolve(typeof step === "function" ? step(body) : step)
           .then((reply) => this.answer(response, reply))
           .catch((error) => {
@@ -180,8 +188,8 @@ class ScriptedModel {
     return this.requests.filter((request) => request.who === who);
   }
 
-  async start() {
-    await new Promise((done) => this.server.listen(0, "127.0.0.1", done));
+  async start(port = 0) {
+    await new Promise((done, fail) => this.server.once("error", fail).listen(port, "127.0.0.1", done));
     this.base = `http://orchestrator-drive.localhost:${this.server.address().port}`;
   }
 
@@ -235,7 +243,9 @@ async function drive() {
   const project = join(scratch, "shop");
   await prepareProject(project);
   const model = new ScriptedModel();
-  await model.start();
+  // A server's engine keeps the provider address it was first given (it
+  // asks again only after a refused key): one port across runs.
+  await model.start(options.server ? 47613 : 0);
   const debugPort = 9300 + Math.floor(Math.random() * 400);
   const electron = createRequire(import.meta.url)("electron");
   const environment = { ...process.env };
@@ -261,12 +271,23 @@ async function drive() {
     process.exitCode = 1;
     app?.child.kill("SIGKILL");
   });
+  // A Blame server the person added (the server scenario): listed for the
+  // app, and the scripted model reached from it through SSH.
+  let tunnel;
+  if (options.server) {
+    const userData = join(profile, "dev.blame.desktop.development");
+    await mkdir(userData, { recursive: true });
+    await writeFile(join(userData, "servers.json"), JSON.stringify({ servers: [{ host: options.server, ...(options.sshConfig ? { sshConfig: options.sshConfig } : {}) }] }));
+    const port = model.server.address().port;
+    tunnel = spawn("ssh", [...(options.sshConfig ? ["-F", options.sshConfig] : []), "-N", "-o", "ExitOnForwardFailure=yes", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-R", `${port}:127.0.0.1:${port}`, options.server], { stdio: "ignore" });
+  }
   const killApp = () => {
     try {
       app?.child.kill("SIGKILL");
     } catch {
       // Already gone.
     }
+    tunnel?.kill();
   };
   process.once("exit", killApp);
   for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
@@ -339,6 +360,8 @@ function parseOptions(argv) {
     if (argv[index] === "--out") options.out = resolve(argv[++index]);
     else if (argv[index] === "--keep") options.keep = true;
     else if (argv[index] === "--only") options.only = new Set(argv[++index].split(","));
+    else if (argv[index] === "--server") options.server = argv[++index];
+    else if (argv[index] === "--ssh-config") options.sshConfig = resolve(argv[++index]);
   }
   return options;
 }
@@ -490,7 +513,7 @@ async function connect(port) {
 
 // ------------------------------------------------------------------ scenario
 
-const scenarioNames = ["preview", "models", "loop", "checks", "reply", "ask", "allow", "pause", "relaunch", "blocked", "conflict", "host"];
+const scenarioNames = ["preview", "models", "loop", "checks", "reply", "ask", "allow", "pause", "relaunch", "blocked", "conflict", "host", "server"];
 
 async function scenario(initial, options, model, projectPath, relaunch) {
   let cdp = initial;
@@ -640,7 +663,8 @@ async function scenario(initial, options, model, projectPath, relaunch) {
       await until(async () => (await text()).includes("Set up the preview environment"), 30_000, "the preview environment notice");
       await dismissPreviewSetup(3000);
       const blocked = await evaluate(`(!${startButton} || ${startButton}.disabled) && !${editor}`);
-      check("without a working preview environment, Start epic is refused before the goal", blocked && (await text()).includes("An epic needs this project"));
+      // The notice's wording since 51a1faa52.
+      check("without a working preview environment, Start epic is refused before the goal", blocked && (await text()).includes("Preview environment required"), JSON.stringify(await evaluate(`({ start: ${startButton}?.disabled ?? null, editor: Boolean(${editor}) })`)));
       await shot("01-no-preview-environment");
       await api(`/projects/${project.id}/initialization/start`, "POST", { providerId: "anthropic", modelId: "claude-sonnet-5-5" }).catch(() => undefined);
       await api(`/projects/${project.id}/initialization/complete`, "POST", {
@@ -1068,6 +1092,96 @@ async function scenario(initial, options, model, projectPath, relaunch) {
       check("without a Blame Runtime, the epic's preview says so in plain words", failure.includes("Blame Runtime is not running") && !failure.includes("ENOENT") && !failure.includes("remote method"), failure.slice(0, 300));
       await delay(900);
       await shot("16-epic-preview-no-runtime");
+    },
+
+    // A story placed on one of the person's Blame servers: the board lists
+    // it with its machine, the person allows it, it runs there, its end
+    // wakes the orchestrator at once, its work is read there and merged here.
+    async server() {
+      if (!options.server) return check("skipped: no --server", true);
+      const title = "Train on the GPU box";
+      const reason = "Needs the server's NVIDIA GPU and Linux, which the Mac and its VM do not have.";
+      const results = {};
+      let serverName = "";
+      let wokeAt = 0;
+      model.stories.set("GPU trainer", (body) => {
+        // Its check runs before it finishes: an unverified finish is sent back.
+        const last = lastToolOf(body);
+        if (last === "run_task") return finish("Added train.py.");
+        if (last === "edit_code") return checkBuild;
+        return write("train.py", "print('trained on cuda')\n");
+      });
+      model.orchestrators.set(title, [
+        tool("epic_board", {}),
+        (body) => {
+          results.board = lastResult(body);
+          serverName = /"servers":\[\{"name":"([^"]+)","state":"connected"/.exec(results.board)?.[1] ?? "missing";
+          return tool("create_stories", { reason: "The training runs where the GPU is.", stories: [{ key: "gpu", title: "GPU trainer", brief: "Add train.py, which trains on the GPU.", intent: "balanced", placement: "server", server: serverName, placementReason: reason }] });
+        },
+        tool("end_turn", { action: "wait", reason: "It runs on the GPU box." }),
+        (body) => {
+          wokeAt = Date.now();
+          results.wake = lastResult(body);
+          return tool("story_report", { storyId: storyNumberIn(body, "gpu") });
+        },
+        (body) => {
+          results.report = lastResult(body);
+          return tool("story_diff", { storyId: storyNumberIn(body, "gpu") });
+        },
+        (body) => {
+          results.diff = lastResult(body);
+          return tool("approve_story", { reason: "Verified on the server.", storyId: storyNumberIn(body, "gpu") });
+        },
+        (body) => {
+          results.merge = lastResult(body);
+          return tool("end_turn", { action: "finish", reason: "Merged.", summary: "The trainer runs on the GPU box." });
+        },
+      ]);
+      await until(async () => (await evaluate("window.blame.storyServers.list()")).some((item) => item.state === "connected"), 90_000, "the app to connect to the server").catch(() => undefined);
+      const servers = await evaluate("window.blame.storyServers.list()");
+      const runnerId = servers.find((item) => item.state === "connected")?.runnerId;
+      check("the app is connected to the server", Boolean(runnerId), JSON.stringify(servers));
+      const epic = await startEpicThroughUi(title, "Train the model on the GPU box.");
+      const allowButtons = () => evaluate(`[...(${paneSelector}?.querySelectorAll("button") ?? [])].filter((b) => b.innerText.trim() === "Allow" && !b.disabled).length`);
+      await until(async () => (await allowButtons()) === 1, 90_000, "the server story waiting for Allow");
+      check("the board lists the server, connected, with its machine", serverName === options.server && /"machine":"Ubuntu[^"]*(arm64|x64), \d+ GB, /.test(results.board ?? ""), (results.board ?? "").slice((results.board ?? "").indexOf('"servers"'), (results.board ?? "").indexOf('"servers"') + 400));
+      check("a story on a server waits for the person's approval, with the server and its reason", (await storiesOf(epic.id)).length === 0 && (await pane()).includes(`Runs on your server ${options.server}: ${reason}`), (await pane()).slice(-500));
+      await shot("17-server-approval");
+      await click(button("Allow", paneSelector));
+      await until(async () => (await storiesOf(epic.id)).length === 1, 30_000, "the server story after Allow");
+      const story = async () => (await storiesOf(epic.id))[0];
+      // When it first shows in review: the orchestrator may merge it soon after.
+      let reviewedAt = 0;
+      const reviewWatch = until(async () => {
+        if (["in-review", "done"].includes((await story())?.status)) reviewedAt ||= Date.now();
+        return reviewedAt > 0;
+      }, 300_000, "the server story to reach review").catch(() => undefined);
+      const created = await story();
+      check("the story is placed on the server, in a Local Container, whatever the person's run mode", created.runnerId === runnerId && created.runMode === "local-container", JSON.stringify({ runnerId: created.runnerId, runMode: created.runMode }));
+      await until(() => model.of("story:GPU trainer").some((request) => request.workspace), 180_000, "the server story's first model request").catch(() => undefined);
+      const workspace = model.of("story:GPU trainer").map((request) => request.workspace).find(Boolean) ?? "";
+      check("its agent works in a worktree on the server", workspace.startsWith("/home/") && !existsSync(workspace), workspace || JSON.stringify(await story()).slice(0, 400));
+      const rowMark = `${statsPanel}?.querySelector('[aria-label=${JSON.stringify(`Runs on ${options.server}`)}]')`;
+      await until(() => evaluate(`Boolean(${rowMark})`), 15_000, "the server on the story's row").catch(() => undefined);
+      check("the epic's story row says which server it runs on", await evaluate(`Boolean(${rowMark})`));
+      await reviewWatch;
+      check("the story reaches review on the server", reviewedAt > 0, JSON.stringify(await story()).slice(0, 400));
+      await until(() => wokeAt > 0, 75_000, "the orchestrator's wake").catch(() => undefined);
+      check("its end wakes the orchestrator at once, not at the minute's look", wokeAt > 0 && Math.abs(wokeAt - reviewedAt) < 20_000, wokeAt ? `${Math.round((wokeAt - reviewedAt) / 100) / 10} s after review` : "no wake");
+      await shot("18-server-woken");
+      await waitState(epic.id, "finished", 240_000).catch(() => undefined);
+      check("story_report read its outcome and files on the server", /"verified":true/.test(results.report ?? "") && /"path":"train.py"/.test(results.report ?? ""), (results.report ?? "").slice(0, 400));
+      // Not committed yet: its new file is shown whole.
+      check("story_diff read its diff on the server", /--- new file: train\.py\nprint\('trained on cuda'\)/.test(results.diff ?? ""), JSON.stringify((results.diff ?? "").slice(0, 300)));
+      check("approve_story merged it here into the epic's branch", /"merged":true/.test(results.merge ?? "") && (await story()).status === "done", (results.merge ?? "").slice(0, 300));
+      const branch = (await epicOf(title))?.branch ?? "";
+      check("the epic's branch in the project folder has its work", gitShow(projectPath, branch, "train.py").includes("trained on cuda"), branch);
+      check("the target branch did not move", gitSync(projectPath, "rev-parse", "main") === mainBefore);
+      // Done: its worktree goes from the server too (one without Docker as well).
+      const onServer = async () => (await promisify(execFile)("ssh", [...(options.sshConfig ? ["-F", options.sshConfig] : []), options.server, `test -e '${workspace}' && echo kept || echo gone`]).catch(() => ({ stdout: "" }))).stdout.trim();
+      await until(async () => (await onServer()) === "gone", 60_000, "the server worktree to go").catch(() => undefined);
+      check("the merged story's worktree is removed from the server", workspace !== "" && (await onServer()) === "gone", workspace);
+      await shot("19-server-finished");
     },
 
     // Pause all is the host's: it pauses the working agents and resumes exactly those.

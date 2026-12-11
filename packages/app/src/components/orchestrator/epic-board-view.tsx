@@ -6,6 +6,7 @@ import {
   ListTodoIcon,
   LoaderCircleIcon,
   ChevronRightIcon,
+  ServerIcon,
   XIcon,
 } from "lucide-react"
 
@@ -19,6 +20,8 @@ import type {
 import { modelIntentLabels } from "@/components/orchestrator/data/epic-model-range"
 import type { EpicModelKey } from "@/components/orchestrator/data/epic-data"
 import { ProviderIcon } from "@/components/model/model-selector"
+import { usePlatform } from "@/context/platform"
+import { useStoryServers } from "@/lib/story-servers"
 import { cn } from "@/lib/utils"
 
 const groupIcons: Record<EpicBoardGroupId, React.ReactNode> = {
@@ -96,6 +99,11 @@ function EpicStoryRow({
 }) {
   const { story } = entry
   const model = storyModel(story)
+  const servers = useStoryServers(usePlatform().storyServers)
+  const server = story.runnerId?.startsWith("server:")
+    ? (servers.find((item) => item.runnerId === story.runnerId)?.name ??
+      "a server")
+    : undefined
   return (
     <button
       className="group/story -mx-1 grid w-[calc(100%+0.5rem)] grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 gap-y-0.5 rounded-md px-1.5 py-2 text-left outline-none hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring"
@@ -120,6 +128,16 @@ function EpicStoryRow({
             title="Runs on this computer, outside Blame Runtime"
           >
             <LaptopIcon className="size-3" />
+          </span>
+        )}
+        {/* One placed on one of the person's Blame servers says which. */}
+        {server && (
+          <span
+            aria-label={`Runs on ${server}`}
+            className="inline-flex shrink-0 items-center text-amber-600 dark:text-amber-300"
+            title={`Runs on your server ${server}`}
+          >
+            <ServerIcon className="size-3" />
           </span>
         )}
         {model && (
