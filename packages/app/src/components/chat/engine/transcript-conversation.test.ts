@@ -811,3 +811,19 @@ test("what the engine did between steps shows in the turn it falls in", () => {
     ]
   )
 })
+
+test("a message sent into a turn that stopped before reading it says it was not read", () => {
+  seq = 0
+  const records = [
+    record({ type: "session_created", config }),
+    record({ type: "user_message", turn: "t", delivery: "turn", input: [{ type: "text", text: "Go" }] }),
+    record({ type: "request_started", turn: "t", request: "r", model, attempt: 1, prefix_digest: "d" }),
+    record({ type: "user_message", turn: "t", delivery: "steer", input: [{ type: "text", text: "stop" }] }),
+  ]
+  const steer = (records: SessionRecord[]) =>
+    conversation(records).runs[0]!.activities!.find((activity) => activity.kind === "user")!.status
+  assert.equal(steer(records), "running")
+  seq = 0
+  const ended = [...records.map((item) => record(item)), record({ type: "turn_ended", turn: "t", outcome: { status: "interrupted" } })]
+  assert.equal(steer(ended), "failed")
+})

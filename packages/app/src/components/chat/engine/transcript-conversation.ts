@@ -221,10 +221,12 @@ function turnActivities(
   }
   if (transcript.live && transcript.runningTurn === turn.turn)
     activities.push(...liveActivities(transcript))
-  // Messages the model has not read yet stay under all its work so far.
+  // Messages the model has not read yet stay under all its work so far;
+  // once the turn is over, it never will.
+  const over = turn.status !== "running" && turn.status !== "queued"
   for (const item of waiting) {
     const activity = itemActivity(item, transcript, author)
-    if (activity) activities.push(activity)
+    if (activity) activities.push(over ? { ...activity, status: "failed" } : activity)
   }
   if (reply !== undefined) {
     // The accepted finish's summary is the reply: its card leaves it out.

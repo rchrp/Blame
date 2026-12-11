@@ -442,11 +442,13 @@ const AgentConversationTurn = React.memo(function AgentConversationTurn({
                 onFileLinkClick={onFileLinkClick}
                 run={run}
                 steer={
-                  segment.steer.status !== "running"
-                    ? "read"
-                    : header.waiting
-                      ? "blocked"
-                      : "waiting"
+                  segment.steer.status === "failed"
+                    ? "unread"
+                    : segment.steer.status !== "running"
+                      ? "read"
+                      : header.waiting
+                        ? "blocked"
+                        : "waiting"
                 }
               />
             ) : null}
@@ -736,8 +738,9 @@ function RunCommentItem({
   queued?: QueuedMessageActions
   run?: AgentConversationRun
   // A message sent into the running turn: read by the agent, waiting for
-  // its next step, or for the person's decision on a call it waits on.
-  steer?: "waiting" | "blocked" | "read"
+  // its next step, or for the person's decision on a call it waits on;
+  // never read when the turn stopped first.
+  steer?: "waiting" | "blocked" | "read" | "unread"
 }) {
   const entering = useEnterAnimation(comment?.createdAt)
   // A queued message can still be edited before it is sent.
@@ -838,6 +841,10 @@ function RunCommentItem({
             ) : steer === "blocked" ? (
               <span className="text-xs text-muted-foreground">
                 Sent · read once you decide on the request below
+              </span>
+            ) : steer === "unread" ? (
+              <span className="text-xs text-amber-700 dark:text-amber-400">
+                Not read: the turn stopped first
               </span>
             ) : null}
             {comment.ultra ? <UltraMark /> : null}
