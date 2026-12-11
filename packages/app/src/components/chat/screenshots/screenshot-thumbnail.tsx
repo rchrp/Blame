@@ -1,5 +1,6 @@
 import { ImageOffIcon } from "lucide-react"
 
+import { loadAnnotationImage } from "@/components/attachments/annotation-renderer"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 
@@ -47,6 +48,8 @@ export function ScreenshotThumbnail({
       aria-label={`Open screenshot of ${pageUrl}`}
       className="cursor-zoom-in overflow-hidden rounded-lg border border-border bg-muted shadow-xs transition-colors outline-none hover:border-foreground/30 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none"
       onClick={onOpen}
+      onFocus={() => decodeAhead(state.source)}
+      onPointerEnter={() => decodeAhead(state.source)}
       style={style}
     >
       <img
@@ -58,6 +61,12 @@ export function ScreenshotThumbnail({
       />
     </button>
   )
+}
+
+// The viewer shows a decoded image at once: decode it while the pointer is
+// on its way to the click.
+export function decodeAhead(source: string) {
+  void loadAnnotationImage(source).catch(() => undefined)
 }
 
 export function PendingScreenshot() {

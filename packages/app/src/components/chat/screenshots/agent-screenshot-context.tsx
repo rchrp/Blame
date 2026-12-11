@@ -1,5 +1,6 @@
 import * as React from "react"
 
+import { loadAnnotationImage } from "@/components/attachments/annotation-renderer"
 import { useCloudAuth } from "@/context/cloud-auth"
 import {
   usePlatform,
@@ -11,7 +12,12 @@ import {
   type ScreenshotOwner,
 } from "@/lib/agent-screenshot-sync"
 
-import { readEngineImage } from "./engine-image"
+import {
+  engineImageSource,
+  holdEngineImage,
+  loadEngineImage,
+  subscribeEngineImages,
+} from "./engine-image"
 import {
   screenshotItemsFromActivities,
   screenshotStore,
@@ -136,29 +142,27 @@ export function useAgentScreenshot(
 
 function useEngineScreenshot(id: string | undefined): ScreenshotState {
   const { apiConnection } = useCloudAuth()
-  const [result, setResult] = React.useState<{
-    id: string
-    source: string | null
-  }>()
+  const source = React.useSyncExternalStore(subscribeEngineImages, () =>
+    id ? engineImageSource(id) : undefined
+  )
   React.useEffect(() => {
     if (!id) return
-    const controller = new AbortController()
-    let source: string | null = null
-    void readEngineImage(apiConnection, id, controller.signal)
-      .catch(() => null)
-      .then((blob) => {
-        if (controller.signal.aborted) return
-        source = blob ? URL.createObjectURL(blob) : null
-        setResult({ id, source })
-      })
-    return () => {
-      controller.abort()
-      if (source) URL.revokeObjectURL(source)
-    }
+    const release = holdEngineImage(id)
+    loadEngineImage(apiConnection, id)
+    return release
   }, [apiConnection, id])
   if (!id) return { status: "unavailable" }
-  if (result?.id !== id) return { status: "loading" }
-  return result.source
-    ? { status: "ready", source: result.source }
-    : { status: "unavailable" }
+  if (source === undefined) return { status: "loading" }
+  return source ? { status: "ready", source } : { status: "unavailable" }
+}
+
+// Reads a screenshot and decodes it ahead, so browsing to it shows it at
+// once. Renders nothing.
+export function ScreenshotPreload({ item }: { item: ScreenshotItem }) {
+  const state = useAgentScreenshot(item)
+  const source = state.status === "ready" ? state.source : undefined
+  React.useEffect(() => {
+    if (source) void loadAnnotationImage(source).catch(() => undefined)
+  }, [source])
+  return null
 }

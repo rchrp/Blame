@@ -7,13 +7,15 @@ import {
 import { usePlatform, type AgentScreenshotsClient } from "@/context/platform"
 
 import {
+  ScreenshotPreload,
   useAgentScreenshot,
   type ScreenshotItem,
   type ScreenshotState,
 } from "./agent-screenshot-context"
 
 // The agent's screenshots in the shared image viewer, without annotation.
-// Only the open screenshot is loaded; the others load when browsed to.
+// The open screenshot loads first and the two on each side are read and
+// decoded ahead, so the arrows show the next one at once.
 export function ScreenshotLightbox({
   index,
   items,
@@ -43,16 +45,25 @@ export function ScreenshotLightbox({
     [client, current?.id, items, state]
   )
   if (!current) return null
+  const at = items.indexOf(current)
+  const neighbors = [at + 1, at - 1, at + 2, at - 2].flatMap((place) =>
+    place >= 0 && place < items.length ? [items[place]!] : []
+  )
   return (
-    <ImageAttachmentGallery
-      images={images}
-      initialId={current.id}
-      onClose={onClose}
-      onIndexChange={onIndexChange}
-      onRestoreFocus={() => {
-        if (returnFocus?.isConnected) returnFocus.focus()
-      }}
-    />
+    <>
+      {neighbors.map((item) => (
+        <ScreenshotPreload key={item.id} item={item} />
+      ))}
+      <ImageAttachmentGallery
+        images={images}
+        initialId={current.id}
+        onClose={onClose}
+        onIndexChange={onIndexChange}
+        onRestoreFocus={() => {
+          if (returnFocus?.isConnected) returnFocus.focus()
+        }}
+      />
+    </>
   )
 }
 

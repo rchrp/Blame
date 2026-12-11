@@ -5,7 +5,12 @@ import type { PendingFileAttachment } from "@/components/backlog/drawer/markdown
 import { pendingFileAttachments } from "@/components/backlog/drawer/user-story-attachment-files"
 import { useCloudAuth } from "@/context/cloud-auth"
 
-import { readEngineImage } from "./engine-image"
+import {
+  engineImageSource,
+  holdEngineImage,
+  loadEngineImage,
+  subscribeEngineImages,
+} from "./engine-image"
 
 type EngineImage = UserStoryFileAttachment & { blobId: string }
 
@@ -17,36 +22,42 @@ function isEngineImage(
 
 /**
  * The files of a message the engine holds. Its images are blobs that need the
- * API token, so each card gets a link made from the fetched bytes; a card
- * waits for its image, and falls back to a plain file if it cannot be read.
+ * API token, so each card gets a link made from the fetched bytes, shared
+ * with every other view of the image; a card waits for its image, and falls
+ * back to a plain file if it cannot be read.
  */
 export function useEngineFileAttachments(
   attachments: UserStoryFileAttachment[]
 ): PendingFileAttachment[] {
   const { apiConnection } = useCloudAuth()
-  const [sources, setSources] = React.useState<
-    ReadonlyMap<string, string | null>
-  >(new Map())
   const blobIds = attachments.filter(isEngineImage).map((image) => image.blobId)
   const blobKey = blobIds.join(",")
+  // Each image's link, or "-" when it could not be read, "" before: a string,
+  // so the view renders again only when one of them changes.
+  const links = React.useSyncExternalStore(subscribeEngineImages, () =>
+    blobIds
+      .map((id) => {
+        const source = engineImageSource(id)
+        return source === undefined ? "" : (source ?? "-")
+      })
+      .join("\n")
+  )
   React.useEffect(() => {
-    const controller = new AbortController()
-    const created: string[] = []
-    for (const id of blobKey ? blobKey.split(",") : []) {
-      void readEngineImage(apiConnection, id, controller.signal)
-        .catch(() => null)
-        .then((blob) => {
-          if (controller.signal.aborted) return
-          const source = blob ? URL.createObjectURL(blob) : null
-          if (source) created.push(source)
-          setSources((current) => new Map(current).set(id, source))
-        })
-    }
-    return () => {
-      controller.abort()
-      created.forEach((source) => URL.revokeObjectURL(source))
-    }
+    const ids = blobKey ? blobKey.split(",") : []
+    const releases = ids.map((id) => holdEngineImage(id))
+    ids.forEach((id) => loadEngineImage(apiConnection, id))
+    return () => releases.forEach((release) => release())
   }, [apiConnection, blobKey])
+
+  const sources = React.useMemo(() => {
+    const read = links.split("\n")
+    return new Map(
+      (blobKey ? blobKey.split(",") : []).map((id, index) => {
+        const link = read[index]
+        return [id, !link ? undefined : link === "-" ? null : link] as const
+      })
+    )
+  }, [blobKey, links])
 
   return React.useMemo(
     () =>

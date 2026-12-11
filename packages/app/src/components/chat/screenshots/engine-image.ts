@@ -2,6 +2,78 @@ import type { ApiConnection } from "@blame/agent-runtime"
 
 const replicationDelays = [250, 750, 1500, 3000, 6000]
 
+// Engine images are named by their sha256, so their bytes never change: one
+// download serves every thumbnail, slide and viewer that shows the image, and
+// browsing back to it is instant. Images on screen are never let go; the
+// others go oldest first past the limit. A missing image is asked for again
+// after a while, since the account may get it later.
+const maximumKeptImages = 32
+const retryMissingAfterMs = 30_000
+const kept = new Map<string, { source: string | null; at: number }>()
+const loading = new Set<string>()
+const holders = new Map<string, number>()
+const listeners = new Set<() => void>()
+
+export function subscribeEngineImages(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+/** The image's link, `null` when it could not be read, `undefined` before. */
+export function engineImageSource(id: string): string | null | undefined {
+  return kept.get(id)?.source
+}
+
+/** Starts reading the image unless it is here, on its way, or missing lately. */
+export function loadEngineImage(connection: ApiConnection, id: string) {
+  const known = kept.get(id)
+  if (loading.has(id) || known?.source) return
+  if (known && Date.now() - known.at < retryMissingAfterMs) return
+  loading.add(id)
+  void readEngineImage(connection, id, new AbortController().signal)
+    .catch(() => null)
+    .then((blob) => {
+      loading.delete(id)
+      keep(id, blob ? URL.createObjectURL(blob) : null)
+    })
+}
+
+/** Keeps the image while a view shows it; call the result to let it go. */
+export function holdEngineImage(id: string) {
+  holders.set(id, (holders.get(id) ?? 0) + 1)
+  const known = kept.get(id)
+  if (known) {
+    kept.delete(id)
+    kept.set(id, known)
+  }
+  return () => {
+    const left = (holders.get(id) ?? 1) - 1
+    if (left > 0) holders.set(id, left)
+    else holders.delete(id)
+    trim()
+  }
+}
+
+function keep(id: string, source: string | null) {
+  const old = kept.get(id)?.source
+  if (old && old !== source) URL.revokeObjectURL(old)
+  kept.delete(id)
+  kept.set(id, { source, at: Date.now() })
+  trim()
+  listeners.forEach((listener) => listener())
+}
+
+function trim() {
+  for (const [id, entry] of kept) {
+    if (kept.size <= maximumKeptImages) return
+    if (holders.has(id)) continue
+    kept.delete(id)
+    if (entry.source) URL.revokeObjectURL(entry.source)
+  }
+}
+
 export async function readEngineImage(
   connection: ApiConnection,
   id: string,

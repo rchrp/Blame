@@ -11,7 +11,11 @@ import {
   type AnnotationTool,
   type Point,
 } from "./annotation-model"
-import { drawAnnotations, loadAnnotationImage } from "./annotation-renderer"
+import {
+  decodedAnnotationImage,
+  drawAnnotations,
+  loadAnnotationImage,
+} from "./annotation-renderer"
 
 type Gesture = {
   pointer: number
@@ -85,7 +89,9 @@ export function AnnotationCanvas({
   const pan = React.useRef<Pan | undefined>(undefined)
   const anchor = React.useRef<ZoomAnchor | undefined>(undefined)
   const [size, setSize] = React.useState({ width: 0, height: 0 })
-  const [image, setImage] = React.useState<HTMLImageElement | null>(null)
+  const [loadedImage, setImage] = React.useState<HTMLImageElement | null>(null)
+  // An image decoded already (read ahead, or seen just before) shows at once.
+  const image = decodedAnnotationImage(source) ?? loadedImage
   const [error, setError] = React.useState<string | null>(null)
   const [retry, setRetry] = React.useState(0)
   const [preview, setPreview] = React.useState<Annotation[] | null>(null)
@@ -93,6 +99,11 @@ export function AnnotationCanvas({
   const viewCallback = React.useEffectEvent(onView)
   React.useEffect(() => {
     let canceled = false
+    const known = decodedAnnotationImage(source)
+    if (known) {
+      readyCallback(true, (1000 * known.naturalHeight) / known.naturalWidth)
+      return
+    }
     readyCallback(false)
     loadAnnotationImage(source)
       .then((loaded) => {

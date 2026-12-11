@@ -11,7 +11,7 @@ import {
   type ScreenshotItem,
 } from "./agent-screenshot-context"
 import { useLightbox } from "./screenshot-tool-call"
-import { ScreenshotUnavailable } from "./screenshot-thumbnail"
+import { decodeAhead, ScreenshotUnavailable } from "./screenshot-thumbnail"
 
 // The screenshots the agent chose for its final reply, above the text.
 // One image shows on its own; several become a carousel that scrolls with
@@ -184,6 +184,8 @@ function Slide({
         "block cursor-zoom-in transition-colors outline-none hover:border-foreground/30 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 motion-reduce:transition-none"
       )}
       onClick={onOpen}
+      onFocus={() => decodeAhead(state.source)}
+      onPointerEnter={() => decodeAhead(state.source)}
       tabIndex={tabIndex}
     >
       {/* The same image, blurred, fills the frame around the contained one. */}

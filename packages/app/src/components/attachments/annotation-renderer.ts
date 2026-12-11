@@ -61,7 +61,45 @@ export function drawAnnotations(
   }
 }
 
+// The last images the viewer decoded, so browsing back and forth, or to an
+// image read ahead, shows it at once instead of decoding it again. Failures
+// are not kept: trying again reads the image anew.
+const maximumDecodedImages = 8
+const decoding = new Map<string, Promise<HTMLImageElement>>()
+const decoded = new Map<string, HTMLImageElement>()
+
+/** The image, when it is already decoded. */
+export function decodedAnnotationImage(source: string) {
+  return decoded.get(source)
+}
+
 export function loadAnnotationImage(source: string): Promise<HTMLImageElement> {
+  const known = decoding.get(source)
+  if (known) {
+    decoding.delete(source)
+    decoding.set(source, known)
+    return known
+  }
+  const request = decodeImage(source).then(
+    (image) => {
+      if (decoding.get(source) === request) decoded.set(source, image)
+      return image
+    },
+    (reason: unknown) => {
+      if (decoding.get(source) === request) decoding.delete(source)
+      throw reason
+    }
+  )
+  decoding.set(source, request)
+  for (const old of decoding.keys()) {
+    if (decoding.size <= maximumDecodedImages) break
+    decoding.delete(old)
+    decoded.delete(old)
+  }
+  return request
+}
+
+function decodeImage(source: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image()
     // Stored attachments use CORS-enabled download URLs. Failure is recoverable in the viewer.
@@ -82,7 +120,12 @@ export function loadAnnotationImage(source: string): Promise<HTMLImageElement> {
             "This image has no visible dimensions. Try a different image."
           )
         )
-      else resolve(image)
+      // Decoded before it is shown, so it paints at once.
+      else
+        void image
+          .decode()
+          .catch(() => undefined)
+          .then(() => resolve(image))
     }
     image.onerror = () => {
       window.clearTimeout(timeout)
