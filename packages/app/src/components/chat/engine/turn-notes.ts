@@ -233,19 +233,30 @@ export function foldRetries(
   turn: TurnView,
   errorTitle: (kind: ErrorKind) => string
 ): TranscriptItem[] {
+  // While the turn runs, its latest failure is one the engine is about to
+  // send again (the turn would have ended otherwise).
+  const latest = items.findLastIndex(
+    (item) =>
+      item.kind === "request_failed" ||
+      item.kind === "text" ||
+      item.kind === "tool_call"
+  )
+  const retried = (index: number) => {
+    const item = items[index]
+    return (
+      item?.kind === "request_failed" &&
+      (item.retried || (turn.status === "running" && index === latest))
+    )
+  }
   const folded: TranscriptItem[] = []
   for (let index = 0; index < items.length; index++) {
     const item = items[index]!
-    if (item.kind !== "request_failed" || !item.retried) {
+    if (!retried(index)) {
       folded.push(item)
       continue
     }
     let end = index
-    while (
-      items[end + 1]?.kind === "request_failed" &&
-      (items[end + 1] as { retried: boolean }).retried
-    )
-      end++
+    while (retried(end + 1)) end++
     const tries = items.slice(index, end + 1) as Extract<
       TranscriptItem,
       { kind: "request_failed" }

@@ -988,15 +988,21 @@ function segmentParts(
         : undefined
     return reason ? [{ activity, reason }] : []
   })
+  // A rewind cut the conversation here: in sight, not folded with the work.
+  const markers = activities.filter(
+    (activity) => activity.kind === "notice" && activity.title === "Rewound"
+  )
   const workActivityIds = registry.activityIds.filter(
     (activityId) =>
       activityId !== responseActivityId &&
+      !markers.some((activity) => activity.id === activityId) &&
       !proposals.some((activity) => activity.id === activityId) &&
       !helperCalls.some(({ activity }) => activity.id === activityId) &&
       !refusedCalls.some(({ activity }) => activity.id === activityId)
   )
   return {
     helperCalls,
+    markers,
     proposals,
     refusedCalls,
     registry,
@@ -1012,6 +1018,7 @@ function AgentWorkDetails({
 }: AgentWorkDetailsProps & { fold: WorkFold; parts: SegmentParts }) {
   const {
     helperCalls,
+    markers,
     proposals,
     refusedCalls,
     registry,
@@ -1026,7 +1033,8 @@ function AgentWorkDetails({
     !helperCalls.length &&
     !refusedCalls.length &&
     !responseActivityId &&
-    !proposals.length
+    !proposals.length &&
+    !markers.length
   )
     return null
   return (
@@ -1057,6 +1065,9 @@ function AgentWorkDetails({
           {...props}
         />
       ) : null}
+      {markers.map((activity) => (
+        <AgentTurnNote key={activity.id} activity={activity} />
+      ))}
       {proposals.map((activity) => (
         <ProposalCard
           key={activity.id}
