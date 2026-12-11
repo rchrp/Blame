@@ -222,7 +222,8 @@ export function describeFinish(source: ToolCallSource): ToolCallView {
     return {
       family: "finish",
       verb: "Finish refused",
-      target: { text: firstLine(reason, 100), title: reason },
+      // Its first sentence: "Current validation is still failing: typecheck."
+      target: { text: firstLine(reason.split(/(?<=\.)\s/u, 1)[0]!, 100), title: reason },
       chips: [],
       bodies: [
         { type: "error", message: reason, recovery: harness?.recovery },

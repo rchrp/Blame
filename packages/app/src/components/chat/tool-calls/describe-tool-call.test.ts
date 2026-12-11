@@ -1,8 +1,12 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import { encodeToolResult } from "@blame/agent-runtime/tool-result-envelope"
+import type { SessionRecord } from "@blame/engine-client"
+import { TranscriptReducer } from "@blame/engine-client/transcript"
 
+import { transcriptConversation } from "../engine/transcript-conversation.ts"
 import { describeToolCall, toolCallSource } from "./describe-tool-call.ts"
+import { turnChanges } from "./turn-changes.ts"
 
 // Payloads below are real outputs captured from the Blame harness.
 function view(
@@ -731,4 +735,102 @@ test("a call waiting for approval shows what the person would allow", () => {
     )
   )
   assert.equal(plain.verb, "deploy needs your approval")
+})
+
+// From the engine's records to the rows, as the story drawer reads them. The
+// results are shaped like a real session's (29981b7b seqs 13, 134, 144, 221):
+// harness results in the blame_tool_result_v2 parts, refusals in plain text.
+test("failed calls from the engine's records are drawn failed, with their reason", () => {
+  const harnessParts = (result: Record<string, unknown>, sections: Record<string, string>) => [
+    { type: "text", text: JSON.stringify({ format: "blame_tool_result_v2", result, sections: Object.keys(sections).map((path) => path.split(".")) }) },
+    ...Object.entries(sections).map(([path, text]) => ({ type: "text", text: `${path}:\n\`\`\`\n${text}\n\`\`\`` })),
+  ]
+  const patch = "*** Begin Patch\n*** Update File: src/editor.tsx\n@@\n-// next to the microphone.\n+// next to the model picker.\n*** End Patch"
+  const calls = [
+    {
+      call: "read", name: "read_code", input: { target: "src/editor.tsx" }, outcome: "completed",
+      content: harnessParts(
+        { status: "ok", data: { path: "src/editor.tsx", view: "folded", content: "[see data.content]" } },
+        { "data.content": "import { BoldIcon } from \"lucide-react\"\n" }
+      ),
+    },
+    {
+      call: "edit", name: "edit_code", input: { operations: [{ kind: "patch", patch }] }, outcome: "failed",
+      content: harnessParts(
+        { status: "blocked", category: "input", message: "[see message]", recovery: "Read only the affected symbol, then submit a focused patch." },
+        { message: "Patch context does not match in src/editor.tsx.\nClosest current lines 1069-1073:" }
+      ),
+    },
+    {
+      call: "check", name: "run_task", input: { command: "pnpm exec tsc --noEmit" }, outcome: "failed",
+      content: harnessParts(
+        { status: "blocked", category: "command", message: "[see message]", recovery: "Inspect the command output." },
+        { message: "Command exited with code 1.\nError: ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL" }
+      ),
+    },
+    {
+      call: "web", name: "search_web", input: { query: "ARCTIC P12 dimensions" }, outcome: "failed",
+      content: [{ type: "text", text: "Web search is busy. Please try again shortly." }],
+    },
+    {
+      call: "finish", name: "finish_task", input: { summary: "Moved the menu." }, outcome: "failed",
+      content: [{ type: "text", text: "Current validation is still failing: typecheck. Resolve it and run the relevant check before finishing." }],
+    },
+  ]
+  let seq = 0
+  const at = (body: Record<string, unknown>) => ({ seq: ++seq, at_ms: 1_700_000_000_000 + seq * 1000, ...body }) as SessionRecord
+  const reducer = new TranscriptReducer()
+  reducer.applyRecords([
+    at({
+      type: "session_created",
+      config: {
+        purpose: "development-story", workspace_root: "/project", model: { provider: "chatgpt", model: "gpt-5.5" },
+        system_prompt: "", engine_tools: ["harness"], client_tools: [], tool_options: {}, limits: {}, checkpoints: true,
+      },
+    }),
+    at({ type: "user_message", turn: "t", delivery: "turn", input: [{ type: "text", text: "Move the menu" }] }),
+    at({ type: "request_started", turn: "t", request: "r", model: { provider: "chatgpt", model: "gpt-5.5" }, attempt: 1, prefix_digest: "d" }),
+    at({
+      type: "assistant_message", turn: "t", request: "r", stop: "tool_use",
+      usage: { input_tokens: 100, output_tokens: 20, cost_micro_usd: 3000 },
+      blocks: calls.map(({ call, name, input }) => ({ type: "tool_call", call, name, input })),
+    }),
+    ...calls.flatMap(({ call, name, outcome, content }) => [
+      at({ type: "tool_call_started", turn: "t", call, name, effect: "read_only" }),
+      at({ type: "tool_call_finished", turn: "t", call, outcome, content }),
+    ]),
+  ])
+  const activities = transcriptConversation(reducer.snapshot(), "You").runs[0]!.activities!.filter((activity) => activity.kind === "tool")
+  const rows = new Map(activities.map((activity) => [activity.toolName, describeToolCall(toolCallSource(activity, false))]))
+  const error = (name: string) => {
+    const body = rows.get(name)!.bodies.find((entry) => entry.type === "error")
+    return body?.type === "error" ? body.message : undefined
+  }
+
+  const read = rows.get("read_code")!
+  assert.equal(read.failed, false)
+  assert.ok(read.bodies.some((body) => body.type === "code" && body.text.includes("BoldIcon")))
+
+  const edit = rows.get("edit_code")!
+  assert.equal(edit.failed, true)
+  assert.match(error("edit_code")!, /^Patch context does not match/u)
+
+  const check = rows.get("run_task")!
+  assert.equal(check.failed, true)
+  assert.ok(check.chips.some((chip) => chip.label === "Exit 1" && chip.tone === "danger"))
+
+  assert.equal(rows.get("search_web")!.failed, true)
+  assert.equal(error("search_web"), "Web search is busy. Please try again shortly.")
+
+  const finish = rows.get("finish_task")!
+  assert.equal(finish.verb, "Finish refused")
+  assert.equal(finish.target?.text, "Current validation is still failing: typecheck.")
+  assert.match(error("finish_task")!, /Resolve it and run the relevant check/u)
+  assert.equal(finish.failed, true)
+
+  // The blocked edit changed nothing; the failed check counts as failed.
+  const changes = turnChanges(activities)
+  assert.deepEqual(changes.files, [])
+  assert.equal(changes.commands, 1)
+  assert.equal(changes.failedCommands, 1)
 })
