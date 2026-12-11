@@ -315,6 +315,12 @@ export type OrchestratorWakeStory = {
   /** The checks that still failed when it stopped. */
   failingChecks?: string[];
   /**
+   * The turn changed no file: `verified` then only says no check failed,
+   * not that any work was done. Absent when it changed files, or when the
+   * engine could not compare them.
+   */
+  unchanged?: true;
+  /**
    * Its finish_task was accepted unverified: no check passed on its work
    * (they could not run, or never ran). Why, in the harness's words.
    */

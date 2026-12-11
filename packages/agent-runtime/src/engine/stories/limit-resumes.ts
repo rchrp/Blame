@@ -76,6 +76,9 @@ export function turnEndedEvent(
     story: payload,
     outcome: ended.outcome,
     ...(ended.reply ? { lastReply: ended.reply } : {}),
+    ...(ended.filesChanged === undefined
+      ? {}
+      : { filesChanged: ended.filesChanged }),
     spentMicroUsd: status.spentMicroUsd,
     unpricedRequests: status.unpricedRequests,
   };

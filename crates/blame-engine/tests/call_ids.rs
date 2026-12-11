@@ -65,6 +65,7 @@ async fn each_request_carries_the_call_ids_the_model_wrote() {
                 text: "also the contact page".into(),
             }],
             delivery: Delivery::Steer,
+            origin: None,
         })
         .await;
     for _ in 0..3 {

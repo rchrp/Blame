@@ -44,6 +44,12 @@ export type UserStoryAgentUsage = {
   generatedTokens?: number
   generationMs?: number
 }
+/**
+ * Who wrote a message to an agent, when not the person: the orchestrator
+ * driving the story, or Blame itself (a resume).
+ */
+export type MessageAuthor = "orchestrator" | "blame"
+
 export type UserStoryAgentActivity = {
   id: string
   // "user": a message the person sent into the running turn (a steer);
@@ -70,6 +76,8 @@ export type UserStoryAgentActivity = {
   images?: Array<{ caption: string; id: string }>
   // The files of a steered message ("user").
   fileAttachments?: UserStoryFileAttachment[]
+  // Who wrote a steered message ("user"), when not the person.
+  origin?: MessageAuthor
   // An error the person fixes by choosing another model (a used-up plan).
   action?: "choose-model"
   createdAt: string

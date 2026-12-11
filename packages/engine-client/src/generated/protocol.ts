@@ -47,7 +47,11 @@ export type ClientRequest = { "method": "initialize", "params": { protocol_versi
  * The client answers `host/log/*` and `host/blob/*`: sessions are
  * then copied to Blame's database and can be reopened from it.
  */
-remote_log: boolean, } } | { "method": "session/create", "params": { session?: SessionId, config: SessionConfig, } } | { "method": "session/open", "params": { session: SessionId, } } | { "method": "session/list", "params": Record<symbol, never> } | { "method": "session/read", "params": { session: SessionId, after: number, limit: number, } } | { "method": "session/subscribe", "params": { session: SessionId, after: number, } } | { "method": "session/unsubscribe", "params": { session: SessionId, } } | { "method": "session/send", "params": { session: SessionId, input: Array<UserBlock>, delivery: Delivery, } } | { "method": "session/withdraw", "params": { session: SessionId, turn: TurnId, } } | { "method": "session/promote", "params": { session: SessionId, turn: TurnId, } } | { "method": "session/interrupt", "params": { session: SessionId, } } | { "method": "session/rewind", "params": { session: SessionId, to: number, restore_workspace: boolean, } } | { "method": "session/undo_rewind", "params": { session: SessionId, } } | { "method": "session/fork", "params": { session: SessionId, at: number, workspace_root: string, } } | { "method": "session/compact", "params": { session: SessionId, } } | { "method": "session/configure", "params": { session: SessionId, config: SessionConfig, } } | { "method": "session/close", "params": { session: SessionId, } } | { "method": "session/delete", "params": { session: SessionId, } } | { "method": "task/run", "params": { session?: SessionId, config: SessionConfig, instruction: Array<UserBlock>, } } | { "method": "blob/put", "params": { media_type: string, 
+remote_log: boolean, } } | { "method": "session/create", "params": { session?: SessionId, config: SessionConfig, } } | { "method": "session/open", "params": { session: SessionId, } } | { "method": "session/list", "params": Record<symbol, never> } | { "method": "session/read", "params": { session: SessionId, after: number, limit: number, } } | { "method": "session/subscribe", "params": { session: SessionId, after: number, } } | { "method": "session/unsubscribe", "params": { session: SessionId, } } | { "method": "session/send", "params": { session: SessionId, input: Array<UserBlock>, delivery: Delivery, 
+/**
+ * Who wrote it; absent for the person.
+ */
+origin?: MessageOrigin, } } | { "method": "session/withdraw", "params": { session: SessionId, turn: TurnId, } } | { "method": "session/promote", "params": { session: SessionId, turn: TurnId, } } | { "method": "session/interrupt", "params": { session: SessionId, } } | { "method": "session/rewind", "params": { session: SessionId, to: number, restore_workspace: boolean, } } | { "method": "session/undo_rewind", "params": { session: SessionId, } } | { "method": "session/fork", "params": { session: SessionId, at: number, workspace_root: string, } } | { "method": "session/compact", "params": { session: SessionId, } } | { "method": "session/configure", "params": { session: SessionId, config: SessionConfig, } } | { "method": "session/close", "params": { session: SessionId, } } | { "method": "session/delete", "params": { session: SessionId, } } | { "method": "task/run", "params": { session?: SessionId, config: SessionConfig, instruction: Array<UserBlock>, } } | { "method": "blob/put", "params": { media_type: string, 
 /**
  * The bytes, base64-encoded.
  */
@@ -177,6 +181,9 @@ export type MessageAccepted = { turn: TurnId,
 started: boolean, };
 
 // prettier-ignore
+export type MessageOrigin = "person" | "orchestrator" | "blame";
+
+// prettier-ignore
 export type ModelCatalog = { 
 /**
  * Every provider the engine serves, in the order to show them.
@@ -293,11 +300,23 @@ efforts: Array<ReasoningEffort>,
 can_disable: boolean, default?: ReasoningEffort, };
 
 // prettier-ignore
-export type RecordBody = { "type": "session_created", config: SessionConfig, } | { "type": "config_changed", config: SessionConfig, } | { "type": "user_message", turn: TurnId, input: Array<UserBlock>, delivery: Delivery, } | { "type": "checkpoint_created", turn: TurnId, checkpoint: CheckpointId, 
+export type RecordBody = { "type": "session_created", config: SessionConfig, } | { "type": "config_changed", config: SessionConfig, } | { "type": "user_message", turn: TurnId, input: Array<UserBlock>, delivery: Delivery, 
+/**
+ * Who wrote it. Absent for the person, and in every record written
+ * before the field existed.
+ */
+origin?: MessageOrigin, } | { "type": "checkpoint_created", turn: TurnId, checkpoint: CheckpointId, 
 /**
  * Opaque to everything but the checkpointer that wrote it.
  */
-snapshot: string, } | { "type": "turn_ended", turn: TurnId, outcome: TurnOutcome, } | { "type": "request_started", turn: TurnId, request: RequestId, model: ModelRef, 
+snapshot: string, } | { "type": "turn_ended", turn: TurnId, outcome: TurnOutcome, 
+/**
+ * Whether the turn left the workspace's files different from its
+ * checkpoint. Told for a completed turn of a session with a
+ * completion contract, when its checkpoint could be compared;
+ * absent otherwise, and in records written before it existed.
+ */
+files_changed?: boolean, } | { "type": "request_started", turn: TurnId, request: RequestId, model: ModelRef, 
 /**
  * 1 for the first try of this step, then one more per retry.
  */
@@ -324,7 +343,12 @@ started: number, to: number, workspace: WorkspaceRestore,
  * Commands the undone turns ran, whose effects outside the tracked
  * files (databases, installed packages) were not undone.
  */
-unreverted_commands: Array<string>, } | { "type": "rewind_undone", rewind: number, } | { "type": "notice", level: NoticeLevel, 
+unreverted_commands: Array<string>, 
+/**
+ * How many turns the rewind removed, queued ones included. Absent
+ * in records written before it was told.
+ */
+removed_turns?: number, } | { "type": "rewind_undone", rewind: number, } | { "type": "notice", level: NoticeLevel, 
 /**
  * Stable identifier for the client to translate or act on.
  */
@@ -466,11 +490,23 @@ export type SessionRecord = { seq: number,
 /**
  * Milliseconds since the Unix epoch, stamped by the store.
  */
-at_ms: number, } & ({ "type": "session_created", config: SessionConfig, } | { "type": "config_changed", config: SessionConfig, } | { "type": "user_message", turn: TurnId, input: Array<UserBlock>, delivery: Delivery, } | { "type": "checkpoint_created", turn: TurnId, checkpoint: CheckpointId, 
+at_ms: number, } & ({ "type": "session_created", config: SessionConfig, } | { "type": "config_changed", config: SessionConfig, } | { "type": "user_message", turn: TurnId, input: Array<UserBlock>, delivery: Delivery, 
+/**
+ * Who wrote it. Absent for the person, and in every record written
+ * before the field existed.
+ */
+origin?: MessageOrigin, } | { "type": "checkpoint_created", turn: TurnId, checkpoint: CheckpointId, 
 /**
  * Opaque to everything but the checkpointer that wrote it.
  */
-snapshot: string, } | { "type": "turn_ended", turn: TurnId, outcome: TurnOutcome, } | { "type": "request_started", turn: TurnId, request: RequestId, model: ModelRef, 
+snapshot: string, } | { "type": "turn_ended", turn: TurnId, outcome: TurnOutcome, 
+/**
+ * Whether the turn left the workspace's files different from its
+ * checkpoint. Told for a completed turn of a session with a
+ * completion contract, when its checkpoint could be compared;
+ * absent otherwise, and in records written before it existed.
+ */
+files_changed?: boolean, } | { "type": "request_started", turn: TurnId, request: RequestId, model: ModelRef, 
 /**
  * 1 for the first try of this step, then one more per retry.
  */
@@ -497,7 +533,12 @@ started: number, to: number, workspace: WorkspaceRestore,
  * Commands the undone turns ran, whose effects outside the tracked
  * files (databases, installed packages) were not undone.
  */
-unreverted_commands: Array<string>, } | { "type": "rewind_undone", rewind: number, } | { "type": "notice", level: NoticeLevel, 
+unreverted_commands: Array<string>, 
+/**
+ * How many turns the rewind removed, queued ones included. Absent
+ * in records written before it was told.
+ */
+removed_turns?: number, } | { "type": "rewind_undone", rewind: number, } | { "type": "notice", level: NoticeLevel, 
 /**
  * Stable identifier for the client to translate or act on.
  */

@@ -540,7 +540,8 @@ async fn session_call(
             session,
             input,
             delivery,
-        } => reply(on_session!(&session, |s| s.send(input, delivery))),
+            origin,
+        } => reply(on_session!(&session, |s| s.send_from(input, delivery, origin))),
         ClientRequest::Withdraw { session, turn } => {
             on_session!(&session, |s| s.withdraw(turn));
             Ok(Some(Value::Null))

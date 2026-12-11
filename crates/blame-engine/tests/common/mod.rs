@@ -462,6 +462,7 @@ impl Engine {
                 session: session.clone(),
                 input: vec![UserBlock::Text { text: text.into() }],
                 delivery: Delivery::Turn,
+                origin: None,
             })
             .await;
     }

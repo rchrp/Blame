@@ -16,6 +16,7 @@ import type { ErrorInfo, ErrorKind } from "@blame/engine-client"
 import { unwrapFeedbackEnvelope } from "@blame/agent-runtime/tool-result-envelope"
 
 import type {
+  MessageAuthor,
   UserStoryAgentActivity,
   UserStoryAgentRunStatus,
   UserStoryAgentUsage,
@@ -77,6 +78,14 @@ export function transcriptConversation(
   const kept = transcript.turns.filter(
     (turn) => turn.status !== "rewound" && turn.status !== "withdrawn"
   )
+  /** The comment a message opens, signed by whoever wrote it. */
+  const comment = (item: UserItem): AgentConversationComment => ({
+    ...messageAuthor(item, author),
+    body: userText(item.blocks),
+    createdAt: iso(item.atMs),
+    fileAttachments: userFiles(item.blocks, item.key),
+    id: item.key,
+  })
   for (const turn of kept) {
     if (turn.status !== "queued") continue
     const opening = (byTurn.get(turn.turn) ?? []).find(
@@ -85,13 +94,7 @@ export function transcriptConversation(
     if (!opening) continue
     queued.push({
       turn: turn.turn,
-      comment: {
-        author,
-        body: userText(opening.blocks),
-        createdAt: iso(opening.atMs),
-        fileAttachments: userFiles(opening.blocks, opening.key),
-        id: opening.key,
-      },
+      comment: comment(opening),
       editable: opening.blocks.every((block) => block.type === "text"),
     })
   }
@@ -104,11 +107,7 @@ export function transcriptConversation(
     )
     if (opening?.kind === "user") {
       comments.push({
-        author,
-        body: userText(opening.blocks),
-        createdAt: iso(opening.atMs),
-        fileAttachments: userFiles(opening.blocks, opening.key),
-        id: opening.key,
+        ...comment(opening),
         // Ultra mode was on when it was sent (a block of the message says so).
         ...(opening.blocks.some((block) => block.type === "ultra")
           ? { ultra: true }
@@ -319,19 +318,22 @@ function itemActivity(
       if (change?.kind === "same") return undefined
       return toolActivity(item, transcript.toolProgress.get(item.call), change)
     }
-    case "user":
+    case "user": {
       // A message that joined the running turn (the opening one is the
-      // comment): the person's own message, where it joined the work.
+      // comment), where it joined the work.
       if (item.delivery !== "steer") return undefined
+      const { author: title, origin } = messageAuthor(item, author)
       return {
         ...base,
         kind: "user",
-        title: author,
+        title,
+        ...(origin ? { origin } : {}),
         detail: userText(item.blocks),
         // Running until a request gives it to the model.
         status: item.delivered ? "completed" : "running",
         fileAttachments: userFiles(item.blocks, item.key),
       }
+    }
     case "request_failed":
       // A stop is the person's own: the turn's last line says it, not an error.
       if (item.retried || item.error.kind === "cancelled") return undefined
@@ -355,6 +357,21 @@ function itemActivity(
       return undefined
     default:
       return undefined
+  }
+}
+
+/** Who signs a message: the person (`author`), the orchestrator, or Blame. */
+function messageAuthor(
+  item: UserItem,
+  author: string
+): { author: string; origin?: MessageAuthor } {
+  switch (item.origin) {
+    case "orchestrator":
+      return { author: "Orchestrator", origin: "orchestrator" }
+    case "blame":
+      return { author: "Blame", origin: "blame" }
+    default:
+      return { author }
   }
 }
 

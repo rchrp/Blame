@@ -167,6 +167,63 @@ test("each turn is the person's message and what the agent did for it", () => {
   assert.equal(first!.usage?.totalCost, 0.009)
 })
 
+test("a message says who wrote it; one written before origins existed is the person's", () => {
+  seq = 0
+  const from = (origin: string, records: SessionRecord[]) =>
+    records.map((r) => (r.type === "user_message" ? ({ ...r, origin } as SessionRecord) : r))
+  const result = conversation([
+    record({ type: "session_created", config }),
+    ...turn("t1", "build it", "Built."),
+    ...from("orchestrator", turn("t2", "Good work, now the docs", "Done.")),
+    ...from("blame", turn("t3", "Continue the story where you left off", "Went on.")),
+  ])
+  assert.deepEqual(
+    result.comments.map((comment) => [comment.author, comment.origin]),
+    [
+      ["You", undefined],
+      ["Orchestrator", "orchestrator"],
+      ["Blame", "blame"],
+    ]
+  )
+  seq = 0
+  const steered = conversation(
+    steeredTurn("ended").map((r) =>
+      r.type === "user_message" && r.delivery === "steer"
+        ? ({ ...r, origin: "orchestrator" } as SessionRecord)
+        : r
+    )
+  )
+  const steer = steered.runs[0]!.activities!.find((activity) => activity.kind === "user")!
+  assert.equal(steer.title, "Orchestrator")
+  assert.equal(steer.origin, "orchestrator")
+})
+
+test("a rewind says how many turns it removed and the commands it could not undo", () => {
+  seq = 0
+  const kept = [record({ type: "session_created", config }), ...turn("t1", "one", "One.")]
+  const removed = turn("t2", "two", "Two.")
+  const to = kept.at(-1)!.seq
+  const result = conversation([
+    ...kept,
+    ...removed,
+    record({ type: "rewind_started", to }),
+    record({
+      type: "rewind_finished",
+      started: seq,
+      to,
+      workspace: { status: "restored" },
+      unreverted_commands: ["npm install", "npm test"],
+      removed_turns: 1,
+    }),
+    ...turn("t3", "three", "Three."),
+  ])
+  const notes = result.runs
+    .flatMap((run) => run.activities ?? [])
+    .filter((activity) => activity.title === "Rewound")
+  assert.equal(notes.length, 1)
+  assert.match(notes[0]!.detail, /^Rewound to .+ · 1 turn removed · 2 commands not undone$/)
+})
+
 test("a running turn shows what streams, and a queued message waits", () => {
   seq = 0
   const result = conversation(

@@ -6,6 +6,7 @@ import type {
   CheckpointId,
   ErrorInfo,
   JsonValue,
+  MessageOrigin,
   ModelRef,
   NoticeLevel,
   ReasoningEffort,
@@ -92,6 +93,8 @@ export interface UserItem extends ItemBase {
   readonly deliveredSeq?: Seq;
   /** Opening messages only. */
   readonly rewind: RewindTarget | undefined;
+  /** Who wrote it. Records written before the field existed are the person's. */
+  readonly origin: MessageOrigin;
 }
 
 export interface TextItem extends ItemBase {
@@ -197,6 +200,8 @@ export interface RewindItem extends ItemBase {
   readonly workspace: WorkspaceRestore;
   /** Commands the removed turns ran, whose effects outside the tracked files stay. */
   readonly unrevertedCommands: readonly string[];
+  /** How many turns it removed; absent in records written before it was told. */
+  readonly removedTurns?: number;
 }
 
 export type TranscriptItem =
@@ -236,6 +241,11 @@ export interface TurnView {
   readonly outcome: TurnOutcome | undefined;
   readonly endedAtMs: number | undefined;
   readonly checkpoint: CheckpointId | undefined;
+  /**
+   * Whether the ended turn left the files different from its checkpoint,
+   * when the engine compared them (a completed turn of a contract session).
+   */
+  readonly filesChanged?: boolean;
   /** Distinct model requests sent (retries of one count once). */
   readonly requests: number;
   readonly usage: UsageTotals;

@@ -72,6 +72,9 @@ export async function sessionStatus(
         turn: turn.turn,
         outcome: turn.outcome!,
         ...(text ? { reply: text } : {}),
+        ...(turn.filesChanged === undefined
+          ? {}
+          : { filesChanged: turn.filesChanged }),
       };
     }),
   };

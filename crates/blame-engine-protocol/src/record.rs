@@ -46,6 +46,11 @@ pub enum RecordBody {
         turn: TurnId,
         input: Vec<UserBlock>,
         delivery: Delivery,
+        /// Who wrote it. Absent for the person, and in every record written
+        /// before the field existed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        origin: Option<MessageOrigin>,
     },
     /// The workspace as it was when `turn` opened.
     CheckpointCreated {
@@ -57,6 +62,13 @@ pub enum RecordBody {
     TurnEnded {
         turn: TurnId,
         outcome: TurnOutcome,
+        /// Whether the turn left the workspace's files different from its
+        /// checkpoint. Told for a completed turn of a session with a
+        /// completion contract, when its checkpoint could be compared;
+        /// absent otherwise, and in records written before it existed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        files_changed: Option<bool>,
     },
 
     /// A request is about to be sent. `prefix_digest` identifies the exact
@@ -147,6 +159,11 @@ pub enum RecordBody {
         /// Commands the undone turns ran, whose effects outside the tracked
         /// files (databases, installed packages) were not undone.
         unreverted_commands: Vec<String>,
+        /// How many turns the rewind removed, queued ones included. Absent
+        /// in records written before it was told.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        removed_turns: Option<u32>,
     },
     /// Puts back what the rewind finished at `rewind` removed. Only valid as
     /// the next record after that `RewindFinished`.
@@ -355,6 +372,21 @@ pub enum Delivery {
     Turn,
     /// Joins the turn already running.
     Steer,
+}
+
+/// Who wrote a user message. The model reads them all the same; clients
+/// show who is speaking.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+#[serde(rename_all = "snake_case")]
+pub enum MessageOrigin {
+    /// The person using the client.
+    #[default]
+    Person,
+    /// An orchestrating agent that drives this session for the person.
+    Orchestrator,
+    /// The client itself, on its own (a turn resumed after a restart).
+    Blame,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

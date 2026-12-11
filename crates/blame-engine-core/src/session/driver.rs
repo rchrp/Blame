@@ -11,8 +11,8 @@ use crate::ports::{CachePlan, ModelRequest};
 use crate::projection::{View, cache_breakpoints, request_digest};
 use crate::race::{Either, race};
 use blame_engine_protocol::{
-    CheckpointId, ErrorInfo, ErrorKind, NoticeLevel, RecordBody, RequestId, SessionActivity,
-    ToolOutcome, ToolResultBlock, TurnId, TurnOutcome,
+    CheckpointId, ErrorInfo, ErrorKind, NoticeLevel, Record, RecordBody, RequestId,
+    SessionActivity, ToolOutcome, ToolResultBlock, TurnId, TurnOutcome,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -90,6 +90,23 @@ async fn iteration(inner: &Arc<Inner>) -> Result<bool, EngineError> {
     let at = &turn;
     match step {
         Step::End(outcome) => {
+            // A completed task's turn says whether it changed the files:
+            // compared outside the lock, then the step is decided again.
+            let compare = matches!(outcome, TurnOutcome::Completed { .. })
+                && config.contract.is_some()
+                && !matches!(&core.files_compared, Some((t, _)) if *t == turn);
+            if compare && let Some(snapshot) = turn_snapshot(&core.records, &turn) {
+                drop(core);
+                let changed = inner
+                    .ports
+                    .checkpointer
+                    .changes(Path::new(&config.workspace_root), &snapshot, None)
+                    .await
+                    .ok()
+                    .map(|changes| !changes.is_empty());
+                inner.core.lock().await.files_compared = Some((turn, changed));
+                return Ok(true);
+            }
             close_turn(inner, &mut core, &turn, outcome).await?;
         }
         Step::Correct {
@@ -232,15 +249,32 @@ pub(super) async fn close_turn(
         })
         .collect();
     drop(view);
+    let files_changed = match core.files_compared.take() {
+        Some((t, changed)) if t == *turn && matches!(outcome, TurnOutcome::Completed { .. }) => {
+            changed
+        }
+        _ => None,
+    };
     bodies.push(RecordBody::TurnEnded {
         turn: turn.clone(),
         outcome,
+        files_changed,
     });
     inner.append_locked(core, bodies).await?;
     if core.checkpoint_failed.as_ref() == Some(turn) {
         core.checkpoint_failed = None;
     }
     Ok(())
+}
+
+/// The snapshot taken when `turn` opened, if one was.
+fn turn_snapshot(records: &[Record], turn: &TurnId) -> Option<String> {
+    records.iter().rev().find_map(|record| match &record.body {
+        RecordBody::CheckpointCreated {
+            turn: t, snapshot, ..
+        } if t == turn => Some(snapshot.clone()),
+        _ => None,
+    })
 }
 
 async fn checkpoint(inner: &Inner, turn: &TurnId, root: &str) -> Result<(), EngineError> {

@@ -274,8 +274,8 @@ export function replySentence(reply: string | undefined, max = 220) {
 /** How a story's ended turn reads on its wake line. */
 export function wakeOutcome(story: OrchestratorWake["stories"][number]) {
   // The harness accepted its finish and no check failed: it says no more
-  // than that (a turn that changed nothing passes too).
-  if (story.verified) return "checks pass"
+  // than that. A turn that changed no file says so instead.
+  if (story.verified) return story.unchanged ? "changed no files" : "checks pass"
   if (story.failingChecks?.length)
     return `failed its checks (${story.failingChecks.join(", ")})`
   if (story.unverified) return "finished without a passing check"

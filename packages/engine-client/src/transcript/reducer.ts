@@ -564,6 +564,7 @@ export class TranscriptReducer {
       atMs: record.at_ms,
       turn: body.turn,
       blocks: body.input,
+      origin: body.origin ?? "person",
     };
     if (body.delivery === "steer") {
       const index = this.append({
@@ -763,6 +764,9 @@ export class TranscriptReducer {
       status: statusOf(body.outcome.status),
       outcome: body.outcome,
       endedAtMs: record.at_ms,
+      ...(body.files_changed === undefined
+        ? {}
+        : { filesChanged: body.files_changed }),
     }));
     const open = this.s.open.filter((turn) => turn !== body.turn);
     this.append({
@@ -796,6 +800,9 @@ export class TranscriptReducer {
       to: record.to,
       workspace: record.workspace,
       unrevertedCommands: record.unreverted_commands,
+      ...(record.removed_turns === undefined
+        ? {}
+        : { removedTurns: record.removed_turns }),
     });
     this.setScalars({
       open: [],

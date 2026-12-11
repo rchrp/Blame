@@ -19,7 +19,7 @@
 // Windows call it through `platform.engine` (`story*` methods); the
 // engine host's own code calls its methods directly.
 
-import type { TurnOutcome } from "@blame/engine-client";
+import type { MessageOrigin, TurnOutcome } from "@blame/engine-client";
 import type { ApiConnection } from "../../types.js";
 import type { EngineModelChoice, EngineSessionStatus } from "../protocol.js";
 import type {
@@ -301,6 +301,8 @@ export class StoryService {
       message: StoryMessageInput;
       steer?: boolean;
       turn?: StoryTurnChoice;
+      /** Who wrote it, when not the person. */
+      origin?: MessageOrigin;
       /** Read in turn with the story's other acts: true leaves it as it is. */
       unless?: (story: HostStory) => boolean;
     },
@@ -335,6 +337,8 @@ export class StoryService {
   resume(storyId: string, turn?: StoryTurnChoice, still = () => true) {
     return this.send(storyId, {
       message: { text: storyResumeMessage },
+      // Blame's words, whoever asked for the resume.
+      origin: "blame",
       turn,
       unless: (story) => story.agentStatus === "Running" || !still(),
     });

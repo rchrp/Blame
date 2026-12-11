@@ -6,6 +6,7 @@
 import type {
   BlobRef,
   FollowEvent,
+  MessageOrigin,
   PlanProgress,
   ReasoningEffort,
   Seq,
@@ -185,7 +186,13 @@ export type EngineSessionStatus = {
   /** A turn runs, as the records say (a compaction is not a turn). */
   turnRunning?: boolean;
   /** The last turns that ended (at most 100), oldest first, with how and what the agent said. */
-  endedTurns?: Array<{ turn: string; outcome: TurnOutcome; reply?: string }>;
+  endedTurns?: Array<{
+    turn: string;
+    outcome: TurnOutcome;
+    reply?: string;
+    /** Whether the turn changed the files, when the engine compared them. */
+    filesChanged?: boolean;
+  }>;
   /** What its requests cost, rewound ones included (micro-USD). */
   spentMicroUsd?: number;
   /** Requests the catalog had no price for: `spentMicroUsd` is a floor. */
@@ -224,6 +231,8 @@ export type EngineHostMethods = {
     input: EngineSessionRef & {
       message: EngineMessage;
       delivery: "turn" | "steer";
+      /** Who wrote it, when not the person: the orchestrator, or Blame itself. */
+      origin?: MessageOrigin;
       /**
        * The settings picked when the message was sent: applied first, as
        * `configure` does, so the turn runs with them.

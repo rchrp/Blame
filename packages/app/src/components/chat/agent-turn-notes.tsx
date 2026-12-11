@@ -1,7 +1,12 @@
 // One-line notes of a turn, apart from its steps: why its work is not
 // verified, how a stopped turn ended, what the engine did in between.
 
-import { CircleAlertIcon, InfoIcon, SquareIcon } from "lucide-react"
+import {
+  CircleAlertIcon,
+  InfoIcon,
+  RotateCwIcon,
+  SquareIcon,
+} from "lucide-react"
 
 import type { UserStoryAgentActivity } from "@/components/backlog/data/backlog-data"
 
@@ -70,6 +75,23 @@ function InlineMarkdown({ text }: { text: string }) {
     ) : (
       part
     )
+  )
+}
+
+/**
+ * A turn Blame opened itself, to pick the work back up: a line where the
+ * person's message would be. What the agent read is in its tooltip.
+ */
+export function AgentTurnResumed({ at, text }: { at: string; text: string }) {
+  return (
+    <div
+      className="flex min-w-0 items-center gap-2 px-2 py-1 text-xs text-muted-foreground"
+      role="note"
+      title={text}
+    >
+      <RotateCwIcon className="size-3 shrink-0" aria-hidden />
+      <span>Resumed by Blame at {clockTime(at)}</span>
+    </div>
   )
 }
 

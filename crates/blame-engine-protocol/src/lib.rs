@@ -38,8 +38,8 @@ pub use ids::{CheckpointId, RequestId, Seq, SessionId, ToolCallId, TurnId};
 pub use plan::{PlanStep, StepStatus, UpdatePlan};
 pub use record::{
     ApprovalDecision, CompactionMode, ContextEdit, Delivery, ErrorInfo, ErrorKind, Limits,
-    NoticeLevel, Record, RecordBody, SessionConfig, StopReason, ToolEffect, ToolOutcome, ToolSpec,
-    TurnOutcome, WorkspaceRestore,
+    MessageOrigin, NoticeLevel, Record, RecordBody, SessionConfig, StopReason, ToolEffect,
+    ToolOutcome, ToolSpec, TurnOutcome, WorkspaceRestore,
 };
 pub use subagent::{
     MAX_AGENTS_PER_CALL, REPORT, RUN_AGENTS, RunAgentsInput, RunAgentsProgress, RunAgentsResult,

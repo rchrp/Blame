@@ -8,8 +8,8 @@ use blame_engine_core::testing::{
 };
 use blame_engine_core::{EngineError, EngineOptions, RecoveryPolicy, Session};
 use blame_engine_protocol::{
-    CompletionContract, Delivery, Record, RecordBody, ResultTool, SessionConfig, ToolOutcome,
-    TurnOutcome,
+    CompletionContract, Delivery, MessageOrigin, Record, RecordBody, ResultTool, SessionConfig,
+    ToolOutcome, TurnOutcome,
 };
 use common::*;
 use serde_json::json;
@@ -39,7 +39,9 @@ async fn tool_running(world: &World) {
 
 fn ended(records: &[Record], turn: &blame_engine_protocol::TurnId) -> Option<TurnOutcome> {
     records.iter().find_map(|r| match &r.body {
-        RecordBody::TurnEnded { turn: t, outcome } if t == turn => Some(outcome.clone()),
+        RecordBody::TurnEnded {
+            turn: t, outcome, ..
+        } if t == turn => Some(outcome.clone()),
         _ => None,
     })
 }
@@ -95,6 +97,49 @@ async fn a_queued_message_taken_back_never_reaches_the_model() {
             .all(|r| !user_texts(r).contains(&"later".into()))
     );
     check_invariants(&records, &standard_specs_sorted());
+}
+
+#[tokio::test]
+async fn a_queued_message_sent_now_keeps_who_wrote_it() {
+    let gate = Arc::new(tokio::sync::Notify::new());
+    let world = gated_world(gate.clone());
+    world
+        .provider
+        .push(Script::tool_calls(&[("run", json!({ "command": "test" }))]))
+        .push(Script::text("done"));
+    let session = create(&world).await;
+    session.send(text("task"), Delivery::Turn).await.unwrap();
+    tool_running(&world).await;
+    let queued = session
+        .send_from(
+            text("change of plan"),
+            Delivery::Turn,
+            Some(MessageOrigin::Orchestrator),
+        )
+        .await
+        .unwrap();
+    session.promote(queued.turn).await.unwrap();
+    gate.notify_one();
+    session.wait_idle().await;
+    let origins: Vec<_> = session
+        .records()
+        .await
+        .into_iter()
+        .filter_map(|record| match record.body {
+            RecordBody::UserMessage {
+                delivery, origin, ..
+            } => Some((delivery, origin)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        origins,
+        [
+            (Delivery::Turn, None),
+            (Delivery::Turn, Some(MessageOrigin::Orchestrator)),
+            (Delivery::Steer, Some(MessageOrigin::Orchestrator)),
+        ]
+    );
 }
 
 #[tokio::test]
