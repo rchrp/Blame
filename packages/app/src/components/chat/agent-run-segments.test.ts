@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { describe, it } from "node:test"
 
 import type { UserStoryAgentActivity } from "@/components/backlog/data/backlog-data"
-import { agentRunSegments } from "./agent-run-segments.ts"
+import { agentRunSegments, agentTurnLayout } from "./agent-run-segments.ts"
 
 function activity(
   id: string,
@@ -75,5 +75,19 @@ describe("agentRunSegments", () => {
       [undefined, "one", "two"]
     )
     assert.equal(segments[2]!.acknowledgement?.id, "ack")
+  })
+})
+
+describe("agentTurnLayout", () => {
+  it("keeps a call waiting for the person out of the work a steer splits", () => {
+    const { approvals, segments } = agentTurnLayout([
+      activity("report", "tool"),
+      activity("create", "approval"),
+      activity("why", "user"),
+    ])
+    assert.deepEqual(ids(approvals), ["create"])
+    assert.deepEqual(ids(segments[0]!.activities), ["report"])
+    assert.equal(segments[1]!.steer?.id, "why")
+    assert.deepEqual(ids(segments[1]!.activities), [])
   })
 })

@@ -48,7 +48,7 @@ import {
 } from "@/components/backlog/shared/selection-excerpt-actions"
 import type { AgentConversationResponseHeader } from "@/components/chat/agent-conversation-header"
 import { checkpointRunTargets } from "@/components/chat/agent-run-checkpoints"
-import { agentRunSegments } from "@/components/chat/agent-run-segments"
+import { agentTurnLayout } from "@/components/chat/agent-run-segments"
 import type { AgentTurnMetrics } from "@/components/chat/agent-turn-metrics"
 import { getVariantLabel } from "@/components/model/model-selection"
 import { ProviderMark } from "@/components/model/model-selector"
@@ -366,7 +366,21 @@ const AgentConversationTurn = React.memo(function AgentConversationTurn({
   run: AgentConversationRun
 }) {
   const activities = agentTimelineActivities(run)
-  const segments = agentRunSegments(activities)
+  const { approvals, segments } = agentTurnLayout(activities)
+  const parts = segments.map((segment) => segmentParts(segment.activities, run))
+  const running = run.status === "running"
+  // One work log for the whole turn: the first stretch with work carries
+  // its header, every stretch folds and opens with it.
+  const fold = useWorkFold(
+    running && !parts.some((part) => part.responseActivityId)
+  )
+  const headerAt = parts.findIndex((part) => part.workActivityIds.length)
+  const header = {
+    steps: parts.reduce((sum, part) => sum + part.workActivityIds.length, 0),
+    waiting: running && approvals.length > 0,
+  }
+  const thinking =
+    running && !approvals.length && !segments.at(-1)!.activities.length
   const turnResponseHeader = responseHeaderForRun?.(run) ?? responseHeader
   const loadActivityDetail = (activity: UserStoryAgentActivity) =>
     onLoadActivityDetail(run, activity)
@@ -400,8 +414,9 @@ const AgentConversationTurn = React.memo(function AgentConversationTurn({
         <ModelSwitchNote responseHeader={turnResponseHeader} run={run} />
       ) : null}
       <div className="grid min-w-0 gap-5">
-        {/* Messages sent into the running turn split its work: each shows
-              where it joined, with the agent's acknowledgement under it. */}
+        {/* Messages sent into the running turn show where they joined,
+              with the agent's acknowledgement under them, inside the same
+              work log: it stays open, and folds as one. */}
         {segments.map((segment, index) => (
           <React.Fragment key={segment.steer?.id ?? "work"}>
             {segment.steer ? (
@@ -410,7 +425,13 @@ const AgentConversationTurn = React.memo(function AgentConversationTurn({
                 comment={steerComment(segment.steer)}
                 onFileLinkClick={onFileLinkClick}
                 run={run}
-                steer={segment.steer.status === "running" ? "waiting" : "read"}
+                steer={
+                  segment.steer.status !== "running"
+                    ? "read"
+                    : header.waiting
+                      ? "blocked"
+                      : "waiting"
+                }
               />
             ) : null}
             {segment.acknowledgement ? (
@@ -426,19 +447,35 @@ const AgentConversationTurn = React.memo(function AgentConversationTurn({
               />
             ) : null}
             <AgentWorkDetails
-              activities={segment.activities}
               alwaysVisible={
                 activityAlwaysVisible && index === segments.length - 1
               }
-              earlier={index < segments.length - 1}
+              fold={{
+                ...fold,
+                header: index === headerAt ? header : undefined,
+              }}
               highlightFinalResponse={highlightFinalResponse}
               onFileLinkClick={onFileLinkClick}
               onLoadDetail={loadActivityDetail}
+              parts={parts[index]!}
               responseHeader={turnResponseHeader}
               run={run}
             />
           </React.Fragment>
         ))}
+        {approvals.length ? (
+          <PendingApprovals
+            activities={approvals}
+            alwaysVisible={false}
+            highlightFinalResponse={false}
+            onFileLinkClick={onFileLinkClick}
+            onLoadDetail={loadActivityDetail}
+            responseHeader={turnResponseHeader}
+            run={run}
+          />
+        ) : thinking ? (
+          <AgentThinkingTimelineItem />
+        ) : null}
         <TurnSummary
           activities={activities}
           onFileClick={openChangedFile}
@@ -676,9 +713,9 @@ function RunCommentItem({
   onUndo?: (comment: AgentConversationComment) => Promise<void> | void
   queued?: QueuedMessageActions
   run?: AgentConversationRun
-  // A message sent into the running turn, read by the agent or still
-  // waiting for its next step.
-  steer?: "waiting" | "read"
+  // A message sent into the running turn: read by the agent, waiting for
+  // its next step, or for the person's decision on a call it waits on.
+  steer?: "waiting" | "blocked" | "read"
 }) {
   const entering = useEnterAnimation(comment?.createdAt)
   // A queued message can still be edited before it is sent.
@@ -776,6 +813,10 @@ function RunCommentItem({
               <span className="text-xs text-muted-foreground">
                 Sent · read at the agent&apos;s next step
               </span>
+            ) : steer === "blocked" ? (
+              <span className="text-xs text-muted-foreground">
+                Sent · read once you decide on the request below
+              </span>
             ) : null}
             {comment.ultra ? <UltraMark /> : null}
             <span className="text-xs text-muted-foreground">
@@ -859,10 +900,7 @@ function QueuedMessageFooter({ actions }: { actions: QueuedMessageActions }) {
 }
 
 type AgentWorkDetailsProps = {
-  activities: UserStoryAgentActivity[]
   alwaysVisible: boolean
-  // The work before a message sent into the turn: done, the turn goes on.
-  earlier?: boolean
   highlightFinalResponse: boolean
   onFileLinkClick?: (path: string) => void
   onLoadDetail: (activity: UserStoryAgentActivity) => Promise<string>
@@ -870,49 +908,104 @@ type AgentWorkDetailsProps = {
   run: AgentConversationRun
 }
 
-function AgentWorkDetails(props: AgentWorkDetailsProps) {
-  const registry = useAgentActivityRegistry(props.activities, props.run)
-  if (!registry.activityIds.length) {
-    return props.run.status === "running" && !props.earlier ? (
-      <AgentThinkingTimelineItem />
-    ) : null
+type SegmentParts = ReturnType<typeof segmentParts>
+
+// Whether the turn's work log is open: open while the turn works, closed
+// once it ends or answers, and the person's own choice in between.
+type WorkFold = {
+  expanded: boolean
+  setExpanded: (expanded: boolean) => void
+  /** Set on the stretch that shows the log's header, for the whole turn. */
+  header?: { steps: number; waiting: boolean }
+}
+
+function useWorkFold(shouldExpand: boolean) {
+  const phase = shouldExpand ? "running" : "finished"
+  const [selection, setSelection] = React.useState({
+    expanded: shouldExpand,
+    phase,
+  })
+  return {
+    expanded: selection.phase === phase ? selection.expanded : shouldExpand,
+    setExpanded: (expanded: boolean) => setSelection({ expanded, phase }),
   }
-  const responseActivityId = terminalResponseActivityId(props, registry)
+}
+
+// What one stretch of the turn shows: its steps in the work log, and apart
+// from them the reply, proposals and helper agents, which stay in sight
+// when the work folds.
+function segmentParts(
+  activities: UserStoryAgentActivity[],
+  run: AgentConversationRun
+) {
+  const registry = agentActivityRegistry(activities)
+  const responseActivityId = terminalResponseActivityId(run, registry)
   // Proposals (stories, a stack) are cards under the reply, not steps.
-  const proposals = registry.activityIds
-    .map((activityId) => registry.persistedById.get(activityId))
+  const proposals = activities
     .filter((activity) => isProposalActivity(activity))
-    .filter((activity) => activity!.status !== "failed")
-  // Helper agents are cards under the work, not steps in it: they stay in
-  // sight when the work folds.
-  const helperCalls = registry.activityIds.flatMap((activityId) => {
-    const activity = registry.persistedById.get(activityId)
+    .filter((activity) => activity.status !== "failed")
+  // Helper agents are cards under the work, not steps in it.
+  const helperCalls = activities.flatMap((activity) => {
     const call =
-      activity?.kind === "tool" && activity.toolName === runAgentsTool
+      activity.kind === "tool" && activity.toolName === runAgentsTool
         ? readSubAgentsCall(activity)
         : undefined
-    return activity && call ? [{ activity, call }] : []
+    return call ? [{ activity, call }] : []
   })
-  const refusedCalls = registry.activityIds.flatMap((activityId) => {
-    const activity = registry.persistedById.get(activityId)
+  const refusedCalls = activities.flatMap((activity) => {
     const reason =
-      activity?.kind === "tool" && activity.toolName === runAgentsTool
+      activity.kind === "tool" && activity.toolName === runAgentsTool
         ? readSubAgentsRefusal(activity)
         : undefined
-    return activity && reason ? [{ activity, reason }] : []
+    return reason ? [{ activity, reason }] : []
   })
   const workActivityIds = registry.activityIds.filter(
     (activityId) =>
       activityId !== responseActivityId &&
-      !proposals.some((activity) => activity!.id === activityId) &&
+      !proposals.some((activity) => activity.id === activityId) &&
       !helperCalls.some(({ activity }) => activity.id === activityId) &&
       !refusedCalls.some(({ activity }) => activity.id === activityId)
   )
+  return {
+    helperCalls,
+    proposals,
+    refusedCalls,
+    registry,
+    responseActivityId,
+    workActivityIds,
+  }
+}
+
+function AgentWorkDetails({
+  fold,
+  parts,
+  ...props
+}: AgentWorkDetailsProps & { fold: WorkFold; parts: SegmentParts }) {
+  const {
+    helperCalls,
+    proposals,
+    refusedCalls,
+    registry,
+    responseActivityId,
+    workActivityIds,
+  } = parts
+  // A stretch after a steer shows its steps only while the log is open.
+  const showWork =
+    workActivityIds.length > 0 && (fold.expanded || Boolean(fold.header))
+  if (
+    !showWork &&
+    !helperCalls.length &&
+    !refusedCalls.length &&
+    !responseActivityId &&
+    !proposals.length
+  )
+    return null
   return (
     <div className="grid gap-2">
-      {workActivityIds.length ? (
+      {showWork ? (
         <AgentWorkAccordion
           activityIds={workActivityIds}
+          fold={fold}
           registry={registry}
           responseActivityId={responseActivityId}
           {...props}
@@ -937,8 +1030,8 @@ function AgentWorkDetails(props: AgentWorkDetailsProps) {
       ) : null}
       {proposals.map((activity) => (
         <ProposalCard
-          key={activity!.id}
-          activity={activity!}
+          key={activity.id}
+          activity={activity}
           onLoadDetail={props.onLoadDetail}
           run={props.run}
         />
@@ -949,43 +1042,41 @@ function AgentWorkDetails(props: AgentWorkDetailsProps) {
 
 function AgentWorkAccordion({
   activityIds,
+  fold,
   registry,
   responseActivityId,
   ...props
 }: AgentWorkDetailsProps & {
   activityIds: string[]
-  registry: ReturnType<typeof useAgentActivityRegistry>
+  fold: WorkFold
+  registry: ActivityRegistry
   responseActivityId?: string
 }) {
-  const running = props.run.status === "running" && !props.earlier
-  const shouldExpand = running && !responseActivityId
-  const phase = shouldExpand ? "running" : "finished"
-  const [selection, setSelection] = React.useState({
-    expanded: shouldExpand,
-    phase,
-  })
-  const expanded = selection.phase === phase ? selection.expanded : shouldExpand
+  const running = props.run.status === "running"
   return (
     <Accordion
       collapsible
-      onValueChange={(value) =>
-        setSelection({ expanded: value === "work", phase })
-      }
+      onValueChange={(value) => fold.setExpanded(value === "work")}
       type="single"
-      value={expanded ? "work" : ""}
+      value={fold.expanded ? "work" : ""}
     >
       <AccordionItem className="border-b-0!" value="work">
-        <AccordionTrigger className="items-center py-0 hover:no-underline">
-          <AgentWorkState
-            running={running}
-            stateLabel={
-              props.earlier ? "Worked" : agentWorkStateLabel(props.run.status)
-            }
-            stepCount={activityIds.length}
-            status={props.earlier ? "completed" : props.run.status}
-          />
-        </AccordionTrigger>
-        <AccordionContent className="pt-2 pb-0">
+        {fold.header ? (
+          <AccordionTrigger className="items-center py-0 hover:no-underline">
+            <AgentWorkState
+              running={running}
+              stateLabel={
+                fold.header.waiting
+                  ? "Waiting for your approval"
+                  : agentWorkStateLabel(props.run.status)
+              }
+              stepCount={fold.header.steps}
+              status={props.run.status}
+              waiting={fold.header.waiting}
+            />
+          </AccordionTrigger>
+        ) : null}
+        <AccordionContent className={fold.header ? "pt-2 pb-0" : "pb-0"}>
           <AgentActivityTimeline
             {...props}
             activityIds={activityIds}
@@ -998,35 +1089,67 @@ function AgentWorkAccordion({
   )
 }
 
-// The run's activities by id. They come folded from the engine's records,
-// live deltas included, so there is no separate stream to merge.
-function useAgentActivityRegistry(
-  activities: UserStoryAgentActivity[],
-  run: AgentConversationRun
-) {
-  void run
-  return React.useMemo(
-    () => ({
-      activityIds: activities.map((activity) => activity.id),
-      persistedById: new Map(
-        activities.map((activity) => [activity.id, activity])
-      ),
-    }),
-    [activities]
+// Calls the turn waits on until the person allows or denies them: under
+// its work, never folded with it, since nothing moves until they decide.
+function PendingApprovals({
+  activities,
+  ...props
+}: AgentWorkDetailsProps & { activities: UserStoryAgentActivity[] }) {
+  return (
+    <div
+      aria-label="Waiting for your approval"
+      className="grid min-w-0 gap-1 rounded-2xl border border-amber-500/30 bg-amber-500/5 px-3 py-2"
+      role="group"
+    >
+      <span className="flex items-center gap-2 px-1 pt-1 text-sm font-medium text-foreground">
+        <span
+          aria-hidden="true"
+          className="size-2 shrink-0 rounded-full bg-amber-500"
+        />
+        {activities.length === 1
+          ? "Waiting for your approval"
+          : `${activities.length} requests wait for your approval`}
+      </span>
+      <Accordion type="multiple" className="grid gap-1.5">
+        {activities.map((activity) => (
+          <div key={activity.id} className="grid gap-1">
+            <AgentStreamTool
+              activity={activity}
+              activityId={activity.id}
+              {...props}
+            />
+            {activity.toolCallId ? (
+              <ApprovalDecision call={activity.toolCallId} />
+            ) : null}
+          </div>
+        ))}
+      </Accordion>
+    </div>
   )
+}
+
+type ActivityRegistry = ReturnType<typeof agentActivityRegistry>
+
+// The stretch's activities by id. They come folded from the engine's
+// records, live deltas included, so there is no separate stream to merge.
+function agentActivityRegistry(activities: UserStoryAgentActivity[]) {
+  return {
+    activityIds: activities.map((activity) => activity.id),
+    persistedById: new Map(
+      activities.map((activity) => [activity.id, activity])
+    ),
+  }
 }
 
 function AgentActivityTimeline({
   activityIds,
-  activities,
   alwaysVisible,
   registry,
   ...props
 }: AgentWorkDetailsProps & {
   activityIds?: string[]
-  registry: ReturnType<typeof useAgentActivityRegistry>
+  registry: ActivityRegistry
 }) {
-  void activities
   const visibleActivityIds = activityIds ?? registry.activityIds
   return (
     <Accordion type="multiple" className="grid gap-1.5">
@@ -1047,13 +1170,13 @@ function AgentActivityTimeline({
 }
 
 function terminalResponseActivityId(
-  props: AgentWorkDetailsProps,
-  registry: ReturnType<typeof useAgentActivityRegistry>
+  run: AgentConversationRun,
+  registry: ActivityRegistry
 ) {
   return registry.activityIds.findLast((activityId) => {
     const activity = registry.persistedById.get(activityId)
     if (activity?.kind === "message") return activity.messageKind === "final"
-    return props.run.status !== "running" && activity?.kind === "error"
+    return run.status !== "running" && activity?.kind === "error"
   })
 }
 
@@ -1069,22 +1192,27 @@ function AgentWorkState({
   stateLabel,
   status,
   stepCount,
+  waiting,
 }: {
   running: boolean
   stateLabel: string
   status: AgentConversationRun["status"]
   stepCount: number
+  // The turn waits for the person's decision, not for the model.
+  waiting: boolean
 }) {
   return (
     <span className="flex min-h-10 items-center gap-2.5 py-1 text-sm text-muted-foreground">
       <span
         className={cn(
           "size-2 shrink-0 rounded-full",
-          running
-            ? "agent-activity-mark"
-            : status === "failed"
-              ? "bg-destructive"
-              : "bg-emerald-500"
+          waiting
+            ? "bg-amber-500"
+            : running
+              ? "agent-activity-mark"
+              : status === "failed"
+                ? "bg-destructive"
+                : "bg-emerald-500"
         )}
         aria-hidden="true"
       />
@@ -1098,13 +1226,10 @@ function AgentWorkState({
   )
 }
 
-type StreamingAgentActivityItemProps = Omit<
-  AgentWorkDetailsProps,
-  "activities"
-> & {
+type StreamingAgentActivityItemProps = AgentWorkDetailsProps & {
   activityId: string
   fallback?: UserStoryAgentActivity
-  registry?: ReturnType<typeof useAgentActivityRegistry>
+  registry?: ActivityRegistry
 }
 
 function StreamingAgentActivityItem(props: StreamingAgentActivityItemProps) {

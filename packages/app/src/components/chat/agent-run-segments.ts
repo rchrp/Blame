@@ -4,7 +4,8 @@ import type { UserStoryAgentActivity } from "@/components/backlog/data/backlog-d
  * A stretch of one turn's work. Messages the person sent into the running
  * turn (steers) split it: each opens a segment, shown as their own message
  * where it joined, with the agent's acknowledgement beside it and the work
- * that followed under it. The turn stays one run around them.
+ * that followed under it. The turn stays one run around them, with one
+ * work log that folds as a whole: a steer never closes it.
  */
 export type AgentRunSegment = {
   /** The steered message that opens it (none for the first segment). */
@@ -37,4 +38,25 @@ export function agentRunSegments(
     segment.activities.push(activity)
   }
   return segments
+}
+
+/**
+ * A turn as the timeline lays it out: its work split by the messages sent
+ * into it, and apart from it the calls the turn waits on until the person
+ * allows or denies them. Those stay in sight under the turn whatever is
+ * folded, since nothing moves until the person decides.
+ */
+export function agentTurnLayout(activities: UserStoryAgentActivity[]): {
+  approvals: UserStoryAgentActivity[]
+  segments: AgentRunSegment[]
+} {
+  const approvals = activities.filter(
+    (activity) => activity.kind === "approval"
+  )
+  return {
+    approvals,
+    segments: agentRunSegments(
+      activities.filter((activity) => activity.kind !== "approval")
+    ),
+  }
 }
