@@ -1,7 +1,9 @@
 // One-line notes of a turn, apart from its steps: why its work is not
 // verified, how a stopped turn ended, what the engine did in between.
 
-import { CircleAlertIcon, SquareIcon } from "lucide-react"
+import { CircleAlertIcon, InfoIcon, SquareIcon } from "lucide-react"
+
+import type { UserStoryAgentActivity } from "@/components/backlog/data/backlog-data"
 
 import {
   spanLabel,
@@ -9,6 +11,7 @@ import {
   type TurnLiveStatus,
 } from "@/components/chat/engine/turn-notes"
 import { useNow } from "@/hooks/use-now"
+import { cn } from "@/lib/utils"
 
 /** The work ended, but no check covers it: under the reply, in amber. */
 export function AgentTurnUnverified({ reason }: { reason: string }) {
@@ -21,6 +24,37 @@ export function AgentTurnUnverified({ reason }: { reason: string }) {
       <span className="min-w-0">
         <span className="font-medium">Not verified: </span>
         <InlineMarkdown text={reason} />
+      </span>
+    </div>
+  )
+}
+
+/**
+ * What the engine did between the agent's steps (a summary of the
+ * conversation, a retry, a correction, a rewind), as a thin line among
+ * them; amber when it went wrong.
+ */
+export function AgentTurnNote({
+  activity,
+}: {
+  activity: UserStoryAgentActivity
+}) {
+  const warning = activity.status === "failed"
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 items-start gap-2 px-2 py-1 text-xs",
+        warning ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground"
+      )}
+      role="note"
+    >
+      {warning ? (
+        <CircleAlertIcon className="mt-px size-3.5 shrink-0" aria-hidden />
+      ) : (
+        <InfoIcon className="mt-px size-3.5 shrink-0" aria-hidden />
+      )}
+      <span className="min-w-0 break-words">
+        <InlineMarkdown text={activity.detail} />
       </span>
     </div>
   )

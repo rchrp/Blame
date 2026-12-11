@@ -10,6 +10,8 @@ import type {
 } from "@blame/engine-client/transcript"
 import type { ErrorKind } from "@blame/engine-client"
 
+import type { UserStoryAgentActivity } from "@/components/backlog/data/backlog-data"
+
 /**
  * Why the turn's work stands without a check covering it, in one line: the
  * engine accepted it unverified, or the checks still failed when it stopped.
@@ -164,11 +166,197 @@ export function asleepFor(message: string) {
   return seconds ? Number(seconds) * 1000 : undefined
 }
 
-/** "41 s", "16 min", "1 h 05". */
+/** "41 s", "1 min 36 s", "16 min", "1 h 05". */
 export function spanLabel(ms: number) {
   const seconds = Math.max(0, Math.round(ms / 1000))
   if (seconds < 60) return `${seconds} s`
+  if (seconds < 600)
+    return `${Math.floor(seconds / 60)} min${seconds % 60 ? ` ${seconds % 60} s` : ""}`
   const minutes = Math.round(seconds / 60)
   if (minutes < 60) return `${minutes} min`
   return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`
+}
+
+/**
+ * The transcript's items by the turn they fall in. What the engine records
+ * between turns (a summary of the conversation, a notice, a rewind) has no
+ * turn of its own: it goes with the turn it follows, or with the next step's
+ * when it comes right after a message (the turn it opens, or the running
+ * one if that message waits behind it). `before` is when the item just
+ * ahead of each happened: what a summary or a rewind is timed from.
+ */
+export function itemsByTurn(items: readonly TranscriptItem[]) {
+  const byTurn = new Map<string, TranscriptItem[]>()
+  const before = new Map<string, number>()
+  const add = (turn: string, item: TranscriptItem) => {
+    const list = byTurn.get(turn) ?? []
+    list.push(item)
+    byTurn.set(turn, list)
+  }
+  let previous: TranscriptItem | undefined
+  let turn: string | undefined
+  let opening = false
+  let pending: TranscriptItem[] = []
+  for (const item of items) {
+    if (previous)
+      before.set(
+        item.key,
+        previous.kind === "tool_call"
+          ? (previous.finishedAtMs ?? previous.atMs)
+          : previous.atMs
+      )
+    previous = item
+    if ("turn" in item) {
+      for (const waiting of pending) add(item.turn, waiting)
+      pending = []
+      add(item.turn, item)
+      turn = item.turn
+      opening = item.kind === "user" && item.delivery === "turn"
+      continue
+    }
+    if (item.kind === "model_changed") continue
+    const about = item.kind === "notice" ? item.about : undefined
+    if (about) add(about, item)
+    else if (turn && !opening) add(turn, item)
+    else pending.push(item)
+  }
+  if (turn) for (const waiting of pending) add(turn, waiting)
+  return { before, byTurn }
+}
+
+/**
+ * Failed tries of a request the engine sent again, folded into one note
+ * where they happened: how many, over how long, and why.
+ */
+export function foldRetries(
+  items: readonly TranscriptItem[],
+  turn: TurnView,
+  errorTitle: (kind: ErrorKind) => string
+): TranscriptItem[] {
+  const folded: TranscriptItem[] = []
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index]!
+    if (item.kind !== "request_failed" || !item.retried) {
+      folded.push(item)
+      continue
+    }
+    let end = index
+    while (
+      items[end + 1]?.kind === "request_failed" &&
+      (items[end + 1] as { retried: boolean }).retried
+    )
+      end++
+    const tries = items.slice(index, end + 1) as Extract<
+      TranscriptItem,
+      { kind: "request_failed" }
+    >[]
+    const ahead = folded.at(-1)
+    const from = ahead
+      ? ahead.kind === "tool_call"
+        ? (ahead.finishedAtMs ?? ahead.atMs)
+        : ahead.atMs
+      : turn.startedAtMs
+    const to = items[end + 1]?.atMs ?? turn.endedAtMs
+    const asleep = tries.reduce(
+      (sum, failure) => sum + (asleepFor(failure.error.message) ?? 0),
+      0
+    )
+    const last = tries.at(-1)!
+    folded.push({
+      kind: "notice",
+      key: `${item.key}:retried`,
+      seq: item.seq,
+      atMs: item.atMs,
+      level: "info",
+      code: "retried",
+      text: [
+        `Retried ${tries.length}×${to ? ` over ${spanLabel(to - from)}` : ""}`,
+        errorTitle(last.error.kind).toLowerCase(),
+        ...(asleep ? [`Mac asleep ${spanLabel(asleep)}`] : []),
+      ].join(" · "),
+    })
+    index = end
+  }
+  return folded
+}
+
+/** A line for what the engine did between the agent's steps. */
+export function historyActivity(
+  item: TranscriptItem,
+  before: ReadonlyMap<string, number>
+): UserStoryAgentActivity | undefined {
+  const base = {
+    id: item.key,
+    createdAt: new Date(item.atMs).toISOString(),
+    kind: "notice" as const,
+  }
+  const since = before.get(item.key)
+  switch (item.kind) {
+    case "compaction":
+      return {
+        ...base,
+        title: "Context summarized",
+        detail: `Context summarized${since ? ` · ${spanLabel(item.atMs - since)}` : ""}`,
+        status: "completed",
+      }
+    case "rewind": {
+      const commands = item.unrevertedCommands.length
+      return {
+        ...base,
+        title: "Rewound",
+        detail: [
+          since ? `Rewound to ${clock(since)}` : "Rewound",
+          ...(item.workspace.status === "failed" ? ["files not restored"] : []),
+          ...(commands
+            ? [
+                `${commands} ${commands === 1 ? "command" : "commands"} not undone`,
+              ]
+            : []),
+        ].join(" · "),
+        status: item.workspace.status === "failed" ? "failed" : "completed",
+      }
+    }
+    case "notice":
+      // The turn's own last line says Blame stopped while it ran.
+      if (item.code === "recovered") return undefined
+      return { ...base, ...noticeLine(item) }
+    default:
+      return undefined
+  }
+}
+
+function noticeLine(item: Extract<TranscriptItem, { kind: "notice" }>): {
+  title: string
+  detail: string
+  status: "completed" | "failed"
+} {
+  switch (item.code) {
+    case "contract_correction": {
+      const tool = /call `([^`]+)`/u.exec(item.text)?.[1]
+      return {
+        title: "Asked to finish",
+        detail: `Blame asked the agent to finish through ${tool ? `\`${tool}\`` : "its result tool"}.`,
+        status: "completed",
+      }
+    }
+    case "compaction_failed":
+      return {
+        title: "Summary failed",
+        detail: `Summarizing the conversation failed: ${item.text}`,
+        status: "failed",
+      }
+    default:
+      return {
+        title: "Notice",
+        detail: item.text,
+        status: item.level === "warning" ? "failed" : "completed",
+      }
+  }
+}
+
+function clock(ms: number) {
+  return new Date(ms).toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+  })
 }

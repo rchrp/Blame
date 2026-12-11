@@ -25,7 +25,15 @@ import type {
   AgentConversationRun,
 } from "@/components/chat/agent-conversation"
 import { modelLimitOfError, modelLimitText } from "../../../lib/model-limit.ts"
-import { liveStatus, turnAnswered, turnEnding, unverifiedNote } from "./turn-notes.ts"
+import {
+  foldRetries,
+  historyActivity,
+  itemsByTurn,
+  liveStatus,
+  turnAnswered,
+  turnEnding,
+  unverifiedNote,
+} from "./turn-notes.ts"
 
 /** A message queued behind the running turn: shown with its controls, not as a turn. */
 export type QueuedMessage = {
@@ -56,13 +64,7 @@ export function transcriptConversation(
   const comments: AgentConversationComment[] = []
   const queued: QueuedMessage[] = []
   const rewindTargets = new Map<string, { to: number; workspace: boolean }>()
-  const itemsByTurn = new Map<string, TranscriptItem[]>()
-  for (const item of transcript.items) {
-    if (!("turn" in item)) continue
-    const items = itemsByTurn.get(item.turn) ?? []
-    items.push(item)
-    itemsByTurn.set(item.turn, items)
-  }
+  const { before, byTurn } = itemsByTurn(transcript.items)
   let checkpoints = 0
   const runs: AgentConversationRun[] = []
   // A turn changed what lies between its snapshot and the next one's (the
@@ -75,7 +77,7 @@ export function transcriptConversation(
   )
   for (const turn of kept) {
     if (turn.status !== "queued") continue
-    const opening = (itemsByTurn.get(turn.turn) ?? []).find(
+    const opening = (byTurn.get(turn.turn) ?? []).find(
       (item): item is UserItem => item.kind === "user" && item.delivery === "turn"
     )
     if (!opening) continue
@@ -94,7 +96,7 @@ export function transcriptConversation(
   const ran = kept.filter((turn) => turn.status !== "queued")
   for (const [index, turn] of ran.entries()) {
     const brief = options.brief && runs.length === 0
-    const items = itemsByTurn.get(turn.turn) ?? []
+    const items = byTurn.get(turn.turn) ?? []
     const opening = items.find(
       (item) => item.kind === "user" && item.delivery === "turn"
     )
@@ -136,7 +138,7 @@ export function transcriptConversation(
       lastWork?.kind === "tool_call" || !turnAnswered(turn)
         ? undefined
         : turnReplyText(turn, items)
-    const activities = turnActivities(transcript, turn, items, author, reply)
+    const activities = turnActivities(transcript, turn, items, author, reply, before)
     // The screenshots finish_task attached go above the final reply.
     const images = turnReplyImages(turn, items)
     const final = activities.find((activity) => activity.messageKind === "final")
@@ -198,12 +200,13 @@ function turnActivities(
   turn: TurnView,
   items: TranscriptItem[],
   author: string,
-  reply: string | undefined
+  reply: string | undefined,
+  before: ReadonlyMap<string, number>
 ): UserStoryAgentActivity[] {
   const activities: UserStoryAgentActivity[] = []
-  const { read, waiting } = readingOrder(items)
+  const { read, waiting } = readingOrder(foldRetries(items, turn, errorTitle))
   for (const item of read) {
-    const activity = itemActivity(item, transcript, author)
+    const activity = itemActivity(item, transcript, author) ?? historyActivity(item, before)
     // The turn ends on the failure its request just showed: say it once.
     const previous = activities.at(-1)
     // (A limit's reset is counted from each record's time: same action, same failure.)

@@ -516,14 +516,27 @@ export class TranscriptReducer {
           key: String(record.seq),
           seq: record.seq,
           atMs: at,
+          about: body.turn,
           level: "info",
           code: "contract_correction",
           text: body.text,
         });
         return;
-      case "result_accepted":
       case "result_rejected":
-        // The result call shows as completed or failed already.
+        // Why the result did not end the turn: the agent goes on.
+        this.append({
+          kind: "notice",
+          key: String(record.seq),
+          seq: record.seq,
+          atMs: at,
+          about: body.turn,
+          level: "warning",
+          code: "result_rejected",
+          text: rejectionText(body),
+        });
+        return;
+      case "result_accepted":
+        // The result call shows as completed already.
         return;
       case "rewind_started":
       case "rewind_finished":
@@ -858,6 +871,25 @@ export class TranscriptReducer {
     const changed = change(tool);
     if (changed !== tool) this.replace(index, withState(changed));
   }
+}
+
+/** Why a result was refused, in a line: what the agent still had to do. */
+function rejectionText(
+  body: Extract<RecordBody, { type: "result_rejected" }>,
+): string {
+  const refusal = body.refusal;
+  if (refusal?.kind === "failing_checks")
+    return `The finish was refused: ${refusal.tasks.map((task) => `\`${task}\``).join(", ")} still ${refusal.tasks.length === 1 ? "fails" : "fail"}.`;
+  if (refusal?.kind === "open_plan") {
+    const count = refusal.steps.length;
+    return `The finish was refused: ${count === 1 ? "a step" : `${count} steps`} of the plan still open.`;
+  }
+  if (body.invalid?.length)
+    return `The finish was refused: its input did not match (${body.invalid.join("; ")}).`;
+  const first = body.unmet?.[0];
+  if (first)
+    return `The finish was refused: the turn had to ${first.kind === "call" ? "call" : "get a result from"} \`${first.tool}\` first.`;
+  return "The finish was refused.";
 }
 
 function isVisible(block: AssistantBlock): boolean {

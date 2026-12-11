@@ -782,3 +782,32 @@ test("the running turn says what it waits on: the model, or a retry and why", ()
   const ended = conversation([...failed.map((item) => record(item)), record({ type: "turn_ended", turn: "t", outcome: { status: "interrupted" } })])
   assert.equal(ended.runs[0]!.liveStatus, null)
 })
+
+test("what the engine did between steps shows in the turn it falls in", () => {
+  seq = 0
+  const records = [
+    record({ type: "session_created", config: { ...config, purpose: "development-story" } }),
+    record({ type: "user_message", turn: "t", delivery: "turn", input: [{ type: "text", text: "Go" }] }),
+    record({ type: "context_compacted", through: 1, summary: "s", usage }),
+    record({ type: "request_started", turn: "t", request: "r", model, attempt: 1, prefix_digest: "d" }),
+    record({ type: "request_failed", turn: "t", request: "r", error: { kind: "transport", message: "lost" } }),
+    record({ type: "request_started", turn: "t", request: "r", model, attempt: 2, prefix_digest: "d" }),
+    record({ type: "request_failed", turn: "t", request: "r", error: { kind: "stalled", message: "The machine was asleep for about 120s while waiting for the model." } }),
+    record({ type: "request_started", turn: "t", request: "r", model, attempt: 3, prefix_digest: "d" }),
+    record({ type: "assistant_message", turn: "t", request: "r", stop: "end_turn", usage, blocks: [{ type: "text", text: "Done." }] }),
+    record({ type: "result_rejected", turn: "t", call: "c", refusal: { kind: "failing_checks", tasks: ["lint"] } }),
+    record({ type: "contract_correction", turn: "t", attempt: 1, unmet: [], text: "Then call `finish_task` with the result." }),
+    record({ type: "notice", level: "warning", code: "compaction_failed", text: "The model returned an empty summary." }),
+  ]
+  const notes = conversation(records).runs[0]!.activities!.filter((activity) => activity.kind === "notice")
+  assert.deepEqual(
+    notes.map((note) => [note.detail, note.status]),
+    [
+      ["Context summarized · 1 s", "completed"],
+      ["Retried 2× over 6 s · connection lost · Mac asleep 2 min", "completed"],
+      ["The finish was refused: `lint` still fails.", "failed"],
+      ["Blame asked the agent to finish through `finish_task`.", "completed"],
+      ["Summarizing the conversation failed: The model returned an empty summary.", "failed"],
+    ]
+  )
+})

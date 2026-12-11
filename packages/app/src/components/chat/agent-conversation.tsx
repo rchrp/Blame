@@ -52,6 +52,7 @@ import { agentTurnLayout } from "@/components/chat/agent-run-segments"
 import {
   AgentTurnEnding,
   AgentTurnLiveStatus,
+  AgentTurnNote,
   AgentTurnUnverified,
 } from "@/components/chat/agent-turn-notes"
 import type {
@@ -1284,6 +1285,7 @@ function AgentStreamActivity({
   if (activity.kind === "message") {
     return <AgentStreamMessage activity={activity} {...props} />
   }
+  if (activity.kind === "notice") return <AgentTurnNote activity={activity} />
   if (activity.kind === "tool" && activity.images?.length) {
     return (
       <div className="grid gap-1">

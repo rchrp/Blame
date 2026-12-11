@@ -172,6 +172,11 @@ export interface CompactionItem extends ItemBase {
 
 export interface NoticeItem extends ItemBase {
   readonly kind: "notice";
+  /**
+   * The turn it is about, when the record names one (a correction, a
+   * refused result). Not `turn`: a notice is not one of the turn's steps.
+   */
+  readonly about?: TurnId;
   readonly level: NoticeLevel;
   readonly code: string;
   readonly text: string;
