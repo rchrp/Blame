@@ -398,7 +398,7 @@ impl Session {
         let _control = self.inner.control.lock().await;
         let mut core = self.inner.core.lock().await;
         core.usable()?;
-        let (running, input, origin) = waiting_input(&core, &turn)?;
+        let (running, (input, origin)) = waiting_input(&core, &turn)?;
         let Some(running) = running else {
             let first = View::new(&core.records).open_turns()[0].clone();
             self.inner.ensure_driver(&mut core);
@@ -846,12 +846,12 @@ fn running_turn(core: &Core) -> Option<TurnId> {
     (core.driver.is_some() || view.has_started(first)).then(|| (*first).clone())
 }
 
-/// The running turn, if any, and the input of `turn`, when `turn` is a
+/// A queued message: what it says and who wrote it.
+type Queued = (Vec<UserBlock>, Option<MessageOrigin>);
+
+/// The running turn, if any, and the message of `turn`, when `turn` is a
 /// message waiting in the queue; `NotQueued` otherwise.
-fn waiting_input(
-    core: &Core,
-    turn: &TurnId,
-) -> Result<(Option<TurnId>, Vec<UserBlock>, Option<MessageOrigin>), EngineError> {
+fn waiting_input(core: &Core, turn: &TurnId) -> Result<(Option<TurnId>, Queued), EngineError> {
     let running = running_turn(core);
     let view = View::new(&core.records);
     if !view.open_turns().contains(&turn)
@@ -874,5 +874,5 @@ fn waiting_input(
             _ => None,
         })
         .ok_or_else(|| EngineError::NotQueued(turn.clone()))?;
-    Ok((running, input, origin))
+    Ok((running, (input, origin)))
 }
