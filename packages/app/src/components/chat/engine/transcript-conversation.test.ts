@@ -827,3 +827,25 @@ test("a message sent into a turn that stopped before reading it says it was not 
   const ended = [...records.map((item) => record(item)), record({ type: "turn_ended", turn: "t", outcome: { status: "interrupted" } })]
   assert.equal(steer(ended), "failed")
 })
+
+test("each turn keeps the model and reasoning it was sent with", () => {
+  seq = 0
+  const haiku = { provider: "anthropic", model: "claude-haiku-5-5" }
+  const records = [
+    record({ type: "session_created", config: { ...config, model: haiku, reasoning: "xhigh" } }),
+    record({ type: "user_message", turn: "a", delivery: "turn", input: [{ type: "text", text: "One" }] }),
+    record({ type: "turn_ended", turn: "a", outcome: { status: "failed", error: { kind: "invalid_request", message: "refused" } } }),
+    record({ type: "config_changed", config: { ...config, model: haiku, reasoning: "medium" } }),
+    record({ type: "user_message", turn: "b", delivery: "turn", input: [{ type: "text", text: "Two" }] }),
+    record({ type: "turn_ended", turn: "b", outcome: { status: "completed" } }),
+    record({ type: "config_changed", config: { ...config, reasoning: "medium" } }),
+  ]
+  const runs = conversation(records).runs
+  assert.deepEqual(
+    runs.map((run) => [run.modelId, run.reasoningEffort]),
+    [
+      ["claude-haiku-5-5", "xhigh"],
+      ["claude-haiku-5-5", "medium"],
+    ]
+  )
+})

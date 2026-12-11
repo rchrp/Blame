@@ -8,6 +8,7 @@ import type {
   JsonValue,
   ModelRef,
   NoticeLevel,
+  ReasoningEffort,
   RequestId,
   Seq,
   SessionActivity,
@@ -238,6 +239,11 @@ export interface TurnView {
   /** Distinct model requests sent (retries of one count once). */
   readonly requests: number;
   readonly usage: UsageTotals;
+  /** The model and reasoning set when its message was sent (absent when the transcript starts mid-turn). */
+  readonly settings?: {
+    readonly model: ModelRef;
+    readonly reasoning: ReasoningEffort | undefined;
+  };
 }
 
 /** A turn whose start can be restored: the files were snapshotted when it opened. */

@@ -146,8 +146,12 @@ export function transcriptConversation(
     const model = items.find(
       (item) => (item.kind === "text" || item.kind === "tool_call") && item.message?.model
     )
+    // What answered, else what was set when the turn's message was sent.
     const modelRef =
-      model && "message" in model ? model.message?.model : transcript.config?.model
+      (model && "message" in model ? model.message?.model : undefined) ??
+      turn.settings?.model ??
+      transcript.config?.model
+    const reasoning = turn.settings ? turn.settings.reasoning : transcript.config?.reasoning
     runs.push({
       activities,
       // Turns that can be undone count as checkpoints for the timeline.
@@ -165,10 +169,7 @@ export function transcriptConversation(
       modelId: modelRef?.model ?? null,
       providerId: modelRef?.provider ?? null,
       // The selector says "none" for what the engine calls "off".
-      reasoningEffort:
-        transcript.config?.reasoning === "off"
-          ? "none"
-          : (transcript.config?.reasoning ?? null),
+      reasoningEffort: reasoning === "off" ? "none" : (reasoning ?? null),
       status: runStatus(turn),
       unverified: unverifiedNote(turn, items) ?? null,
       usage: agentUsage(turn.usage, transcript.usage.spent),

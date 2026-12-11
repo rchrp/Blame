@@ -590,6 +590,14 @@ export class TranscriptReducer {
       checkpoint: undefined,
       requests: 0,
       usage: NO_USAGE,
+      ...(this.s.config
+        ? {
+            settings: {
+              model: this.s.config.model,
+              reasoning: this.s.config.reasoning,
+            },
+          }
+        : {}),
     });
     if (!this.turnIndex.has(body.turn)) {
       this.put(this.turnIndex, body.turn, this.turnOrder.length);
