@@ -330,8 +330,10 @@ export function historyActivity(
       }
     }
     case "notice":
-      // The turn's own last line says Blame stopped while it ran.
-      if (item.code === "recovered") return undefined
+      // The turn's own last line says Blame stopped while it ran, and a
+      // refused finish already reads "Finish refused" on its own call.
+      if (item.code === "recovered" || item.code === "result_rejected")
+        return undefined
       return { ...base, ...noticeLine(item) }
     default:
       return undefined

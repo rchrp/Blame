@@ -862,7 +862,6 @@ test("what the engine did between steps shows in the turn it falls in", () => {
     [
       ["Context summarized · 1 s", "completed"],
       ["Retried 2× over 6 s · connection lost · Mac asleep 2 min", "completed"],
-      ["The finish was refused: `lint` still fails.", "failed"],
       ["Blame asked the agent to finish through `finish_task`.", "completed"],
       ["Summarizing the conversation failed: The model returned an empty summary.", "failed"],
     ]
