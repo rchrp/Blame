@@ -211,13 +211,35 @@ export function describeFinish(source: ToolCallSource): ToolCallView {
   // Accepted, its summary is the turn's reply: shown there, not twice.
   const summary = source.replyShown ? undefined : textOf(input.summary)
   const harness = harnessResult(source.output)
+  // Refused, the engine's reason leads: the agent did not wrap up.
+  const reason =
+    harness?.failed
+      ? (harness.message ?? "The finish was refused.")
+      : source.failed && typeof source.output === "string"
+        ? source.output.trim() || undefined
+        : undefined
+  if (reason) {
+    return {
+      family: "finish",
+      verb: "Finish refused",
+      target: { text: firstLine(reason, 100), title: reason },
+      chips: [],
+      bodies: [
+        { type: "error", message: reason, recovery: harness?.recovery },
+        ...(summary
+          ? [{ type: "text" as const, label: "Summary", text: summary.text, truncated: summary.truncated }]
+          : []),
+      ],
+      failed: true,
+    }
+  }
   return {
     family: "finish",
     verb: source.running ? "Wrapping up" : "Wrapped up",
     target: { text: "the task" },
-    chips: input.verified === true ? [{ label: "Verified", tone: "success" }] : [],
-    bodies: withError(harness, summary ? [{ type: "text", text: summary.text, truncated: summary.truncated }] : []),
-    failed: Boolean(harness?.failed),
+    chips: [],
+    bodies: summary ? [{ type: "text", text: summary.text, truncated: summary.truncated }] : [],
+    failed: false,
   }
 }
 

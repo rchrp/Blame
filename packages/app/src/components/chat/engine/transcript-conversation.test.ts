@@ -577,9 +577,9 @@ test("the wrap-up card leaves out the summary only once it is the reply shown", 
     }
   }
   // Accepted but the turn not ended yet: no reply, so the card keeps it.
-  assert.deepEqual(card([...records, finish]), { chips: ["Verified"], texts: [summary], reply: null })
+  assert.deepEqual(card([...records, finish]), { chips: [], texts: [summary], reply: null })
   // Ended (live or reloaded from the records): the reply shows it, once.
-  assert.deepEqual(card([...records, finish, end]), { chips: ["Verified"], texts: [], reply: summary })
+  assert.deepEqual(card([...records, finish, end]), { chips: [], texts: [], reply: summary })
   // Refused: the summary is not the reply, the card keeps it and the refusal.
   const refused = card([
     ...records,
