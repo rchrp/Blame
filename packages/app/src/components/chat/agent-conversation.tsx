@@ -51,9 +51,13 @@ import { checkpointRunTargets } from "@/components/chat/agent-run-checkpoints"
 import { agentTurnLayout } from "@/components/chat/agent-run-segments"
 import {
   AgentTurnEnding,
+  AgentTurnLiveStatus,
   AgentTurnUnverified,
 } from "@/components/chat/agent-turn-notes"
-import type { TurnEnding } from "@/components/chat/engine/turn-notes"
+import type {
+  TurnEnding,
+  TurnLiveStatus,
+} from "@/components/chat/engine/turn-notes"
 import type { AgentTurnMetrics } from "@/components/chat/agent-turn-metrics"
 import { getVariantLabel } from "@/components/model/model-selection"
 import { ProviderMark } from "@/components/model/model-selector"
@@ -159,6 +163,8 @@ export type AgentConversationRun = {
   createdAt: string
   // A turn stopped before it finished: the line that closes it.
   ending?: TurnEnding | null
+  // What the running turn waits on now (the model, a retry, a summary).
+  liveStatus?: TurnLiveStatus | null
   executionId?: string | null
   finalResponse?: string | null
   id: string
@@ -486,6 +492,8 @@ const AgentConversationTurn = React.memo(function AgentConversationTurn({
             responseHeader={turnResponseHeader}
             run={run}
           />
+        ) : running && run.liveStatus ? (
+          <AgentTurnLiveStatus quiet={!thinking} status={run.liveStatus} />
         ) : thinking ? (
           <AgentThinkingTimelineItem />
         ) : null}

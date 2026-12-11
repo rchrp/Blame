@@ -755,3 +755,30 @@ test("a stopped turn closes on a line, not on its last words as a reply", () => 
   assert.ok(!run.activities?.some((activity) => activity.kind === "error"))
   assert.ok(!run.activities?.some((activity) => activity.messageKind === "final"))
 })
+
+test("the running turn says what it waits on: the model, or a retry and why", () => {
+  seq = 0
+  const records = [
+    record({ type: "session_created", config }),
+    record({ type: "user_message", turn: "t", delivery: "turn", input: [{ type: "text", text: "Go on" }] }),
+    record({ type: "request_started", turn: "t", request: "r", model, attempt: 1, prefix_digest: "d" }),
+  ]
+  const waiting = conversation(records, [{ type: "activity", activity: { state: "waiting" } }]).runs[0]!
+  assert.deepEqual(waiting.liveStatus, { kind: "waiting", since: new Date(records[1]!.at_ms).toISOString() })
+  seq = 0
+  const failed = [
+    ...records.map((item) => record(item)),
+    record({ type: "request_failed", turn: "t", request: "r", error: { kind: "stalled", message: "The machine was asleep for about 916s while waiting for the model." } }),
+  ]
+  const retrying = conversation(failed, [{ type: "activity", activity: { state: "retrying", in_ms: 12_000 } }]).runs[0]!
+  assert.deepEqual(retrying.liveStatus, {
+    kind: "retrying",
+    at: new Date(failed[3]!.at_ms + 12_000).toISOString(),
+    attempt: 2,
+    reason: "connection lost",
+    asleepMs: 916_000,
+  })
+  seq = 0
+  const ended = conversation([...failed.map((item) => record(item)), record({ type: "turn_ended", turn: "t", outcome: { status: "interrupted" } })])
+  assert.equal(ended.runs[0]!.liveStatus, null)
+})

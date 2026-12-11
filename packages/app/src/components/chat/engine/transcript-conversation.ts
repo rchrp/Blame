@@ -25,7 +25,7 @@ import type {
   AgentConversationRun,
 } from "@/components/chat/agent-conversation"
 import { modelLimitOfError, modelLimitText } from "../../../lib/model-limit.ts"
-import { turnAnswered, turnEnding, unverifiedNote } from "./turn-notes.ts"
+import { liveStatus, turnAnswered, turnEnding, unverifiedNote } from "./turn-notes.ts"
 
 /** A message queued behind the running turn: shown with its controls, not as a turn. */
 export type QueuedMessage = {
@@ -156,6 +156,7 @@ export function transcriptConversation(
       diffStartRef: snapshots.get(turn.turn) ?? null,
       diffEndRef: ran.slice(index + 1).map((next) => snapshots.get(next.turn)).find(Boolean) ?? null,
       ending: turnEnding(turn, items) ?? null,
+      liveStatus: liveStatus(transcript, turn, items, errorTitle) ?? null,
       finalResponse: reply ?? null,
       id: turn.turn,
       kind: brief ? "initial" : "change-request",

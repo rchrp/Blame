@@ -3,7 +3,12 @@
 // for the shared timeline (transcript-conversation.ts).
 
 import { unverifiedChecks } from "@blame/engine-client/transcript"
-import type { TranscriptItem, TurnView } from "@blame/engine-client/transcript"
+import type {
+  Transcript,
+  TranscriptItem,
+  TurnView,
+} from "@blame/engine-client/transcript"
+import type { ErrorKind } from "@blame/engine-client"
 
 /**
  * Why the turn's work stands without a check covering it, in one line: the
@@ -95,4 +100,75 @@ export function turnEnding(
  */
 export function turnAnswered(turn: TurnView) {
   return turn.status !== "interrupted" && turn.outcome?.status !== "failed"
+}
+
+/** What the running turn waits on now, from the engine's live activity. */
+export type TurnLiveStatus =
+  | { kind: "waiting" | "compacting"; since: string }
+  | {
+      kind: "retrying"
+      /** When the request goes again. */
+      at: string
+      attempt: number
+      /** What failed, in a few words ("connection lost"). */
+      reason: string
+      /** How long the Mac slept through the request, when that is why. */
+      asleepMs?: number
+    }
+  | { kind: "rewinding" }
+
+export function liveStatus(
+  transcript: Transcript,
+  turn: TurnView,
+  items: readonly TranscriptItem[],
+  /** What went wrong, in a few words ("Connection lost"). */
+  errorTitle: (kind: ErrorKind) => string
+): TurnLiveStatus | undefined {
+  if (transcript.runningTurn !== turn.turn) return undefined
+  const activity = transcript.activity
+  // The request went out after the last thing the turn recorded.
+  const since = new Date(
+    Math.max(
+      turn.startedAtMs,
+      ...items.map((item) =>
+        item.kind === "tool_call" ? (item.finishedAtMs ?? item.atMs) : item.atMs
+      )
+    )
+  ).toISOString()
+  switch (activity.state) {
+    case "waiting":
+    case "compacting":
+      return { kind: activity.state, since }
+    case "rewinding":
+      return { kind: "rewinding" }
+    case "retrying": {
+      const failure = items.findLast((item) => item.kind === "request_failed")
+      if (failure?.kind !== "request_failed") return undefined
+      const asleepMs = asleepFor(failure.error.message)
+      return {
+        kind: "retrying",
+        at: new Date(failure.atMs + activity.in_ms).toISOString(),
+        attempt: failure.attempt + 1,
+        reason: errorTitle(failure.error.kind).toLowerCase(),
+        ...(asleepMs ? { asleepMs } : {}),
+      }
+    }
+    default:
+      return undefined
+  }
+}
+
+/** "The machine was asleep for about 916s while waiting for the model." */
+export function asleepFor(message: string) {
+  const seconds = /asleep for about (\d+)\s*s/u.exec(message)?.[1]
+  return seconds ? Number(seconds) * 1000 : undefined
+}
+
+/** "41 s", "16 min", "1 h 05". */
+export function spanLabel(ms: number) {
+  const seconds = Math.max(0, Math.round(ms / 1000))
+  if (seconds < 60) return `${seconds} s`
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `${minutes} min`
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")}`
 }
