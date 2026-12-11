@@ -241,6 +241,9 @@ export function describeEdit(source: ToolCallSource): ToolCallView {
   const bodies: ToolCallBody[] = []
   if (harness?.failed) {
     bodies.push({ type: "error", message: harness.message ?? "The edit was not applied.", recovery: harness.recovery })
+  } else if (failed) {
+    const reason = typeof source.output === "string" ? source.output.trim() : ""
+    bodies.push({ type: "error", message: reason || "The edit was not applied." })
   }
   const symbolBodies = symbolOperations(source.input).flatMap((operation): ToolCallBody[] =>
     operation.content && operation.action !== "rename"

@@ -163,8 +163,10 @@ export function describeToolCall(source: ToolCallSource): ToolCallView {
 
 // A call the engine recorded as failed is drawn failed, even when its result
 // is plain text the view does not read ("Web search is busy…"): that text
-// becomes the error, in place of the same text shown as output.
+// becomes the error, in place of the same text shown as output. A view that
+// already says the failure is left as it is.
 function asFailed(view: ToolCallView, source: ToolCallSource): ToolCallView {
+  if (view.failed) return view
   const message =
     typeof source.output === "string" ? source.output.trim() : undefined
   if (!message || view.bodies.some((body) => body.type === "error"))
