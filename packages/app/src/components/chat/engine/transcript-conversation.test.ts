@@ -642,10 +642,8 @@ test("a reply the checks refused stays, unverified, with the check it names", ()
   const refused = conversation(
     turnRecords({ status: "contract_unmet", unmet, refused: { kind: "failing_checks", tasks: ["test:gpu"] } })
   ).runs[0]!
-  assert.equal(
-    refused.finalResponse,
-    "The GPU test needs a host package I cannot install.\n\n> **Not verified:** the last run of `test:gpu` failed."
-  )
+  assert.equal(refused.finalResponse, "The GPU test needs a host package I cannot install.")
+  assert.equal(refused.unverified, "`test:gpu` did not pass on the final source.")
   assert.ok(!refused.activities?.some((activity) => activity.title === "Not finished"))
   assert.equal(refused.status, "completed")
   seq = 0

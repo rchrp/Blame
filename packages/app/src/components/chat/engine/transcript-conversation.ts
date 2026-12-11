@@ -2,7 +2,7 @@
 // transcript (TranscriptReducer of @blame/engine-client), in the runs and
 // activities the timeline components take.
 
-import { PLAN_TOOL, turnReply, turnReplyImages, unverifiedChecks } from "@blame/engine-client/transcript"
+import { PLAN_TOOL, turnReplyImages, turnReplyText, unverifiedChecks } from "@blame/engine-client/transcript"
 import type {
   PlanChange,
   ToolCallItem,
@@ -25,6 +25,7 @@ import type {
   AgentConversationRun,
 } from "@/components/chat/agent-conversation"
 import { modelLimitOfError, modelLimitText } from "../../../lib/model-limit.ts"
+import { unverifiedNote } from "./turn-notes.ts"
 
 /** A message queued behind the running turn: shown with its controls, not as a turn. */
 export type QueuedMessage = {
@@ -129,8 +130,9 @@ export function transcriptConversation(
           (item.kind === "text" && item.text.trim()) ||
           (item.kind === "tool_call" && item !== structuredEnd)
       )
+    // Unchecked work keeps its reply; the note says why apart from it.
     const reply =
-      lastWork?.kind === "tool_call" ? undefined : turnReply(turn, items)
+      lastWork?.kind === "tool_call" ? undefined : turnReplyText(turn, items)
     const activities = turnActivities(transcript, turn, items, author, reply)
     // The screenshots finish_task attached go above the final reply.
     const images = turnReplyImages(turn, items)
@@ -161,6 +163,7 @@ export function transcriptConversation(
           ? "none"
           : (transcript.config?.reasoning ?? null),
       status: runStatus(turn),
+      unverified: unverifiedNote(turn, items) ?? null,
       usage: agentUsage(turn.usage, transcript.usage.spent),
     })
   }

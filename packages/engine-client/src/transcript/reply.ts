@@ -26,6 +26,14 @@ export function unverifiedChecks(turn: Pick<TurnView, "outcome">): string | unde
   return refused.tasks.join(", ");
 }
 
+/**
+ * The turn's reply alone, without the note `turnReply` adds when checks
+ * still fail: for a view that says it apart.
+ */
+export function turnReplyText(turn: TurnView, items: readonly TranscriptItem[]): string | undefined {
+  return replyOf(turn, items);
+}
+
 function replyOf(turn: TurnView, items: readonly TranscriptItem[]): string | undefined {
   if (!turn.outcome) return undefined;
 

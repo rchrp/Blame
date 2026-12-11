@@ -6,6 +6,7 @@ export {
   turnReply,
   turnReplyImageBlobs,
   turnReplyImages,
+  turnReplyText,
   unverifiedChecks,
 } from "./reply.js";
 export { isNarration } from "./narration.js";

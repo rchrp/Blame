@@ -49,6 +49,7 @@ import {
 import type { AgentConversationResponseHeader } from "@/components/chat/agent-conversation-header"
 import { checkpointRunTargets } from "@/components/chat/agent-run-checkpoints"
 import { agentTurnLayout } from "@/components/chat/agent-run-segments"
+import { AgentTurnUnverified } from "@/components/chat/agent-turn-notes"
 import type { AgentTurnMetrics } from "@/components/chat/agent-turn-metrics"
 import { getVariantLabel } from "@/components/model/model-selection"
 import { ProviderMark } from "@/components/model/model-selector"
@@ -163,6 +164,8 @@ export type AgentConversationRun = {
   reasoningEffort?: string | null
   sessionSummary?: string | null
   status: UserStoryAgentRunStatus
+  // The work ended, but no check covers it: why, in one line.
+  unverified?: string | null
   updatedAt?: string | null
   usage?: UserStoryAgentUsage | null
 }
@@ -463,6 +466,9 @@ const AgentConversationTurn = React.memo(function AgentConversationTurn({
             />
           </React.Fragment>
         ))}
+        {run.unverified && run.status === "completed" ? (
+          <AgentTurnUnverified reason={run.unverified} />
+        ) : null}
         {approvals.length ? (
           <PendingApprovals
             activities={approvals}
@@ -1068,10 +1074,11 @@ function AgentWorkAccordion({
               stateLabel={
                 fold.header.waiting
                   ? "Waiting for your approval"
-                  : agentWorkStateLabel(props.run.status)
+                  : agentWorkStateLabel(props.run)
               }
               stepCount={fold.header.steps}
               status={props.run.status}
+              unverified={Boolean(props.run.unverified)}
               waiting={fold.header.waiting}
             />
           </AccordionTrigger>
@@ -1180,11 +1187,11 @@ function terminalResponseActivityId(
   })
 }
 
-function agentWorkStateLabel(status: AgentConversationRun["status"]) {
-  if (status === "running") return "Working"
-  return status === "failed" || status === "cancelled"
-    ? "Work stopped"
-    : "Work completed"
+function agentWorkStateLabel(run: AgentConversationRun) {
+  if (run.status === "running") return "Working"
+  if (run.status === "failed" || run.status === "cancelled")
+    return "Work stopped"
+  return run.unverified ? "Done, not verified" : "Work completed"
 }
 
 function AgentWorkState({
@@ -1192,12 +1199,14 @@ function AgentWorkState({
   stateLabel,
   status,
   stepCount,
+  unverified,
   waiting,
 }: {
   running: boolean
   stateLabel: string
   status: AgentConversationRun["status"]
   stepCount: number
+  unverified: boolean
   // The turn waits for the person's decision, not for the model.
   waiting: boolean
 }) {
@@ -1212,7 +1221,11 @@ function AgentWorkState({
               ? "agent-activity-mark"
               : status === "failed"
                 ? "bg-destructive"
-                : "bg-emerald-500"
+                : status === "cancelled"
+                  ? "bg-muted-foreground/50"
+                  : unverified
+                    ? "bg-amber-500"
+                    : "bg-emerald-500"
         )}
         aria-hidden="true"
       />
