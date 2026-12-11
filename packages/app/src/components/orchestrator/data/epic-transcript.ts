@@ -38,6 +38,8 @@ export type EpicEntry =
       result?: unknown
       // The host's refusal, or why the call ended without doing it.
       refusal?: string
+      // Blame stopped while it ran: what it did is unknown (not a refusal).
+      cut?: true
     }
   // A look the orchestrator took (the board, a report, the code, the web).
   | {
@@ -46,6 +48,8 @@ export type EpicEntry =
       tool: string
       input: unknown
       running: boolean
+      // What the host answered, once the look completed.
+      result?: string
     }
   | {
       kind: "end"
@@ -57,8 +61,16 @@ export type EpicEntry =
       summary?: string
       /** The story screenshots its reply shows (end_turn's `images`). */
       images: Array<{ caption: string; id: string }>
+      /** The orchestrator wrote to the person earlier in the same turn. */
+      narrated: boolean
     }
-  | { kind: "problem"; key: string; text: string }
+  | {
+      kind: "problem"
+      key: string
+      text: string
+      /** A refused end_turn: the way it tried to end (the model went on). */
+      tried?: "wait" | "reply" | "ask" | "finish"
+    }
 
 const decisionTools = new Set<string>([
   "create_stories",
@@ -77,10 +89,15 @@ export function epicTranscript(transcript: Transcript): EpicEntry[] {
       .map((turn) => turn.turn)
   )
   const entries: EpicEntry[] = []
+  const narrated = new Set<string>()
   for (const item of transcript.items) {
     if ("turn" in item && !kept.has(item.turn)) continue
     const entry = itemEntry(item)
-    if (entry) entries.push(entry)
+    if (!entry) continue
+    if (entry.kind === "message" && "turn" in item) narrated.add(item.turn)
+    if (entry.kind === "end" && "turn" in item)
+      entry.narrated = narrated.has(item.turn)
+    entries.push(entry)
   }
   const live = transcript.live
   if (live && transcript.runningTurn)
@@ -150,12 +167,22 @@ function toolEntry(item: ToolCallItem): EpicEntry | undefined {
   const input = record(item.input)
   if (item.name === "end_turn") {
     // A refused ending is a decision that did not happen: the model goes on.
-    if (item.state === "failed")
+    if (item.state === "failed") {
+      const action = input.action
+      const tried =
+        action === "wait" ||
+        action === "reply" ||
+        action === "ask" ||
+        action === "finish"
+          ? action
+          : undefined
       return {
         kind: "problem",
         key: item.key,
-        text: `Could not ${String(input.action ?? "end")}: ${personSentence(resultText(item))}`,
+        text: personSentence(resultText(item)),
+        ...(tried ? { tried } : {}),
       }
+    }
     if (item.state !== "completed") return undefined
     const action = input.action
     if (
@@ -177,6 +204,7 @@ function toolEntry(item: ToolCallItem): EpicEntry | undefined {
           )
         : [],
       summary: text(input.summary),
+      narrated: false,
       images: Array.isArray(input.images)
         ? input.images.flatMap((item) => {
             const image = record(item)
@@ -202,9 +230,11 @@ function toolEntry(item: ToolCallItem): EpicEntry | undefined {
       state: item.state,
       approval: item.approval,
       ...(done ? { result: resultValue(item) } : {}),
-      ...(ended && !done && item.state !== "denied"
-        ? { refusal: resultText(item) || "The call ended without doing it." }
-        : {}),
+      ...(item.state === "interrupted"
+        ? { cut: true as const }
+        : ended && !done && item.state !== "denied"
+          ? { refusal: resultText(item) || "The call ended without doing it." }
+          : {}),
     }
   }
   return {
@@ -213,6 +243,98 @@ function toolEntry(item: ToolCallItem): EpicEntry | undefined {
     tool: item.name,
     input: item.input,
     running: item.state === "requested" || item.state === "running",
+    ...(item.state === "completed" ? { result: resultText(item) } : {}),
+  }
+}
+
+/** How a refused end_turn reads: what it tried, and why it could not. */
+export function triedEnding(problem: Extract<EpicEntry, { kind: "problem" }>) {
+  if (problem.tried === "wait" && /nothing would wake/iu.test(problem.text))
+    return "Tried to wait: refused, nothing would wake it."
+  const verb = problem.tried ?? "end the turn"
+  return `Tried to ${verb}: refused. ${problem.text}`
+}
+
+/**
+ * A story's reply as one line under its wake: its first sentence, without
+ * the Markdown that decorates it.
+ */
+export function replySentence(reply: string | undefined, max = 220) {
+  const plain = (reply ?? "")
+    .replace(/```[\s\S]*?```/gu, " ")
+    .replace(/^#+\s*/gmu, "")
+    .replace(/(\*\*|__|`)/gu, "")
+    .replace(/\s+/gu, " ")
+    .trim()
+  if (!plain) return undefined
+  const sentence = personSentence(plain)
+  return sentence.length > max ? `${sentence.slice(0, max - 1)}…` : sentence
+}
+
+/** How a story's ended turn reads on its wake line. */
+export function wakeOutcome(story: OrchestratorWake["stories"][number]) {
+  // The harness accepted its finish and no check failed: it says no more
+  // than that (a turn that changed nothing passes too).
+  if (story.verified) return "checks pass"
+  if (story.failingChecks?.length)
+    return `failed its checks (${story.failingChecks.join(", ")})`
+  if (story.unverified) return "finished without a passing check"
+  if (story.outcome === "failed") return "failed"
+  if (story.outcome === "interrupted") return "was stopped"
+  if (story.outcome === "limit_reached") return "hit a limit"
+  return "ended without a passing check"
+}
+
+type DecisionEntry = Extract<EpicEntry, { kind: "decision" }>
+type ProblemEntry = Extract<EpicEntry, { kind: "problem" }>
+type EndEntry = Extract<EpicEntry, { kind: "end" }>
+
+/** A decision that ran its course: done, refused, denied or cut. */
+export function decided(entry: EpicEntry): entry is DecisionEntry {
+  return (
+    entry.kind === "decision" &&
+    !["requested", "running", "awaiting_approval"].includes(entry.state)
+  )
+}
+
+/**
+ * What a finished turn keeps in sight once its work folds: each decision
+ * (and each ending the host refused), the orchestrator's last words before
+ * its last decision when the turn shows no reply of its own, and how it
+ * ended. `keys` are the turn's items in order.
+ */
+export function epicTurn(
+  keys: readonly string[],
+  entries: ReadonlyMap<string, EpicEntry>,
+  replied: boolean
+): {
+  decisions: Array<DecisionEntry | ProblemEntry>
+  narration?: string
+  end?: EndEntry
+} {
+  const steps = keys.flatMap((key) => {
+    const entry = entries.get(key)
+    return entry ? [entry] : []
+  })
+  const decisions = steps.filter(
+    (entry): entry is DecisionEntry | ProblemEntry =>
+      decided(entry) || (entry.kind === "problem" && Boolean(entry.tried))
+  )
+  const last = steps.findLastIndex(decided)
+  const said =
+    replied || last < 0
+      ? undefined
+      : steps
+          .slice(0, last)
+          .findLast(
+            (entry): entry is Extract<EpicEntry, { kind: "message" }> =>
+              entry.kind === "message"
+          )
+  const end = steps.findLast((entry): entry is EndEntry => entry.kind === "end")
+  return {
+    decisions,
+    ...(said ? { narration: said.text } : {}),
+    ...(end ? { end } : {}),
   }
 }
 

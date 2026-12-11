@@ -60,11 +60,14 @@ export function EpicQuestion({
   return (
     <div className="mt-auto min-w-0 px-2 text-sm sm:px-10">
       <div className="grid gap-2 rounded-xl border border-border/70 px-4 py-3">
-        {question.reason && question.reason !== question.question && (
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            {question.reason}
-          </p>
-        )}
+        {/* The orchestrator's message right above already says why. */}
+        {question.reason &&
+          !question.narrated &&
+          question.reason !== question.question && (
+            <p className="text-sm leading-relaxed text-muted-foreground">
+              {question.reason}
+            </p>
+          )}
         <MarkdownMessage
           appearance="plain"
           markdown={question.question ?? ""}

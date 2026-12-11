@@ -3,6 +3,12 @@ import test from "node:test"
 import type { StoryWaitReason } from "@blame/agent-runtime/engine-protocol"
 
 import {
+  epicAttention,
+  epicNotification,
+  newlyWaiting,
+  notifiedEpicId,
+} from "./epic-attention.ts"
+import {
   epicActivity,
   epicBoard,
   epicReadyForReview,
@@ -246,4 +252,38 @@ test("an epic is ready for review once every story is merged or rejected", () =>
     false
   )
   assert.equal(epicReadyForReview(board([])), false)
+})
+
+test("an epic notifies once each time it starts waiting for the person", () => {
+  const seen = new Map()
+  const state = (
+    conversation: "working" | "waiting" | "asking" | "finished",
+    approvals = 0
+  ) => ({ epicId: "e", conversation, approvals })
+  // How it stood when first read is not news.
+  assert.deepEqual(newlyWaiting(seen, [state("asking")]), [])
+  assert.deepEqual(newlyWaiting(seen, [state("working")]), [])
+  assert.deepEqual(newlyWaiting(seen, [state("working", 1)]), [
+    { epicId: "e", attention: "approval" },
+  ])
+  // The same wait again, or two calls waiting instead of one: told once.
+  assert.deepEqual(newlyWaiting(seen, [state("working", 2)]), [])
+  assert.deepEqual(newlyWaiting(seen, [state("finished")]), [
+    { epicId: "e", attention: "finished" },
+  ])
+  assert.deepEqual(newlyWaiting(seen, [state("waiting")]), [])
+})
+
+test("an epic's notification opens the epic", () => {
+  const shown = epicNotification({ id: "e1", title: "Export" }, "question")
+  assert.equal(shown.title, "The orchestrator has a question")
+  assert.equal(notifiedEpicId(shown.target), "e1")
+  assert.equal(
+    notifiedEpicId({ pathname: "/backlog", tab: "epic:e1" }),
+    undefined
+  )
+  assert.equal(
+    epicAttention({ conversation: "waiting", approvals: 3 }),
+    undefined
+  )
 })

@@ -74,6 +74,7 @@ import {
 } from "./gate.js";
 import {
   leaveToPerson,
+  noteEnded,
   pauseEpic,
   resumeEpic,
   type PauseProgress,
@@ -462,13 +463,7 @@ export class Orchestrator {
         reply: event.lastReply,
       });
       await this.state.change(epicId, (entry) => {
-        const key = turnKey(event.session, event.turn);
-        if (
-          !entry.pending.some(
-            (item) => turnKey(item.story.session, item.story.turn) === key,
-          )
-        )
-          entry.pending.push({ story: told });
+        noteEnded(entry, told);
         if (event.spentMicroUsd !== undefined) {
           const sessions = (entry.spend[story.id] ??= {});
           const known = sessions[event.session]?.microUsd ?? 0;

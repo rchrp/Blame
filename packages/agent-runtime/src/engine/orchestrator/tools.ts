@@ -28,7 +28,8 @@ type Inputs = OrchestratorToolInputs;
 
 const reason = {
   type: "string",
-  description: "One sentence for the person's decision log: why.",
+  description:
+    'One sentence for the person\'s decision log: why. The person reads it: write it in their language and address them directly (you), never as "the person".',
 };
 const storyId = {
   type: "string",
