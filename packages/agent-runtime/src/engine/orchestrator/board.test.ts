@@ -162,6 +162,29 @@ describe("the orchestrator's rules", () => {
     });
     assert.equal(verified.verified, true);
     assert.equal(verified.unverified, undefined);
+    assert.equal(verified.unchanged, undefined);
+  });
+
+  it("tells a verified turn that changed no file as unchanged, still mergeable", () => {
+    const story = {
+      id: "s1",
+      storyNumber: 3,
+      title: "Optimise",
+      status: "in-review" as const,
+    };
+    const idle = wakeStory(story, "session-1", {
+      turn: "turn-2",
+      outcome: { status: "completed" },
+      filesChanged: false,
+    });
+    assert.equal(idle.verified, true, "approve_story still accepts it");
+    assert.equal(idle.unchanged, true);
+    const worked = wakeStory(story, "session-1", {
+      turn: "turn-3",
+      outcome: { status: "completed" },
+      filesChanged: true,
+    });
+    assert.equal(worked.unchanged, undefined);
   });
 
   it("writes a wake the screen reads back, and a person's message is never one", () => {

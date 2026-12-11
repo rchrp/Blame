@@ -764,6 +764,9 @@ export class TranscriptReducer {
       status: statusOf(body.outcome.status),
       outcome: body.outcome,
       endedAtMs: record.at_ms,
+      ...(body.files_changed === undefined
+        ? {}
+        : { filesChanged: body.files_changed }),
     }));
     const open = this.s.open.filter((turn) => turn !== body.turn);
     this.append({

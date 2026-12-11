@@ -526,7 +526,7 @@ async fn an_interrupt_cancels_the_running_tool_and_ends_the_turn() {
     let ends: Vec<_> = records
         .iter()
         .filter_map(|r| match &r.body {
-            RecordBody::TurnEnded { turn, outcome } => Some((turn.clone(), outcome.clone())),
+            RecordBody::TurnEnded { turn, outcome, .. } => Some((turn.clone(), outcome.clone())),
             _ => None,
         })
         .collect();

@@ -1203,7 +1203,7 @@ pub fn task_outcome(records: &[Record]) -> Option<TaskOutcome> {
         .iter()
         .filter_map(Item::record)
         .find_map(|record| match &record.body {
-            RecordBody::TurnEnded { turn, outcome } => Some((turn, outcome)),
+            RecordBody::TurnEnded { turn, outcome, .. } => Some((turn, outcome)),
             _ => None,
         })?;
     let failed = |failure| TaskOutcome::Failed { failure };

@@ -109,6 +109,9 @@ struct Core {
     compact_requested: bool,
     /// The turn whose checkpoint could not be taken; it runs without one.
     checkpoint_failed: Option<TurnId>,
+    /// Whether a completed turn changed the files, compared with its
+    /// checkpoint before the turn is closed (`TurnEnded::files_changed`).
+    files_compared: Option<(TurnId, Option<bool>)>,
     broken: Option<String>,
     closed: bool,
 }
@@ -257,6 +260,7 @@ impl Session {
                     hold: false,
                     compact_requested: false,
                     checkpoint_failed: None,
+                    files_compared: None,
                     broken: None,
                     closed: false,
                 }),
@@ -377,6 +381,7 @@ impl Session {
                 vec![RecordBody::TurnEnded {
                     turn,
                     outcome: TurnOutcome::Withdrawn,
+                    files_changed: None,
                 }],
             )
             .await?;
@@ -409,6 +414,7 @@ impl Session {
                     RecordBody::TurnEnded {
                         turn,
                         outcome: TurnOutcome::Withdrawn,
+                        files_changed: None,
                     },
                     RecordBody::UserMessage {
                         turn: running.clone(),
@@ -458,6 +464,7 @@ impl Session {
                 .map(|turn| RecordBody::TurnEnded {
                     turn: turn.clone(),
                     outcome: TurnOutcome::Interrupted,
+                    files_changed: None,
                 })
                 .collect();
             self.inner.append_locked(&mut core, bodies).await?;

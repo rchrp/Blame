@@ -77,6 +77,23 @@ fn a_message_names_who_wrote_it_and_an_old_one_reads_as_the_persons() {
 }
 
 #[test]
+fn a_turn_end_written_before_files_changed_still_reads() {
+    let old: RecordBody = serde_json::from_value(json!({
+        "type": "turn_ended",
+        "turn": "turn-1",
+        "outcome": { "status": "completed" },
+    }))
+    .expect("reads");
+    assert!(matches!(
+        old,
+        RecordBody::TurnEnded {
+            files_changed: None,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn a_native_item_is_kept_verbatim_and_omitted_when_absent() {
     let native = NativeItem {
         wire: "anthropic-messages".into(),

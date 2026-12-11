@@ -116,7 +116,7 @@ export async function epicBoard(desk: EpicDesk) {
                 // Named so the records say which turn the board showed.
                 ...(last ? { turn: last.turn } : {}),
                 outcome: status.lastOutcome.status,
-                ...outcomeFacts(status.lastOutcome),
+                ...outcomeFacts(status.lastOutcome, last?.filesChanged),
               },
             }
           : {}),
@@ -341,7 +341,7 @@ export async function storyReport(
       ...(status?.lastOutcome
         ? {
             outcome: status.lastOutcome.status,
-            ...outcomeFacts(status.lastOutcome),
+            ...outcomeFacts(status.lastOutcome, last?.filesChanged),
           }
         : { outcome: null }),
       ...(story.agentLastError ? { lastError: story.agentLastError } : {}),

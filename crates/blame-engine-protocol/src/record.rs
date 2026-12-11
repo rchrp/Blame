@@ -62,6 +62,13 @@ pub enum RecordBody {
     TurnEnded {
         turn: TurnId,
         outcome: TurnOutcome,
+        /// Whether the turn left the workspace's files different from its
+        /// checkpoint. Told for a completed turn of a session with a
+        /// completion contract, when its checkpoint could be compared;
+        /// absent otherwise, and in records written before it existed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        files_changed: Option<bool>,
     },
 
     /// A request is about to be sent. `prefix_digest` identifies the exact

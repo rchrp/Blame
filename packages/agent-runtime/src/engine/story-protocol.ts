@@ -289,6 +289,8 @@ export type StoryTurnEnded = {
   outcome?: TurnOutcome;
   /** What the agent reported: its finish_task summary, or its last text. */
   lastReply?: string;
+  /** Whether the turn changed the files, when the engine compared them. */
+  filesChanged?: boolean;
   /** What the story's session spent up to then (micro-USD), and its unpriced requests. */
   spentMicroUsd?: number;
   unpricedRequests?: number;

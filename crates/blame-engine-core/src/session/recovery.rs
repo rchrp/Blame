@@ -106,6 +106,7 @@ pub(super) async fn recover(inner: &Arc<Inner>) -> Result<(), EngineError> {
             bodies.push(RecordBody::TurnEnded {
                 turn: (*turn).clone(),
                 outcome: TurnOutcome::Interrupted,
+                files_changed: None,
             });
         }
     }

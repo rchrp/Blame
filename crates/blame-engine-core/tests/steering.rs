@@ -39,7 +39,9 @@ async fn tool_running(world: &World) {
 
 fn ended(records: &[Record], turn: &blame_engine_protocol::TurnId) -> Option<TurnOutcome> {
     records.iter().find_map(|r| match &r.body {
-        RecordBody::TurnEnded { turn: t, outcome } if t == turn => Some(outcome.clone()),
+        RecordBody::TurnEnded {
+            turn: t, outcome, ..
+        } if t == turn => Some(outcome.clone()),
         _ => None,
     })
 }

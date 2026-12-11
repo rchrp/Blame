@@ -309,7 +309,14 @@ origin?: MessageOrigin, } | { "type": "checkpoint_created", turn: TurnId, checkp
 /**
  * Opaque to everything but the checkpointer that wrote it.
  */
-snapshot: string, } | { "type": "turn_ended", turn: TurnId, outcome: TurnOutcome, } | { "type": "request_started", turn: TurnId, request: RequestId, model: ModelRef, 
+snapshot: string, } | { "type": "turn_ended", turn: TurnId, outcome: TurnOutcome, 
+/**
+ * Whether the turn left the workspace's files different from its
+ * checkpoint. Told for a completed turn of a session with a
+ * completion contract, when its checkpoint could be compared;
+ * absent otherwise, and in records written before it existed.
+ */
+files_changed?: boolean, } | { "type": "request_started", turn: TurnId, request: RequestId, model: ModelRef, 
 /**
  * 1 for the first try of this step, then one more per retry.
  */
@@ -487,7 +494,14 @@ origin?: MessageOrigin, } | { "type": "checkpoint_created", turn: TurnId, checkp
 /**
  * Opaque to everything but the checkpointer that wrote it.
  */
-snapshot: string, } | { "type": "turn_ended", turn: TurnId, outcome: TurnOutcome, } | { "type": "request_started", turn: TurnId, request: RequestId, model: ModelRef, 
+snapshot: string, } | { "type": "turn_ended", turn: TurnId, outcome: TurnOutcome, 
+/**
+ * Whether the turn left the workspace's files different from its
+ * checkpoint. Told for a completed turn of a session with a
+ * completion contract, when its checkpoint could be compared;
+ * absent otherwise, and in records written before it existed.
+ */
+files_changed?: boolean, } | { "type": "request_started", turn: TurnId, request: RequestId, model: ModelRef, 
 /**
  * 1 for the first try of this step, then one more per retry.
  */

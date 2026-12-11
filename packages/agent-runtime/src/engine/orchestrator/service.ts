@@ -461,6 +461,9 @@ export class Orchestrator {
         turn: event.turn,
         outcome: event.outcome,
         reply: event.lastReply,
+        ...(event.filesChanged === undefined
+          ? {}
+          : { filesChanged: event.filesChanged }),
       });
       await this.state.change(epicId, (entry) => {
         noteEnded(entry, told);

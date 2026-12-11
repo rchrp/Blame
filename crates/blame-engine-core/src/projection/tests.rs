@@ -122,6 +122,7 @@ fn ended(turn: &str) -> RecordBody {
     RecordBody::TurnEnded {
         turn: t(turn),
         outcome: blame_engine_protocol::TurnOutcome::Completed { unverified: None },
+        files_changed: None,
     }
 }
 
@@ -302,6 +303,7 @@ fn turns_without_a_reply_merge_into_one_user_message() {
         RecordBody::TurnEnded {
             turn: t("t1"),
             outcome: blame_engine_protocol::TurnOutcome::Interrupted,
+            files_changed: None,
         },
         user("t2", "second"),
     ]);

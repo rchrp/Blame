@@ -141,9 +141,13 @@ export function replyExcerpt(reply: string | undefined, lines = 6) {
 /**
  * How a turn's outcome reads to the orchestrator: verified, the failing
  * checks, why a finish was accepted unverified (its checks never ran or
- * never passed), the error.
+ * never passed), the error, and a turn that changed no file (`unchanged`:
+ * "verified" then only says no check failed, not that work was done).
  */
-export function outcomeFacts(outcome: TurnOutcome | undefined) {
+export function outcomeFacts(
+  outcome: TurnOutcome | undefined,
+  filesChanged?: boolean,
+) {
   const failing = outcome ? unverifiedChecks({ outcome }) : undefined;
   const unverified =
     outcome?.status === "completed" ? outcome.unverified?.reason : undefined;
@@ -155,6 +159,7 @@ export function outcomeFacts(outcome: TurnOutcome | undefined) {
     ...(outcome?.status === "limit_reached"
       ? { error: `It reached a limit (${outcome.limit}).` }
       : {}),
+    ...(filesChanged === false ? { unchanged: true as const } : {}),
   };
 }
 
@@ -162,7 +167,12 @@ export function outcomeFacts(outcome: TurnOutcome | undefined) {
 export function wakeStory(
   story: Pick<HostStory, "id" | "storyNumber" | "title" | "status">,
   session: string,
-  ended: { turn: string; outcome?: TurnOutcome; reply?: string },
+  ended: {
+    turn: string;
+    outcome?: TurnOutcome;
+    reply?: string;
+    filesChanged?: boolean;
+  },
 ): OrchestratorWakeStory {
   const reply = replyExcerpt(ended.reply);
   return {
@@ -172,7 +182,7 @@ export function wakeStory(
     session,
     turn: ended.turn,
     outcome: ended.outcome?.status ?? "interrupted",
-    ...outcomeFacts(ended.outcome),
+    ...outcomeFacts(ended.outcome, ended.filesChanged),
     status: story.status,
     ...(reply ? { reply } : {}),
   };

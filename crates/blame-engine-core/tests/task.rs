@@ -712,6 +712,48 @@ async fn a_conversation_turn_ends_only_through_its_contract() {
     check_invariants(&records, &sorted_specs());
 }
 
+/// A completed turn of a session with a contract says whether it changed
+/// the files since its checkpoint: an orchestrator tells "checks pass" from
+/// "changed nothing" by it.
+#[tokio::test]
+async fn a_completed_turn_says_whether_it_changed_the_files() {
+    let world = World::new(ScriptedProvider::new());
+    world
+        .provider
+        .push(Script::tool_calls(&[(
+            "write",
+            json!({ "path": "a.txt", "text": "one" }),
+        )]))
+        .push(Script::tool_calls(&[("finish", json!({}))]))
+        .push(Script::tool_calls(&[("finish", json!({}))]));
+    let config = SessionConfig {
+        contract: Some(CompletionContract {
+            result: ResultTool::Tool {
+                name: "finish".into(),
+            },
+            required: vec![],
+            allowed: None,
+            max_corrections: 2,
+        }),
+        ..config()
+    };
+    let session = Session::create(world.ports(), EngineOptions::default(), sid(), config)
+        .await
+        .expect("creates");
+    turn(&session, "Write it").await;
+    turn(&session, "Anything else?").await;
+    let changed: Vec<_> = session
+        .records()
+        .await
+        .into_iter()
+        .filter_map(|record| match record.body {
+            RecordBody::TurnEnded { files_changed, .. } => Some(files_changed),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(changed, [Some(true), Some(false)]);
+}
+
 /// A finish the tool itself refuses (its checks still fail) is recorded with
 /// why, typed, so the client can keep the agent's last reply as unverified.
 #[tokio::test]

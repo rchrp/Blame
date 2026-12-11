@@ -239,6 +239,11 @@ export interface TurnView {
   readonly outcome: TurnOutcome | undefined;
   readonly endedAtMs: number | undefined;
   readonly checkpoint: CheckpointId | undefined;
+  /**
+   * Whether the ended turn left the files different from its checkpoint,
+   * when the engine compared them (a completed turn of a contract session).
+   */
+  readonly filesChanged?: boolean;
   /** Distinct model requests sent (retries of one count once). */
   readonly requests: number;
   readonly usage: UsageTotals;

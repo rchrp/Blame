@@ -503,6 +503,10 @@ test("a call Blame stopped in is cut, not refused", () => {
 test("a wake line says checks pass, and the story's first sentence", () => {
   assert.equal(wakeOutcome(wake.stories[0]!), "checks pass")
   assert.equal(
+    wakeOutcome({ ...wake.stories[0]!, unchanged: true }),
+    "changed no files"
+  )
+  assert.equal(
     replySentence(
       "**I stopped at step 0. The install is blocked.** More.\n\n## What I tried"
     ),

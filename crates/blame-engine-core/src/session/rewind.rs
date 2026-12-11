@@ -257,6 +257,7 @@ pub(super) fn fork_bodies(
         closing.push(RecordBody::TurnEnded {
             turn: (*turn).clone(),
             outcome: TurnOutcome::Interrupted,
+            files_changed: None,
         });
     }
     drop(view);
