@@ -5,13 +5,17 @@ import { useBacklogSelector } from "@/components/backlog/data/backlog-store"
 import { quickChatSelectedEvent } from "@/components/chat/data/quick-chat-data"
 import { useQuickChatStore } from "@/components/chat/data/quick-chat-store"
 import { navigate } from "@/components/navigation/navigation"
+import { notifiedEpicId } from "@/components/orchestrator/data/epic-attention"
+import { useEpicStore } from "@/components/orchestrator/data/epic-store"
+import { useEpicNotifications } from "@/components/orchestrator/data/use-epic-notifications"
 import { usePlatform, type NotificationTarget } from "@/context/platform"
 import { useKeepAwake } from "@/lib/keep-awake"
 
 // Keeps Blame's presence outside its window in step with the agents: a live
 // window title, a dock/taskbar badge while agents work, an attention request
 // when one finishes in the background, notifications that open the right
-// story or chat when clicked, and, when the person asked for it, a computer
+// story, chat or epic when clicked (an epic tells when it starts waiting for
+// the person), and, when the person asked for it, a computer
 // that does not go to sleep while agents work.
 export function useAppActivity() {
   const platform = usePlatform()
@@ -23,6 +27,8 @@ export function useAppActivity() {
   const [keepAwake] = useKeepAwake()
   const previousRunning = React.useRef(running)
   const setActiveChat = quickChats.setActiveId
+  const setActiveEpic = useEpicStore().setActiveId
+  useEpicNotifications()
 
   React.useEffect(() => {
     const previous = previousRunning.current
@@ -38,9 +44,9 @@ export function useAppActivity() {
 
   React.useEffect(() => {
     return platform.systemNotifications?.onClick?.((target) =>
-      openNotificationTarget(target, setActiveChat)
+      openNotificationTarget(target, setActiveChat, setActiveEpic)
     )
-  }, [platform.systemNotifications, setActiveChat])
+  }, [platform.systemNotifications, setActiveChat, setActiveEpic])
 }
 
 // Quick chats report theirs live from the engine (useQuickChatStore).
@@ -56,9 +62,12 @@ function agentsLabel(count: number) {
 
 function openNotificationTarget(
   target: NotificationTarget,
-  setActiveChat: (id: string | undefined) => void
+  setActiveChat: (id: string | undefined) => void,
+  setActiveEpic: (id: string | undefined) => void
 ) {
   navigate(target.pathname)
+  const epicId = notifiedEpicId(target)
+  if (epicId) setActiveEpic(epicId)
   if (target.storyId) {
     // Wait for the backlog page to mount before asking it to open the drawer.
     const storyId = target.storyId
