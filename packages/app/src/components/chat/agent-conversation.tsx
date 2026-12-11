@@ -1363,7 +1363,7 @@ function AgentStreamError({
       alwaysVisible={alwaysVisible}
       chooseModel={activity.action === "choose-model"}
       createdAt={activity.createdAt}
-      title={activity.action === "choose-model" ? activity.title : undefined}
+      title={activity.title}
       detail={activity.detail}
     />
   )
@@ -1627,13 +1627,13 @@ function AgentErrorTimelineItem({
   chooseModel,
   createdAt,
   detail,
-  title = "Agent error",
+  title,
 }: {
   alwaysVisible: boolean
   chooseModel?: boolean
   createdAt: string
   detail: string
-  title?: string
+  title: string
 }) {
   const entering = useEnterAnimation(createdAt)
   return (

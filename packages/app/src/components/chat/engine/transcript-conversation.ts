@@ -373,7 +373,7 @@ function errorActivity(
   return {
     ...base,
     kind: "error",
-    title: errorTitle(error.kind),
+    title: limit ? errorTitle(limit.kind) : errorTitle(error.kind),
     detail,
     status: "failed",
     ...(limit ? { action: "choose-model" as const } : {}),
