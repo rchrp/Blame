@@ -7,7 +7,7 @@
 
 use super::{Core, Inner};
 use crate::error::EngineError;
-use crate::projection::{View, checkpoint_for, unreverted_commands};
+use crate::projection::{View, checkpoint_for, removed_turns, unreverted_commands};
 use blame_engine_protocol::rpc::Rewound;
 use blame_engine_protocol::{
     CheckpointId, ErrorInfo, ErrorKind, NoticeLevel, Record, RecordBody, RequestId, Seq,
@@ -110,6 +110,7 @@ pub(super) async fn finish(
         .map(|c| c.workspace_root.clone())
         .unwrap_or_default();
     let unreverted = unreverted_commands(&view, to);
+    let removed = removed_turns(&view, to);
     drop(view);
     let workspace = match checkpoint {
         Some(checkpoint) => match snapshot_of(&core.records, &checkpoint) {
@@ -138,6 +139,7 @@ pub(super) async fn finish(
                 to,
                 workspace,
                 unreverted_commands: unreverted,
+                removed_turns: Some(removed),
             }],
         )
         .await?;

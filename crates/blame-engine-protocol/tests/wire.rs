@@ -94,6 +94,25 @@ fn a_turn_end_written_before_files_changed_still_reads() {
 }
 
 #[test]
+fn a_rewind_written_before_removed_turns_still_reads() {
+    let old: RecordBody = serde_json::from_value(json!({
+        "type": "rewind_finished",
+        "started": 4,
+        "to": 3,
+        "workspace": { "status": "restored" },
+        "unreverted_commands": [],
+    }))
+    .expect("reads");
+    assert!(matches!(
+        old,
+        RecordBody::RewindFinished {
+            removed_turns: None,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn a_native_item_is_kept_verbatim_and_omitted_when_absent() {
     let native = NativeItem {
         wire: "anthropic-messages".into(),

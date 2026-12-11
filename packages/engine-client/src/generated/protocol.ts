@@ -343,7 +343,12 @@ started: number, to: number, workspace: WorkspaceRestore,
  * Commands the undone turns ran, whose effects outside the tracked
  * files (databases, installed packages) were not undone.
  */
-unreverted_commands: Array<string>, } | { "type": "rewind_undone", rewind: number, } | { "type": "notice", level: NoticeLevel, 
+unreverted_commands: Array<string>, 
+/**
+ * How many turns the rewind removed, queued ones included. Absent
+ * in records written before it was told.
+ */
+removed_turns?: number, } | { "type": "rewind_undone", rewind: number, } | { "type": "notice", level: NoticeLevel, 
 /**
  * Stable identifier for the client to translate or act on.
  */
@@ -528,7 +533,12 @@ started: number, to: number, workspace: WorkspaceRestore,
  * Commands the undone turns ran, whose effects outside the tracked
  * files (databases, installed packages) were not undone.
  */
-unreverted_commands: Array<string>, } | { "type": "rewind_undone", rewind: number, } | { "type": "notice", level: NoticeLevel, 
+unreverted_commands: Array<string>, 
+/**
+ * How many turns the rewind removed, queued ones included. Absent
+ * in records written before it was told.
+ */
+removed_turns?: number, } | { "type": "rewind_undone", rewind: number, } | { "type": "notice", level: NoticeLevel, 
 /**
  * Stable identifier for the client to translate or act on.
  */

@@ -159,6 +159,11 @@ pub enum RecordBody {
         /// Commands the undone turns ran, whose effects outside the tracked
         /// files (databases, installed packages) were not undone.
         unreverted_commands: Vec<String>,
+        /// How many turns the rewind removed, queued ones included. Absent
+        /// in records written before it was told.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "ts", ts(optional))]
+        removed_turns: Option<u32>,
     },
     /// Puts back what the rewind finished at `rewind` removed. Only valid as
     /// the next record after that `RewindFinished`.

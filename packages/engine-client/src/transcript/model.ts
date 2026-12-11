@@ -200,6 +200,8 @@ export interface RewindItem extends ItemBase {
   readonly workspace: WorkspaceRestore;
   /** Commands the removed turns ran, whose effects outside the tracked files stay. */
   readonly unrevertedCommands: readonly string[];
+  /** How many turns it removed; absent in records written before it was told. */
+  readonly removedTurns?: number;
 }
 
 export type TranscriptItem =

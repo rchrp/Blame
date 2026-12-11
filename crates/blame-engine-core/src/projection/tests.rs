@@ -324,6 +324,7 @@ fn rewind_records(to: Seq, started_at: Seq) -> [RecordBody; 2] {
             to,
             workspace: WorkspaceRestore::NotRequested,
             unreverted_commands: Vec::new(),
+            removed_turns: None,
         },
     ]
 }

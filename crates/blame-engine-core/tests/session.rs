@@ -1214,6 +1214,7 @@ async fn a_rewind_undoes_the_conversation_and_the_files_and_can_be_undone() {
     let RecordBody::RewindFinished {
         workspace,
         unreverted_commands,
+        removed_turns,
         ..
     } = &records[rewound.finished as usize - 1].body
     else {
@@ -1221,6 +1222,7 @@ async fn a_rewind_undoes_the_conversation_and_the_files_and_can_be_undone() {
     };
     assert_eq!(*workspace, WorkspaceRestore::Restored);
     assert_eq!(unreverted_commands, &["npm install"]);
+    assert_eq!(*removed_turns, Some(1), "turn two");
     assert_eq!(world.files()["f"], "1");
     assert_eq!(user_texts(&View::new(&records).messages()), ["one"]);
 

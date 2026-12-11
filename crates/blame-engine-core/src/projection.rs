@@ -1300,5 +1300,32 @@ pub fn unreverted_commands(view: &View<'_>, to: Seq) -> Vec<String> {
         .collect()
 }
 
+/// The turns a rewind to `to` removes: those opened after it, apart from
+/// the ones already taken back (withdrawn, never run).
+pub fn removed_turns(view: &View<'_>, to: Seq) -> u32 {
+    let mut opened: Vec<&TurnId> = Vec::new();
+    let mut withdrawn: Vec<&TurnId> = Vec::new();
+    for item in view.items().iter().filter(|item| item.seq() > to) {
+        match item.record().map(|r| &r.body) {
+            Some(RecordBody::UserMessage {
+                turn,
+                delivery: blame_engine_protocol::Delivery::Turn,
+                ..
+            }) if !opened.contains(&turn) => opened.push(turn),
+            Some(RecordBody::TurnEnded {
+                turn,
+                outcome: TurnOutcome::Withdrawn,
+                ..
+            }) => withdrawn.push(turn),
+            _ => {}
+        }
+    }
+    let kept = opened
+        .iter()
+        .filter(|turn| !withdrawn.contains(turn))
+        .count();
+    u32::try_from(kept).unwrap_or(u32::MAX)
+}
+
 #[cfg(test)]
 mod tests;

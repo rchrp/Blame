@@ -312,11 +312,13 @@ export function historyActivity(
       }
     case "rewind": {
       const commands = item.unrevertedCommands.length
+      const turns = item.removedTurns
       return {
         ...base,
         title: "Rewound",
         detail: [
           since ? `Rewound to ${clock(since)}` : "Rewound",
+          ...(turns ? [`${turns} ${turns === 1 ? "turn" : "turns"} removed`] : []),
           ...(item.workspace.status === "failed" ? ["files not restored"] : []),
           ...(commands
             ? [

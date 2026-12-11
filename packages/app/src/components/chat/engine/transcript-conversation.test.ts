@@ -198,6 +198,32 @@ test("a message says who wrote it; one written before origins existed is the per
   assert.equal(steer.origin, "orchestrator")
 })
 
+test("a rewind says how many turns it removed and the commands it could not undo", () => {
+  seq = 0
+  const kept = [record({ type: "session_created", config }), ...turn("t1", "one", "One.")]
+  const removed = turn("t2", "two", "Two.")
+  const to = kept.at(-1)!.seq
+  const result = conversation([
+    ...kept,
+    ...removed,
+    record({ type: "rewind_started", to }),
+    record({
+      type: "rewind_finished",
+      started: seq,
+      to,
+      workspace: { status: "restored" },
+      unreverted_commands: ["npm install", "npm test"],
+      removed_turns: 1,
+    }),
+    ...turn("t3", "three", "Three."),
+  ])
+  const notes = result.runs
+    .flatMap((run) => run.activities ?? [])
+    .filter((activity) => activity.title === "Rewound")
+  assert.equal(notes.length, 1)
+  assert.match(notes[0]!.detail, /^Rewound to .+ · 1 turn removed · 2 commands not undone$/)
+})
+
 test("a running turn shows what streams, and a queued message waits", () => {
   seq = 0
   const result = conversation(

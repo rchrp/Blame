@@ -800,6 +800,9 @@ export class TranscriptReducer {
       to: record.to,
       workspace: record.workspace,
       unrevertedCommands: record.unreverted_commands,
+      ...(record.removed_turns === undefined
+        ? {}
+        : { removedTurns: record.removed_turns }),
     });
     this.setScalars({
       open: [],
