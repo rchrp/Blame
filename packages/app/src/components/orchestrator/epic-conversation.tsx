@@ -100,7 +100,8 @@ export function EpicConversation({
                 chat.state,
                 Boolean(question),
                 empty,
-                epic
+                epic,
+                Boolean(chat.transcript?.pendingApprovals.length)
               )}
               submitLabel={chat.running ? "Send when it finishes" : "Send"}
             />
@@ -170,9 +171,12 @@ function composerPlaceholder(
   state: EpicState | undefined,
   asked: boolean,
   empty: boolean,
-  epic: Epic
+  epic: Epic,
+  approving: boolean
 ) {
   if (asked) return "Answer the orchestrator's question"
+  // A message waits behind the decision: the request comes first.
+  if (approving) return "Allow or deny the request above, or add a message"
   if (state?.conversation === "finished")
     return "Ask for more, or review the epic's branch"
   if (!empty) return "Message the orchestrator"

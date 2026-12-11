@@ -87,7 +87,8 @@ export function useEpicActivities(epics: readonly Epic[]) {
             epic,
             boardOf(epic),
             states.get(epic.id)?.conversation,
-            states.get(epic.id)?.error ?? states.get(epic.id)?.pause?.error
+            states.get(epic.id)?.error ?? states.get(epic.id)?.pause?.error,
+            states.get(epic.id)?.approvals
           ),
         ])
       ),

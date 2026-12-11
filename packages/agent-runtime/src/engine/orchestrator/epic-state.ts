@@ -41,6 +41,9 @@ export function epicStateOf(input: {
     epicId: epic.id,
     ...(session ? { session } : {}),
     conversation: state,
+    ...(state === "working" && conversation?.approvals
+      ? { approvals: conversation.approvals }
+      : {}),
     ...(error ? { error } : {}),
     ...(problems.length ? { problems } : {}),
     ...(state === "asking" && endTurn?.question

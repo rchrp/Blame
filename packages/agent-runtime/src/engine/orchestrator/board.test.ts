@@ -331,6 +331,12 @@ describe("the orchestrator's rules", () => {
     const fine = state({}, null);
     assert.equal(fine.problems, undefined);
     assert.equal(fine.error, undefined);
+    // A turn held by a call only the person can allow says so; once it
+    // ended, the count it had is gone.
+    const held = state({}, { ...failed, running: true, approvals: 1 });
+    assert.equal(held.conversation, "working");
+    assert.equal(held.approvals, 1);
+    assert.equal(state({}, { ...failed, approvals: 1 }).approvals, undefined);
   });
 
   it("reads the conversation's state from its last turn", () => {

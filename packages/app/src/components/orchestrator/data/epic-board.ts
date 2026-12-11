@@ -175,7 +175,9 @@ export function epicActivity(
   orchestrator?: OrchestratorConversationState,
   // A problem of the epic itself the host reports (its branch gone, its
   // kept file unreadable, a pause that could not stop something).
-  problem?: string
+  problem?: string,
+  // Its turn waits for the person to allow or deny a call.
+  approvals?: number
 ): EpicActivity | undefined {
   if (epic.status === "completed") return "done"
   if (epic.status === "discarded") return undefined
@@ -184,6 +186,7 @@ export function epicActivity(
   if (
     count("needs-you") ||
     problem ||
+    approvals ||
     orchestrator === "asking" ||
     orchestrator === "replied" ||
     orchestrator === "stopped" ||

@@ -203,6 +203,11 @@ test("the dot follows the orchestrator's conversation too", () => {
   )
   assert.equal(epicActivity({ status: "active" }, empty, "failed"), "needs-you")
   assert.equal(epicActivity({ status: "active" }, empty, "waiting"), "working")
+  // A turn held by a call only the person can allow needs them.
+  assert.equal(
+    epicActivity({ status: "active" }, empty, "working", undefined, 1),
+    "needs-you"
+  )
   assert.equal(epicActivity({ status: "active" }, empty, "finished"), "done")
   assert.equal(epicActivity({ status: "paused" }, empty, "waiting"), "paused")
 })

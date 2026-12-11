@@ -148,7 +148,13 @@ export function EpicStats({
             {closed ? (
               <span className="capitalize">{epic.status}</span>
             ) : (
-              <ConversationStatus paused={paused} state={state} />
+              <ConversationStatus
+                approvals={
+                  transcript?.pendingApprovals.length ?? state?.approvals ?? 0
+                }
+                paused={paused}
+                state={state}
+              />
             )}
           </div>
           <div
@@ -231,9 +237,13 @@ function PauseStatus({ state }: { state?: EpicState }) {
 }
 
 function ConversationStatus({
+  approvals,
   paused,
   state,
 }: {
+  // Calls its turn waits on for the person (the open conversation's own
+  // records say it first, the host within its next look).
+  approvals: number
   paused: boolean
   state?: EpicState
 }) {
@@ -246,8 +256,16 @@ function ConversationStatus({
   // What only the person can fix comes before the orchestrator's state: a
   // problem of the epic itself (its branch gone, its file unreadable), then
   // stories only they can start.
-  const label =
-    state?.error && quiet
+  const waiting = state?.conversation === "working" && approvals > 0
+  const label = waiting
+    ? {
+        text:
+          approvals === 1
+            ? "Waiting for your approval"
+            : `${approvals} requests wait for your approval`,
+        tone: needsYou,
+      }
+    : state?.error && quiet
       ? { text: "Needs you: see the conversation", tone: needsYou }
       : blocked && quiet
         ? {
@@ -271,7 +289,12 @@ function ConversationStatus({
       className={cn("inline-flex items-center gap-1.5 font-medium", label.tone)}
       title={state?.error && quiet ? state.error : undefined}
     >
-      {state?.conversation === "working" && !blocked && !state.error ? (
+      {waiting ? (
+        <span
+          aria-hidden="true"
+          className="size-2 shrink-0 rounded-full bg-amber-500"
+        />
+      ) : state?.conversation === "working" && !blocked && !state.error ? (
         <span aria-hidden="true" className="agent-activity-mark" />
       ) : null}
       {label.text}

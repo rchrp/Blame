@@ -31,6 +31,8 @@ export type ConversationView = {
   running: boolean;
   /** The turn that runs. */
   runningTurn?: string;
+  /** Calls of the running turn that wait for the person's decision. */
+  approvals?: number;
   /** Turns waiting to run while none runs (they waited through a quit). */
   queued: string[];
   /** The last turn that ended, how, and the `end_turn` it was accepted with. */
@@ -162,6 +164,9 @@ function view({ reducer, wakes, ran, ended: over }: Held): ConversationView {
     exists: true,
     running: transcript.runningTurn !== undefined,
     ...(transcript.runningTurn ? { runningTurn: transcript.runningTurn } : {}),
+    ...(transcript.pendingApprovals.length
+      ? { approvals: transcript.pendingApprovals.length }
+      : {}),
     queued: transcript.runningTurn
       ? []
       : open.filter((turn) => turn.status === "queued").map(({ turn }) => turn),

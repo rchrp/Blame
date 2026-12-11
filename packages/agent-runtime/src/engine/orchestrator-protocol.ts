@@ -143,6 +143,12 @@ export type EpicState = {
   session?: string;
   conversation: OrchestratorConversationState;
   /**
+   * While `working`: calls of its turn that wait for the person to allow
+   * or deny them (a host story, a launch the epic asks before). Nothing in
+   * the conversation moves until they decide.
+   */
+  approvals?: number;
+  /**
    * One sentence, the first of `problems` (kept for the screens that read
    * it): why the kept file cannot be read, else why it is `failed`, else
    * why a wake could not be sent, else that the epic's branch is gone.

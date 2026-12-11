@@ -468,7 +468,9 @@ on, and the orchestrator is woken (`idle`) to wrap up.
   (`onEpic`, `{ type: "epic", epicId, state }`, sent when the state
   changes): an `EpicState` (`engine/orchestrator-protocol.ts`):
   `conversation` (`idle`, `working`, `waiting`, `replied`, `asking`,
-  `finished`, `stopped`, `failed`), `problems` (every problem of the epic's own the
+  `finished`, `stopped`, `failed`), `approvals` (while `working`, the
+  calls of its turn that wait for the person to allow or deny them),
+  `problems` (every problem of the epic's own the
   person must act on, each `{ kind, message }`, in this order: `kept-file`
   when what this computer keeps cannot be read, `turn` when the last turn
   failed, `wake` when a wake could not be sent, `branch` when the epic's
@@ -480,7 +482,8 @@ on, and the orchestrator is woken (`idle`) to wrap up.
   stories only the person can start, with why; the epic's own pause is not
   listed, since the person chose it) and `spend`. The epic switcher shows
   working for `working`/`waiting`, needs you for `replied`, `asking`,
-  `stopped`, `failed` or any `blocked`, done for `finished`.
+  `stopped`, `failed`, any `approvals` or any `blocked`, done for
+  `finished`.
 - A queued story's card reads the `epic` wait reason (`storyWaitText`).
 - `resolveModelIntent` and `escalateModel` come from `engine-protocol`, so
   the screen shows the same choice the host makes.
