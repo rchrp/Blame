@@ -266,6 +266,14 @@ describe("failures, steers and interruptions", () => {
     log.request("t1", "r2");
     items = reduceTranscript(log.records).items;
     assert.equal(delivered(), true);
+    const steer = items.find(
+      (item) => item.kind === "user" && item.delivery === "steer",
+    ) as UserItem;
+    assert.equal(
+      steer.deliveredSeq,
+      log.records.at(-1)!.seq,
+      "given with r2, after what r1 produced",
+    );
     assert.deepEqual(
       kinds(items).slice(0, 3),
       ["user", "user", "tool_call"],

@@ -285,6 +285,59 @@ test("a message sent into the running turn is the person's own, where it joined"
   assert.equal(replayed.queued.length, 0)
 })
 
+test("a message sent while a request runs shows where the model read it", () => {
+  // Sent during r1: what r1 still answered came before the model read it.
+  seq = 0
+  const sent = [
+    record({ type: "session_created", config }),
+    record({ type: "user_message", turn: "t1", input: [{ type: "text", text: "build it" }], delivery: "turn" }),
+    record({ type: "request_started", turn: "t1", request: "r1", model, attempt: 1, prefix_digest: "d" }),
+    record({ type: "user_message", turn: "t1", input: [{ type: "text", text: "why?" }], delivery: "steer" }),
+    record({
+      type: "assistant_message", turn: "t1", request: "r1", stop: "tool_use", usage,
+      blocks: [
+        { type: "text", text: "Running the tests first." },
+        { type: "tool_call", call: "c1", name: "run_command", input: { command: "test" } },
+      ],
+    }),
+    record({ type: "tool_call_started", turn: "t1", call: "c1", name: "run_command", effect: "mutating" }),
+  ]
+  const order = (result: ReturnType<typeof conversation>) =>
+    result.runs[0]!.activities!.map((activity) => [activity.kind, activity.kind === "tool" ? "" : activity.detail])
+  // Not read yet: under all the work, the live reply included.
+  assert.deepEqual(order(conversation(sent)), [
+    ["message", "Running the tests first."],
+    ["tool", ""],
+    ["user", "why?"],
+  ])
+  const streaming = conversation(sent.slice(0, 4), [
+    { type: "activity", activity: { state: "streaming" } },
+    { type: "block_started", request: "r1", index: 0, kind: "text" },
+    { type: "text", request: "r1", index: 0, text: "Running" },
+  ])
+  assert.deepEqual(order(streaming), [
+    ["message", "Running"],
+    ["user", "why?"],
+  ])
+  // Read with r2: its answer is the first thing under it.
+  const read = conversation([
+    ...sent,
+    record({ type: "tool_call_finished", turn: "t1", call: "c1", outcome: "completed", content: [{ type: "text", text: "ok" }] }),
+    record({ type: "request_started", turn: "t1", request: "r2", model, attempt: 1, prefix_digest: "d" }),
+    record({
+      type: "assistant_message", turn: "t1", request: "r2", stop: "end_turn", usage,
+      blocks: [{ type: "text", text: "Because the build needs them." }],
+    }),
+    record({ type: "turn_ended", turn: "t1", outcome: { status: "completed" } }),
+  ])
+  assert.deepEqual(order(read), [
+    ["message", "Running the tests first."],
+    ["tool", ""],
+    ["user", "why?"],
+    ["message", "Because the build needs them."],
+  ])
+})
+
 test("a queued message taken back disappears; one sent now shows once, as a steer", () => {
   seq = 0
   const base = steeredTurn("acknowledged").filter(

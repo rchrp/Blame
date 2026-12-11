@@ -84,6 +84,11 @@ export interface UserItem extends ItemBase {
   readonly delivery: "turn" | "steer";
   /** Steer only: the model has been given it (a request started since). */
   readonly delivered: boolean;
+  /**
+   * Steer only: seq of the request that gave it to the model. What a
+   * request already in flight when it was sent produced came before.
+   */
+  readonly deliveredSeq?: Seq;
   /** Opening messages only. */
   readonly rewind: RewindTarget | undefined;
 }

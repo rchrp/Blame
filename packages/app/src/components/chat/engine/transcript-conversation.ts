@@ -193,7 +193,8 @@ function turnActivities(
   reply: string | undefined
 ): UserStoryAgentActivity[] {
   const activities: UserStoryAgentActivity[] = []
-  for (const item of items) {
+  const { read, waiting } = readingOrder(items)
+  for (const item of read) {
     const activity = itemActivity(item, transcript, author)
     // The turn ends on the failure its request just showed: say it once.
     const previous = activities.at(-1)
@@ -209,6 +210,11 @@ function turnActivities(
   }
   if (transcript.live && transcript.runningTurn === turn.turn)
     activities.push(...liveActivities(transcript))
+  // Messages the model has not read yet stay under all its work so far.
+  for (const item of waiting) {
+    const activity = itemActivity(item, transcript, author)
+    if (activity) activities.push(activity)
+  }
   if (reply !== undefined) {
     // The accepted finish's summary is the reply: its card leaves it out.
     for (const activity of activities)
@@ -240,6 +246,32 @@ function turnActivities(
     }
   }
   return activities
+}
+
+/**
+ * A turn's items in the order the model read them. A message sent into the
+ * turn is stored when it was sent, but the request already in flight then
+ * still answers without it: it shows where the request that gave it to the
+ * model started, so nothing after it reads as its answer unless it is one.
+ * Those not given yet come apart, to go under everything else.
+ */
+export function readingOrder(items: readonly TranscriptItem[]): {
+  read: TranscriptItem[]
+  waiting: UserItem[]
+} {
+  const steers = items.filter(
+    (item): item is UserItem => item.kind === "user" && item.delivery === "steer"
+  )
+  if (!steers.length) return { read: [...items], waiting: [] }
+  const given = steers.filter((steer) => steer.deliveredSeq !== undefined)
+  const read: TranscriptItem[] = []
+  for (const item of items) {
+    if (item.kind === "user" && item.delivery === "steer") continue
+    while (given.length && given[0]!.deliveredSeq! < item.seq) read.push(given.shift()!)
+    read.push(item)
+  }
+  read.push(...given)
+  return { read, waiting: steers.filter((steer) => steer.deliveredSeq === undefined) }
 }
 
 function itemActivity(

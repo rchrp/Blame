@@ -608,7 +608,11 @@ export class TranscriptReducer {
     for (const index of this.s.steers) {
       const steer = this.items[index];
       if (steer?.kind === "user")
-        this.replace(index, { ...steer, delivered: true });
+        this.replace(index, {
+          ...steer,
+          delivered: true,
+          deliveredSeq: record.seq,
+        });
     }
     // A retry of the request in flight is the same request, not another one.
     const another = this.s.current?.request !== body.request;
