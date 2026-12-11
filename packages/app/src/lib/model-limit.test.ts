@@ -117,3 +117,21 @@ test("the app runs a task by itself again only after the reset or with another m
   assert.equal(allows(chatgpt, same, failedAt + 60 * 60_000), true)
   assert.equal(allows("Something else broke."), true)
 })
+
+test("a plan window recorded as a rate limit is the used-up plan it was", () => {
+  const message =
+    "Claude Code is limiting requests to `claude-opus-5-5`: " +
+    '"You\'ve hit your 5-hour limit · resets 6:20pm (Europe/Bucharest) (HTTP 429)".'
+  const failedAt = Date.parse("2026-12-08T14:44:33.000Z")
+  const limit = modelLimitOfError({ kind: "rate_limited", message }, failedAt)
+  assert.equal(limit?.kind, "usage_limit")
+  assert.equal(limit?.model, "claude-opus-5-5")
+  assert.equal(limit?.resetsAt?.toISOString(), "2026-12-08T16:20:00.000Z")
+  assert.equal(
+    modelLimitOfError(
+      { kind: "rate_limited", message: "Claude Code is limiting requests to `m`: \"Slow down\"." },
+      failedAt
+    ),
+    undefined
+  )
+})

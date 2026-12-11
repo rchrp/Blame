@@ -3,6 +3,7 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronUpIcon,
+  CircleAlertIcon,
   FileDiffIcon,
   FlaskConicalIcon,
   SlashIcon,
@@ -26,11 +27,11 @@ type TurnSummaryRun = {
   completedAt?: string | null
   createdAt: string
   status: "pending" | "running" | "completed" | "failed" | "cancelled"
+  // Done, but no check covers the work.
+  unverified?: string | null
   updatedAt?: string | null
 }
 
-// The end-of-turn recap: how long the agent worked, which files this turn
-// changed (from its tool calls) and how the checks went.
 // The end-of-turn recap: how long the agent worked, which files this turn
 // changed (from its tool calls) and how the checks went.
 export function TurnSummary({
@@ -59,7 +60,11 @@ export function TurnSummary({
       className="chat-enter-agent min-w-0 overflow-hidden rounded-2xl bg-card shadow-[0_2px_4px_-2px_#00000012,0_10px_24px_-12px_#00000026] ring-1 ring-foreground/10 dark:shadow-[0_2px_4px_-2px_#0006,0_10px_24px_-12px_#0009]"
     >
       <header className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-3">
-        <TurnStatus status={run.status} duration={duration} />
+        <TurnStatus
+          duration={duration}
+          status={run.status}
+          unverified={Boolean(run.unverified)}
+        />
         <div className="ml-auto flex flex-wrap items-center gap-1.5">
           {changes.files.length ? (
             <Stat icon={FileDiffIcon}>
@@ -213,11 +218,19 @@ function Stat({
 function TurnStatus({
   duration,
   status,
+  unverified,
 }: {
   duration: string
   status: TurnSummaryRun["status"]
+  unverified: boolean
 }) {
-  const { icon: Icon, iconTone, label, prefix, tone } = turnStatusLook(status)
+  const {
+    icon: Icon,
+    iconTone,
+    label,
+    prefix,
+    tone,
+  } = turnStatusLook(status, unverified)
 
   return (
     <span className="flex min-w-0 items-center gap-1.5 pl-px text-sm">
@@ -231,12 +244,12 @@ function TurnStatus({
   )
 }
 
-function turnStatusLook(status: TurnSummaryRun["status"]) {
+function turnStatusLook(status: TurnSummaryRun["status"], unverified: boolean) {
   if (status === "failed")
     return {
       icon: XIcon,
       iconTone: "text-red-600/80 dark:text-red-400/80",
-      label: "Stopped",
+      label: "Failed",
       prefix: "after ",
       tone: "text-red-600 dark:text-red-400",
     }
@@ -244,9 +257,17 @@ function turnStatusLook(status: TurnSummaryRun["status"]) {
     return {
       icon: SlashIcon,
       iconTone: "text-muted-foreground/70",
-      label: "Cancelled",
+      label: "Stopped",
       prefix: "after ",
       tone: "text-muted-foreground",
+    }
+  if (unverified)
+    return {
+      icon: CircleAlertIcon,
+      iconTone: "text-amber-600 dark:text-amber-400",
+      label: "Done, not verified",
+      prefix: "in ",
+      tone: "text-amber-700 dark:text-amber-400",
     }
   return {
     icon: CheckIcon,

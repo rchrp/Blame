@@ -58,13 +58,24 @@ export function modelLimit(
   }
 }
 
+// Before the engine knew Claude Code's plan windows (5-hour, weekly), their
+// end was recorded as a rate limit: "Claude Code is limiting requests to
+// `m`: "You've hit your 5-hour limit · resets 6:20pm (Europe/Paris)"."
+const planWindowPattern =
+  /^(.+?) is limiting requests to `([^`]+)`: "(You've hit your [\s\S]*?limit[\s\S]*?resets[\s\S]*)"\.$/u
+
 /** The limit a conversation's request failed on; `atMs` is when it failed. */
 export function modelLimitOfError(
   error: ErrorInfo,
   atMs: number
 ): ModelLimit | undefined {
-  if (error.kind !== "usage_limit" && error.kind !== "billing") return undefined
-  const limit = modelLimit(error.message)
+  const window =
+    error.kind === "rate_limited" ? planWindowPattern.exec(error.message) : null
+  if (!window && error.kind !== "usage_limit" && error.kind !== "billing")
+    return undefined
+  const limit: ModelLimit | undefined = window
+    ? { kind: "usage_limit", provider: window[1]!, model: window[2]!, said: window[3]! }
+    : modelLimit(error.message)
   if (!limit || limit.kind === "billing") return limit
   // The provider's delay, or the time Claude Code states in its words.
   const resetsAt = usageResetAt(error, atMs)

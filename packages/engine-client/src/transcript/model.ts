@@ -8,6 +8,7 @@ import type {
   JsonValue,
   ModelRef,
   NoticeLevel,
+  ReasoningEffort,
   RequestId,
   Seq,
   SessionActivity,
@@ -172,6 +173,11 @@ export interface CompactionItem extends ItemBase {
 
 export interface NoticeItem extends ItemBase {
   readonly kind: "notice";
+  /**
+   * The turn it is about, when the record names one (a correction, a
+   * refused result). Not `turn`: a notice is not one of the turn's steps.
+   */
+  readonly about?: TurnId;
   readonly level: NoticeLevel;
   readonly code: string;
   readonly text: string;
@@ -233,6 +239,11 @@ export interface TurnView {
   /** Distinct model requests sent (retries of one count once). */
   readonly requests: number;
   readonly usage: UsageTotals;
+  /** The model and reasoning set when its message was sent (absent when the transcript starts mid-turn). */
+  readonly settings?: {
+    readonly model: ModelRef;
+    readonly reasoning: ReasoningEffort | undefined;
+  };
 }
 
 /** A turn whose start can be restored: the files were snapshotted when it opened. */

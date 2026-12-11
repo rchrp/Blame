@@ -642,10 +642,8 @@ test("a reply the checks refused stays, unverified, with the check it names", ()
   const refused = conversation(
     turnRecords({ status: "contract_unmet", unmet, refused: { kind: "failing_checks", tasks: ["test:gpu"] } })
   ).runs[0]!
-  assert.equal(
-    refused.finalResponse,
-    "The GPU test needs a host package I cannot install.\n\n> **Not verified:** the last run of `test:gpu` failed."
-  )
+  assert.equal(refused.finalResponse, "The GPU test needs a host package I cannot install.")
+  assert.equal(refused.unverified, "`test:gpu` did not pass on the final source.")
   assert.ok(!refused.activities?.some((activity) => activity.title === "Not finished"))
   assert.equal(refused.status, "completed")
   seq = 0
@@ -737,4 +735,139 @@ test("a turn that left its plan open says which steps", () => {
     error?.detail,
     "The agent stopped with 2 steps of its plan still open: Wire the form; Write tests."
   )
+})
+
+test("a stopped turn closes on a line, not on its last words as a reply", () => {
+  seq = 0
+  const records = [
+    record({ type: "session_created", config }),
+    record({ type: "user_message", turn: "t", delivery: "turn", input: [{ type: "text", text: "Shrink the folder" }] }),
+    record({ type: "request_started", turn: "t", request: "r", model, attempt: 1, prefix_digest: "d" }),
+    record({ type: "assistant_message", turn: "t", request: "r", stop: "end_turn", usage, blocks: [{ type: "text", text: "Now I replace the originals." }] }),
+    record({ type: "request_started", turn: "t", request: "r2", model, attempt: 1, prefix_digest: "d" }),
+    record({ type: "request_failed", turn: "t", request: "r2", error: { kind: "cancelled", message: "Interrupted by the user." } }),
+    record({ type: "turn_ended", turn: "t", outcome: { status: "interrupted" } }),
+  ]
+  const run = conversation(records).runs[0]!
+  assert.equal(run.status, "cancelled")
+  assert.equal(run.finalResponse, null)
+  assert.equal(run.ending?.kind, "stopped")
+  assert.ok(!run.activities?.some((activity) => activity.kind === "error"))
+  assert.ok(!run.activities?.some((activity) => activity.messageKind === "final"))
+})
+
+test("the running turn says what it waits on: the model, or a retry and why", () => {
+  seq = 0
+  const records = [
+    record({ type: "session_created", config }),
+    record({ type: "user_message", turn: "t", delivery: "turn", input: [{ type: "text", text: "Go on" }] }),
+    record({ type: "request_started", turn: "t", request: "r", model, attempt: 1, prefix_digest: "d" }),
+  ]
+  const waiting = conversation(records, [{ type: "activity", activity: { state: "waiting" } }]).runs[0]!
+  assert.deepEqual(waiting.liveStatus, { kind: "waiting", since: new Date(records[1]!.at_ms).toISOString() })
+  seq = 0
+  const failed = [
+    ...records.map((item) => record(item)),
+    record({ type: "request_failed", turn: "t", request: "r", error: { kind: "stalled", message: "The machine was asleep for about 916s while waiting for the model." } }),
+  ]
+  const retrying = conversation(failed, [{ type: "activity", activity: { state: "retrying", in_ms: 12_000 } }]).runs[0]!
+  assert.deepEqual(retrying.liveStatus, {
+    kind: "retrying",
+    at: new Date(failed[3]!.at_ms + 12_000).toISOString(),
+    attempt: 2,
+    reason: "connection lost",
+    asleepMs: 916_000,
+  })
+  seq = 0
+  const ended = conversation([...failed.map((item) => record(item)), record({ type: "turn_ended", turn: "t", outcome: { status: "interrupted" } })])
+  assert.equal(ended.runs[0]!.liveStatus, null)
+})
+
+test("what the engine did between steps shows in the turn it falls in", () => {
+  seq = 0
+  const records = [
+    record({ type: "session_created", config: { ...config, purpose: "development-story" } }),
+    record({ type: "user_message", turn: "t", delivery: "turn", input: [{ type: "text", text: "Go" }] }),
+    record({ type: "context_compacted", through: 1, summary: "s", usage }),
+    record({ type: "request_started", turn: "t", request: "r", model, attempt: 1, prefix_digest: "d" }),
+    record({ type: "request_failed", turn: "t", request: "r", error: { kind: "transport", message: "lost" } }),
+    record({ type: "request_started", turn: "t", request: "r", model, attempt: 2, prefix_digest: "d" }),
+    record({ type: "request_failed", turn: "t", request: "r", error: { kind: "stalled", message: "The machine was asleep for about 120s while waiting for the model." } }),
+    record({ type: "request_started", turn: "t", request: "r", model, attempt: 3, prefix_digest: "d" }),
+    record({ type: "assistant_message", turn: "t", request: "r", stop: "end_turn", usage, blocks: [{ type: "text", text: "Done." }] }),
+    record({ type: "result_rejected", turn: "t", call: "c", refusal: { kind: "failing_checks", tasks: ["lint"] } }),
+    record({ type: "contract_correction", turn: "t", attempt: 1, unmet: [], text: "Then call `finish_task` with the result." }),
+    record({ type: "notice", level: "warning", code: "compaction_failed", text: "The model returned an empty summary." }),
+  ]
+  const notes = conversation(records).runs[0]!.activities!.filter((activity) => activity.kind === "notice")
+  assert.deepEqual(
+    notes.map((note) => [note.detail, note.status]),
+    [
+      ["Context summarized · 1 s", "completed"],
+      ["Retried 2× over 6 s · connection lost · Mac asleep 2 min", "completed"],
+      ["The finish was refused: `lint` still fails.", "failed"],
+      ["Blame asked the agent to finish through `finish_task`.", "completed"],
+      ["Summarizing the conversation failed: The model returned an empty summary.", "failed"],
+    ]
+  )
+})
+
+test("a message sent into a turn that stopped before reading it says it was not read", () => {
+  seq = 0
+  const records = [
+    record({ type: "session_created", config }),
+    record({ type: "user_message", turn: "t", delivery: "turn", input: [{ type: "text", text: "Go" }] }),
+    record({ type: "request_started", turn: "t", request: "r", model, attempt: 1, prefix_digest: "d" }),
+    record({ type: "user_message", turn: "t", delivery: "steer", input: [{ type: "text", text: "stop" }] }),
+  ]
+  const steer = (records: SessionRecord[]) =>
+    conversation(records).runs[0]!.activities!.find((activity) => activity.kind === "user")!.status
+  assert.equal(steer(records), "running")
+  seq = 0
+  const ended = [...records.map((item) => record(item)), record({ type: "turn_ended", turn: "t", outcome: { status: "interrupted" } })]
+  assert.equal(steer(ended), "failed")
+})
+
+test("each turn keeps the model and reasoning it was sent with", () => {
+  seq = 0
+  const haiku = { provider: "anthropic", model: "claude-haiku-5-5" }
+  const records = [
+    record({ type: "session_created", config: { ...config, model: haiku, reasoning: "xhigh" } }),
+    record({ type: "user_message", turn: "a", delivery: "turn", input: [{ type: "text", text: "One" }] }),
+    record({ type: "turn_ended", turn: "a", outcome: { status: "failed", error: { kind: "invalid_request", message: "refused" } } }),
+    record({ type: "config_changed", config: { ...config, model: haiku, reasoning: "medium" } }),
+    record({ type: "user_message", turn: "b", delivery: "turn", input: [{ type: "text", text: "Two" }] }),
+    record({ type: "turn_ended", turn: "b", outcome: { status: "completed" } }),
+    record({ type: "config_changed", config: { ...config, reasoning: "medium" } }),
+  ]
+  const runs = conversation(records).runs
+  assert.deepEqual(
+    runs.map((run) => [run.modelId, run.reasoningEffort]),
+    [
+      ["claude-haiku-5-5", "xhigh"],
+      ["claude-haiku-5-5", "medium"],
+    ]
+  )
+})
+
+test("checks on a job running apart fold into one line", () => {
+  seq = 0
+  const records = [
+    record({ type: "session_created", config }),
+    record({ type: "user_message", turn: "t", delivery: "turn", input: [{ type: "text", text: "Render" }] }),
+    record({ type: "request_started", turn: "t", request: "r", model, attempt: 1, prefix_digest: "d" }),
+  ]
+  const poll = (call: string, input: Record<string, unknown>, result: unknown) => [
+    record({ type: "assistant_message", turn: "t", request: "r", stop: "tool_use", usage, blocks: [{ type: "tool_call", call, name: "run_task", input }] }),
+    record({ type: "tool_call_started", turn: "t", call, name: "run_task", effect: "read_only" }),
+    record({ type: "tool_call_finished", turn: "t", call, outcome: "completed", content: [{ type: "text", text: JSON.stringify(result) }] }),
+  ]
+  for (const run of ["r1", "r2"])
+    records.push(
+      ...poll(`${run}-sleep`, { kind: "command", command: "sleep 118; tail -1 log" }, { status: "ok", data: { run, process: "running" } }),
+      ...poll(`${run}-check`, { kind: "inspect", run }, { status: "ok", data: { run, process: "exited", completed: { status: "ok", data: { output: "[24/72] s01\n" } } } })
+    )
+  const activities = conversation(records).runs[0]!.activities!
+  assert.equal(activities.length, 1)
+  assert.match(activities[0]!.detail, /^Watched `tail -1 log` · 2 checks · \d+ s · last: \[24\/72\] s01$/)
 })

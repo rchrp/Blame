@@ -49,6 +49,16 @@ import {
 import type { AgentConversationResponseHeader } from "@/components/chat/agent-conversation-header"
 import { checkpointRunTargets } from "@/components/chat/agent-run-checkpoints"
 import { agentTurnLayout } from "@/components/chat/agent-run-segments"
+import {
+  AgentTurnEnding,
+  AgentTurnLiveStatus,
+  AgentTurnNote,
+  AgentTurnUnverified,
+} from "@/components/chat/agent-turn-notes"
+import type {
+  TurnEnding,
+  TurnLiveStatus,
+} from "@/components/chat/engine/turn-notes"
 import type { AgentTurnMetrics } from "@/components/chat/agent-turn-metrics"
 import { getVariantLabel } from "@/components/model/model-selection"
 import { ProviderMark } from "@/components/model/model-selector"
@@ -152,6 +162,10 @@ export type AgentConversationRun = {
   diffStartRef?: string | null
   diffEndRef?: string | null
   createdAt: string
+  // A turn stopped before it finished: the line that closes it.
+  ending?: TurnEnding | null
+  // What the running turn waits on now (the model, a retry, a summary).
+  liveStatus?: TurnLiveStatus | null
   executionId?: string | null
   finalResponse?: string | null
   id: string
@@ -163,6 +177,8 @@ export type AgentConversationRun = {
   reasoningEffort?: string | null
   sessionSummary?: string | null
   status: UserStoryAgentRunStatus
+  // The work ended, but no check covers it: why, in one line.
+  unverified?: string | null
   updatedAt?: string | null
   usage?: UserStoryAgentUsage | null
 }
@@ -426,11 +442,13 @@ const AgentConversationTurn = React.memo(function AgentConversationTurn({
                 onFileLinkClick={onFileLinkClick}
                 run={run}
                 steer={
-                  segment.steer.status !== "running"
-                    ? "read"
-                    : header.waiting
-                      ? "blocked"
-                      : "waiting"
+                  segment.steer.status === "failed"
+                    ? "unread"
+                    : segment.steer.status !== "running"
+                      ? "read"
+                      : header.waiting
+                        ? "blocked"
+                        : "waiting"
                 }
               />
             ) : null}
@@ -463,6 +481,10 @@ const AgentConversationTurn = React.memo(function AgentConversationTurn({
             />
           </React.Fragment>
         ))}
+        {run.unverified && run.status === "completed" ? (
+          <AgentTurnUnverified reason={run.unverified} />
+        ) : null}
+        {run.ending ? <AgentTurnEnding ending={run.ending} /> : null}
         {approvals.length ? (
           <PendingApprovals
             activities={approvals}
@@ -473,6 +495,8 @@ const AgentConversationTurn = React.memo(function AgentConversationTurn({
             responseHeader={turnResponseHeader}
             run={run}
           />
+        ) : running && run.liveStatus ? (
+          <AgentTurnLiveStatus quiet={!thinking} status={run.liveStatus} />
         ) : thinking ? (
           <AgentThinkingTimelineItem />
         ) : null}
@@ -714,8 +738,9 @@ function RunCommentItem({
   queued?: QueuedMessageActions
   run?: AgentConversationRun
   // A message sent into the running turn: read by the agent, waiting for
-  // its next step, or for the person's decision on a call it waits on.
-  steer?: "waiting" | "blocked" | "read"
+  // its next step, or for the person's decision on a call it waits on;
+  // never read when the turn stopped first.
+  steer?: "waiting" | "blocked" | "read" | "unread"
 }) {
   const entering = useEnterAnimation(comment?.createdAt)
   // A queued message can still be edited before it is sent.
@@ -816,6 +841,10 @@ function RunCommentItem({
             ) : steer === "blocked" ? (
               <span className="text-xs text-muted-foreground">
                 Sent · read once you decide on the request below
+              </span>
+            ) : steer === "unread" ? (
+              <span className="text-xs text-amber-700 dark:text-amber-400">
+                Not read: the turn stopped first
               </span>
             ) : null}
             {comment.ultra ? <UltraMark /> : null}
@@ -959,15 +988,21 @@ function segmentParts(
         : undefined
     return reason ? [{ activity, reason }] : []
   })
+  // A rewind cut the conversation here: in sight, not folded with the work.
+  const markers = activities.filter(
+    (activity) => activity.kind === "notice" && activity.title === "Rewound"
+  )
   const workActivityIds = registry.activityIds.filter(
     (activityId) =>
       activityId !== responseActivityId &&
+      !markers.some((activity) => activity.id === activityId) &&
       !proposals.some((activity) => activity.id === activityId) &&
       !helperCalls.some(({ activity }) => activity.id === activityId) &&
       !refusedCalls.some(({ activity }) => activity.id === activityId)
   )
   return {
     helperCalls,
+    markers,
     proposals,
     refusedCalls,
     registry,
@@ -983,6 +1018,7 @@ function AgentWorkDetails({
 }: AgentWorkDetailsProps & { fold: WorkFold; parts: SegmentParts }) {
   const {
     helperCalls,
+    markers,
     proposals,
     refusedCalls,
     registry,
@@ -997,7 +1033,8 @@ function AgentWorkDetails({
     !helperCalls.length &&
     !refusedCalls.length &&
     !responseActivityId &&
-    !proposals.length
+    !proposals.length &&
+    !markers.length
   )
     return null
   return (
@@ -1028,6 +1065,9 @@ function AgentWorkDetails({
           {...props}
         />
       ) : null}
+      {markers.map((activity) => (
+        <AgentTurnNote key={activity.id} activity={activity} />
+      ))}
       {proposals.map((activity) => (
         <ProposalCard
           key={activity.id}
@@ -1068,10 +1108,11 @@ function AgentWorkAccordion({
               stateLabel={
                 fold.header.waiting
                   ? "Waiting for your approval"
-                  : agentWorkStateLabel(props.run.status)
+                  : agentWorkStateLabel(props.run)
               }
               stepCount={fold.header.steps}
               status={props.run.status}
+              unverified={Boolean(props.run.unverified)}
               waiting={fold.header.waiting}
             />
           </AccordionTrigger>
@@ -1180,11 +1221,11 @@ function terminalResponseActivityId(
   })
 }
 
-function agentWorkStateLabel(status: AgentConversationRun["status"]) {
-  if (status === "running") return "Working"
-  return status === "failed" || status === "cancelled"
-    ? "Work stopped"
-    : "Work completed"
+function agentWorkStateLabel(run: AgentConversationRun) {
+  if (run.status === "running") return "Working"
+  if (run.status === "failed" || run.status === "cancelled")
+    return "Work stopped"
+  return run.unverified ? "Done, not verified" : "Work completed"
 }
 
 function AgentWorkState({
@@ -1192,12 +1233,14 @@ function AgentWorkState({
   stateLabel,
   status,
   stepCount,
+  unverified,
   waiting,
 }: {
   running: boolean
   stateLabel: string
   status: AgentConversationRun["status"]
   stepCount: number
+  unverified: boolean
   // The turn waits for the person's decision, not for the model.
   waiting: boolean
 }) {
@@ -1212,7 +1255,11 @@ function AgentWorkState({
               ? "agent-activity-mark"
               : status === "failed"
                 ? "bg-destructive"
-                : "bg-emerald-500"
+                : status === "cancelled"
+                  ? "bg-muted-foreground/50"
+                  : unverified
+                    ? "bg-amber-500"
+                    : "bg-emerald-500"
         )}
         aria-hidden="true"
       />
@@ -1256,6 +1303,7 @@ function AgentStreamActivity({
   if (activity.kind === "message") {
     return <AgentStreamMessage activity={activity} {...props} />
   }
+  if (activity.kind === "notice") return <AgentTurnNote activity={activity} />
   if (activity.kind === "tool" && activity.images?.length) {
     return (
       <div className="grid gap-1">
@@ -1343,7 +1391,7 @@ function AgentStreamError({
       alwaysVisible={alwaysVisible}
       chooseModel={activity.action === "choose-model"}
       createdAt={activity.createdAt}
-      title={activity.action === "choose-model" ? activity.title : undefined}
+      title={activity.title}
       detail={activity.detail}
     />
   )
@@ -1607,13 +1655,13 @@ function AgentErrorTimelineItem({
   chooseModel,
   createdAt,
   detail,
-  title = "Agent error",
+  title,
 }: {
   alwaysVisible: boolean
   chooseModel?: boolean
   createdAt: string
   detail: string
-  title?: string
+  title: string
 }) {
   const entering = useEnterAnimation(createdAt)
   return (
@@ -1957,15 +2005,16 @@ function finalResponseActivities(
 function failedRunResponse(
   run: AgentConversationRun
 ): UserStoryAgentActivity | undefined {
-  if (run.status !== "failed" && run.status !== "cancelled") return undefined
+  // A stopped turn ends on its own line (run.ending), not an error.
+  if (run.status !== "failed") return undefined
   const response = (run.finalResponse ?? "").trim()
   return {
     createdAt: run.completedAt ?? run.updatedAt ?? run.createdAt,
-    detail: response || "Agent session failed.",
+    detail: response || "The turn ended without an answer.",
     id: `${run.id}-failed-response`,
     kind: "error",
     status: "failed",
-    title: "Agent error",
+    title: "Failed",
   }
 }
 

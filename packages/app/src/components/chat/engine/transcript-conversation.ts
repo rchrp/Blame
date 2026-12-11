@@ -2,7 +2,7 @@
 // transcript (TranscriptReducer of @blame/engine-client), in the runs and
 // activities the timeline components take.
 
-import { PLAN_TOOL, turnReply, turnReplyImages, unverifiedChecks } from "@blame/engine-client/transcript"
+import { PLAN_TOOL, turnReplyImages, turnReplyText, unverifiedChecks } from "@blame/engine-client/transcript"
 import type {
   PlanChange,
   ToolCallItem,
@@ -25,6 +25,16 @@ import type {
   AgentConversationRun,
 } from "@/components/chat/agent-conversation"
 import { modelLimitOfError, modelLimitText } from "../../../lib/model-limit.ts"
+import {
+  foldPolling,
+  foldRetries,
+  historyActivity,
+  itemsByTurn,
+  liveStatus,
+  turnAnswered,
+  turnEnding,
+  unverifiedNote,
+} from "./turn-notes.ts"
 
 /** A message queued behind the running turn: shown with its controls, not as a turn. */
 export type QueuedMessage = {
@@ -55,13 +65,7 @@ export function transcriptConversation(
   const comments: AgentConversationComment[] = []
   const queued: QueuedMessage[] = []
   const rewindTargets = new Map<string, { to: number; workspace: boolean }>()
-  const itemsByTurn = new Map<string, TranscriptItem[]>()
-  for (const item of transcript.items) {
-    if (!("turn" in item)) continue
-    const items = itemsByTurn.get(item.turn) ?? []
-    items.push(item)
-    itemsByTurn.set(item.turn, items)
-  }
+  const { before, byTurn } = itemsByTurn(transcript.items)
   let checkpoints = 0
   const runs: AgentConversationRun[] = []
   // A turn changed what lies between its snapshot and the next one's (the
@@ -74,7 +78,7 @@ export function transcriptConversation(
   )
   for (const turn of kept) {
     if (turn.status !== "queued") continue
-    const opening = (itemsByTurn.get(turn.turn) ?? []).find(
+    const opening = (byTurn.get(turn.turn) ?? []).find(
       (item): item is UserItem => item.kind === "user" && item.delivery === "turn"
     )
     if (!opening) continue
@@ -93,7 +97,7 @@ export function transcriptConversation(
   const ran = kept.filter((turn) => turn.status !== "queued")
   for (const [index, turn] of ran.entries()) {
     const brief = options.brief && runs.length === 0
-    const items = itemsByTurn.get(turn.turn) ?? []
+    const items = byTurn.get(turn.turn) ?? []
     const opening = items.find(
       (item) => item.kind === "user" && item.delivery === "turn"
     )
@@ -129,9 +133,13 @@ export function transcriptConversation(
           (item.kind === "text" && item.text.trim()) ||
           (item.kind === "tool_call" && item !== structuredEnd)
       )
+    // Unchecked work keeps its reply; the note says why apart from it.
+    // A turn cut short has no reply: its last words were mid-work.
     const reply =
-      lastWork?.kind === "tool_call" ? undefined : turnReply(turn, items)
-    const activities = turnActivities(transcript, turn, items, author, reply)
+      lastWork?.kind === "tool_call" || !turnAnswered(turn)
+        ? undefined
+        : turnReplyText(turn, items)
+    const activities = turnActivities(transcript, turn, items, author, reply, before)
     // The screenshots finish_task attached go above the final reply.
     const images = turnReplyImages(turn, items)
     const final = activities.find((activity) => activity.messageKind === "final")
@@ -139,8 +147,12 @@ export function transcriptConversation(
     const model = items.find(
       (item) => (item.kind === "text" || item.kind === "tool_call") && item.message?.model
     )
+    // What answered, else what was set when the turn's message was sent.
     const modelRef =
-      model && "message" in model ? model.message?.model : transcript.config?.model
+      (model && "message" in model ? model.message?.model : undefined) ??
+      turn.settings?.model ??
+      transcript.config?.model
+    const reasoning = turn.settings ? turn.settings.reasoning : transcript.config?.reasoning
     runs.push({
       activities,
       // Turns that can be undone count as checkpoints for the timeline.
@@ -150,17 +162,17 @@ export function transcriptConversation(
       createdAt: iso(turn.startedAtMs),
       diffStartRef: snapshots.get(turn.turn) ?? null,
       diffEndRef: ran.slice(index + 1).map((next) => snapshots.get(next.turn)).find(Boolean) ?? null,
+      ending: turnEnding(turn, items) ?? null,
+      liveStatus: liveStatus(transcript, turn, items, errorTitle) ?? null,
       finalResponse: reply ?? null,
       id: turn.turn,
       kind: brief ? "initial" : "change-request",
       modelId: modelRef?.model ?? null,
       providerId: modelRef?.provider ?? null,
       // The selector says "none" for what the engine calls "off".
-      reasoningEffort:
-        transcript.config?.reasoning === "off"
-          ? "none"
-          : (transcript.config?.reasoning ?? null),
+      reasoningEffort: reasoning === "off" ? "none" : (reasoning ?? null),
       status: runStatus(turn),
+      unverified: unverifiedNote(turn, items) ?? null,
       usage: agentUsage(turn.usage, transcript.usage.spent),
     })
   }
@@ -190,12 +202,13 @@ function turnActivities(
   turn: TurnView,
   items: TranscriptItem[],
   author: string,
-  reply: string | undefined
+  reply: string | undefined,
+  before: ReadonlyMap<string, number>
 ): UserStoryAgentActivity[] {
   const activities: UserStoryAgentActivity[] = []
-  const { read, waiting } = readingOrder(items)
+  const { read, waiting } = readingOrder(foldRetries(items, turn, errorTitle))
   for (const item of read) {
-    const activity = itemActivity(item, transcript, author)
+    const activity = itemActivity(item, transcript, author) ?? historyActivity(item, before)
     // The turn ends on the failure its request just showed: say it once.
     const previous = activities.at(-1)
     // (A limit's reset is counted from each record's time: same action, same failure.)
@@ -208,12 +221,16 @@ function turnActivities(
       continue
     if (activity) activities.push(activity)
   }
+  // Checks on a job running apart read as one line, not one per check.
+  activities.splice(0, activities.length, ...foldPolling(activities))
   if (transcript.live && transcript.runningTurn === turn.turn)
     activities.push(...liveActivities(transcript))
-  // Messages the model has not read yet stay under all its work so far.
+  // Messages the model has not read yet stay under all its work so far;
+  // once the turn is over, it never will.
+  const over = turn.status !== "running" && turn.status !== "queued"
   for (const item of waiting) {
     const activity = itemActivity(item, transcript, author)
-    if (activity) activities.push(activity)
+    if (activity) activities.push(over ? { ...activity, status: "failed" } : activity)
   }
   if (reply !== undefined) {
     // The accepted finish's summary is the reply: its card leaves it out.
@@ -315,7 +332,8 @@ function itemActivity(
         fileAttachments: userFiles(item.blocks, item.key),
       }
     case "request_failed":
-      if (item.retried) return undefined
+      // A stop is the person's own: the turn's last line says it, not an error.
+      if (item.retried || item.error.kind === "cancelled") return undefined
       return errorActivity(base, item.error, item.atMs)
     case "turn_ended":
       if (item.outcome.status === "failed")
@@ -365,7 +383,7 @@ function errorActivity(
   return {
     ...base,
     kind: "error",
-    title: errorTitle(error.kind),
+    title: limit ? errorTitle(limit.kind) : errorTitle(error.kind),
     detail,
     status: "failed",
     ...(limit ? { action: "choose-model" as const } : {}),
